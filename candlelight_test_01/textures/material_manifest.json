@@ -1,0 +1,316 @@
+{
+  "materials": {
+    "diamond_stone_floor": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/diamond_stone_floor.jpg",
+      "normal": "textures/normal/diamond_stone_floor_normal.png",
+      "roughness": "textures/roughness/diamond_stone_floor_roughness.png",
+      "ao": "textures/ao/diamond_stone_floor_ao.png",
+      "height": "textures/height/diamond_stone_floor_height.png",
+      "roughness_range": [
+        0.16,
+        0.78
+      ],
+      "metallic": 0.0,
+      "ior": 1.54,
+      "tile_meters": [
+        2.2,
+        2.2
+      ],
+      "notes": "Aged palazzo basalt & limestone diamond tiles; drives elongated chandelier specular streaks."
+    },
+    "baroque_fresco_wall": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/baroque_fresco_wall.jpg",
+      "normal": "textures/normal/baroque_fresco_wall_normal.png",
+      "roughness": "textures/roughness/baroque_fresco_wall_roughness.png",
+      "ao": "textures/ao/baroque_fresco_wall_ao.png",
+      "height": "textures/height/baroque_fresco_wall_height.png",
+      "roughness_range": [
+        0.7,
+        0.95
+      ],
+      "metallic": 0.04,
+      "ior": 1.48,
+      "tile_meters": [
+        3.2,
+        4.6
+      ],
+      "notes": "Weathered Venetian plaster fresco; high diffuse albedo for warm multi-bounce GI."
+    },
+    "dark_walnut_boiserie": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/dark_walnut_boiserie.jpg",
+      "normal": "textures/normal/dark_walnut_boiserie_normal.png",
+      "roughness": "textures/roughness/dark_walnut_boiserie_roughness.png",
+      "ao": "textures/ao/dark_walnut_boiserie_ao.png",
+      "height": "textures/height/dark_walnut_boiserie_height.png",
+      "roughness_range": [
+        0.26,
+        0.58
+      ],
+      "metallic": 0.0,
+      "ior": 1.52,
+      "tile_meters": [
+        2.4,
+        3.65
+      ],
+      "notes": "Carved Victorian walnut wainscoting & stiles; catches grazing candlelight along bevels."
+    },
+    "antique_bookshelf_spines": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/antique_bookshelf_spines.jpg",
+      "normal": "textures/normal/antique_bookshelf_spines_normal.png",
+      "roughness": "textures/roughness/antique_bookshelf_spines_roughness.png",
+      "ao": "textures/ao/antique_bookshelf_spines_ao.png",
+      "height": "textures/height/antique_bookshelf_spines_height.png",
+      "roughness_range": [
+        0.34,
+        0.76
+      ],
+      "metallic": 0.08,
+      "ior": 1.5,
+      "tile_meters": [
+        1.6,
+        1.4
+      ],
+      "notes": "Tightly packed Victorian leather-bound volumes on dark mahogany shelves."
+    },
+    "persian_rug_crimson": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/persian_rug_crimson.jpg",
+      "normal": "textures/normal/persian_rug_crimson_normal.png",
+      "roughness": "textures/roughness/persian_rug_crimson_roughness.png",
+      "ao": "textures/ao/persian_rug_crimson_ao.png",
+      "height": "textures/height/persian_rug_crimson_height.png",
+      "roughness_range": [
+        0.84,
+        0.97
+      ],
+      "metallic": 0.0,
+      "ior": 1.45,
+      "tile_meters": [
+        3.6,
+        3.6
+      ],
+      "notes": "Woven crimson/navy Persian wool carpet; absorbs direct glare and bounces warm red-amber GI."
+    },
+    "aged_hardwood_planks": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/aged_hardwood_planks.jpg",
+      "normal": "textures/normal/aged_hardwood_planks_normal.png",
+      "roughness": "textures/roughness/aged_hardwood_planks_roughness.png",
+      "ao": "textures/ao/aged_hardwood_planks_ao.png",
+      "height": "textures/height/aged_hardwood_planks_height.png",
+      "roughness_range": [
+        0.2,
+        0.58
+      ],
+      "metallic": 0.0,
+      "ior": 1.52,
+      "tile_meters": [
+        2.0,
+        2.0
+      ],
+      "notes": "Wide tongue-and-groove antique oak/walnut floorboards."
+    },
+    "patinated_antique_brass": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/patinated_antique_brass.jpg",
+      "normal": "textures/normal/patinated_antique_brass_normal.png",
+      "roughness": "textures/roughness/patinated_antique_brass_roughness.png",
+      "ao": "textures/ao/patinated_antique_brass_ao.png",
+      "height": "textures/height/patinated_antique_brass_height.png",
+      "roughness_range": [
+        0.16,
+        0.44
+      ],
+      "metallic": 0.92,
+      "ior": 1.0,
+      "tile_meters": [
+        0.5,
+        0.5
+      ],
+      "notes": "Hand-rubbed antique cast brass for 6-arm chandelier, banker lamp, and baroque hardware."
+    },
+    "parlor_oil_portrait": {
+      "albedo_source_size": [
+        864,
+        1152
+      ],
+      "pbr_map_size": [
+        768,
+        1024
+      ],
+      "albedo": "textures/albedo/parlor_oil_portrait.jpg",
+      "normal": "textures/normal/parlor_oil_portrait_normal.png",
+      "roughness": "textures/roughness/parlor_oil_portrait_roughness.png",
+      "ao": "textures/ao/parlor_oil_portrait_ao.png",
+      "height": "textures/height/parlor_oil_portrait_height.png",
+      "roughness_range": [
+        0.28,
+        0.5
+      ],
+      "metallic": 0.0,
+      "ior": 1.53,
+      "tile_meters": [
+        0.95,
+        1.25
+      ],
+      "notes": "De-warped archival extraction of parlor portrait canvas with subtle oil brushwork normal."
+    },
+    "melted_beeswax_texture": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/melted_beeswax_texture.jpg",
+      "normal": "textures/normal/melted_beeswax_texture_normal.png",
+      "roughness": "textures/roughness/melted_beeswax_texture_roughness.png",
+      "ao": "textures/ao/melted_beeswax_texture_ao.png",
+      "height": "textures/height/melted_beeswax_texture_height.png",
+      "roughness_range": [
+        0.38,
+        0.72
+      ],
+      "metallic": 0.0,
+      "ior": 1.44,
+      "tile_meters": [
+        0.09,
+        0.14
+      ],
+      "notes": "Aged rough beeswax with frozen vertical drip rivulets; paired with physical SSS transmission."
+    },
+    "baroque_ormolu_texture": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/baroque_ormolu_texture.jpg",
+      "normal": "textures/normal/baroque_ormolu_texture_normal.png",
+      "roughness": "textures/roughness/baroque_ormolu_texture_roughness.png",
+      "ao": "textures/ao/baroque_ormolu_texture_ao.png",
+      "height": "textures/height/baroque_ormolu_texture_height.png",
+      "roughness_range": [
+        0.16,
+        0.64
+      ],
+      "metallic": 0.9,
+      "ior": 1.0,
+      "tile_meters": [
+        0.24,
+        0.24
+      ],
+      "notes": "Chased gilded baroque bronze/ormolu relief; catches molten fire-orange rim speculars."
+    },
+    "fresco_vault_ceiling": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/fresco_vault_ceiling.jpg",
+      "normal": "textures/normal/fresco_vault_ceiling_normal.png",
+      "roughness": "textures/roughness/fresco_vault_ceiling_roughness.png",
+      "ao": "textures/ao/fresco_vault_ceiling_ao.png",
+      "height": "textures/height/fresco_vault_ceiling_height.png",
+      "roughness_range": [
+        0.68,
+        0.94
+      ],
+      "metallic": 0.05,
+      "ior": 1.48,
+      "tile_meters": [
+        4.0,
+        4.0
+      ],
+      "notes": "Weathered Italian baroque vaulted ceiling frescoes illuminated exclusively by multi-bounce GI."
+    },
+    "aged_stucco_rubble": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/aged_stucco_rubble.jpg",
+      "normal": "textures/normal/aged_stucco_rubble_normal.png",
+      "roughness": "textures/roughness/aged_stucco_rubble_roughness.png",
+      "ao": "textures/ao/aged_stucco_rubble_ao.png",
+      "height": "textures/height/aged_stucco_rubble_height.png",
+      "roughness_range": [
+        0.76,
+        0.98
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        1.8,
+        1.8
+      ],
+      "notes": "Dusty palazzo perimeter debris blending over the diamond stone floor edges."
+    }
+  }
+}

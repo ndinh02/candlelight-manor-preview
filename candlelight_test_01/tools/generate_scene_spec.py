@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""
+Generates the deterministic shared scene specification (scene_spec.json) consumed by
+BOTH the native C++20 Multi-Bounce GI Baker and the Three.js/WebGL2 Runtime Engine.
+
+Coordinate system: Right-handed Y-up, 1 unit = 1 meter.
+Room (Grand Baroque Frescoed Hall, matching IMG_2034.JPG):
+  X: [-3.80, +3.80]  (width  = 7.60 m)
+  Z: [-11.40, 0.00]  (length = 11.40 m, camera at Z ~ -0.6 looking toward -Z)
+  Y: [0.00, 4.60] wall cornice, vaulted fresco ceiling curving up to Y = 5.85 m.
+
+Hero Monumental Baroque Crystal Chandelier (collapsed / draped diagonally onto the floor):
+  - Upper wrought-iron suspension chain anchored at ceiling (X = -0.15, Y = 5.85, Z = -5.70)
+    sagging along a natural catenary to the tilted upper crown at (X = -0.92, Y = 2.82, Z = -5.85).
+  - Spine cascades diagonally down and to the right (+X, slightly toward camera +Z) across
+    4 ornate tiers, settling onto the diamond stone floor around (X = +0.15, Y = 0.14, Z = -5.15),
+    with outer scrolling arms & melted candles spilling across X in [-1.35, +1.65], Z in [-6.5, -4.1].
+  - 96 individual aged beeswax candles with dramatic varied burned heights (0.035 m stubs to 0.185 m tapers),
+    organic tilt angles, 8 distinct wax-drip archetype IDs, and true 1850K-2150K fire power variation.
+"""
+
+import json
+import math
+import random
+from pathlib import Path
+
+OUT_PATH = Path(__file__).resolve().parent.parent / "engine" / "data" / "scene_spec.json"
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def v_add(a, b):
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+
+
+def v_sub(a, b):
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+
+def v_scale(a, s):
+    return [a[0] * s, a[1] * s, a[2] * s]
+
+
+def v_norm(a):
+    l = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) + 1e-8
+    return [a[0] / l, a[1] / l, a[2] / l]
+
+
+def v_cross(a, b):
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+
+
+def spine_point(t):
+    """
+    Collapsed chandelier central spine curve from upper crown (t=0)
+    cascading down-right onto the diamond stone floor (t=1), faithfully matching
+    IMG_2034.JPG's iconic compact triangular waterfall silhouette!
+    """
+    p0 = [-0.88, 2.78, -5.85]
+    p1 = [-0.62, 1.92, -5.68]
+    p2 = [-0.22, 0.96, -5.45]
+    p3 = [0.22, 0.28, -5.18]
+    u = 1.0 - t
+    return [
+        u**3 * p0[i] + 3 * u**2 * t * p1[i] + 3 * u * t**2 * p2[i] + t**3 * p3[i]
+        for i in range(3)
+    ]
+
+
+def spine_frame(t):
+    p_a = spine_point(max(0.0, t - 0.01))
+    p_b = spine_point(min(1.0, t + 0.01))
+    tangent = v_norm(v_sub(p_b, p_a))  # points down-right along collapsed spine
+    ref = [0.0, 0.0, 1.0]
+    side = v_norm(v_cross(tangent, ref))
+    up_perp = v_norm(v_cross(side, tangent))
+    return tangent, side, up_perp
+
+
+def build_chandelier():
+    rng = random.Random(203403)  # Deterministic seed matching IMG_2034
+
+    # 6 tightly nested cascading baroque tiers forming IMG_2034.JPG's sumptuous crystal pyramid
+    tiers = [
+        {"t": 0.04, "radius": 0.24, "candles": 8,  "droop": 0.05, "spread_x": 0.95, "spread_z": 0.90},
+        {"t": 0.20, "radius": 0.44, "candles": 12, "droop": 0.10, "spread_x": 1.02, "spread_z": 0.92},
+        {"t": 0.39, "radius": 0.68, "candles": 16, "droop": 0.15, "spread_x": 1.08, "spread_z": 0.95},
+        {"t": 0.59, "radius": 0.92, "candles": 20, "droop": 0.20, "spread_x": 1.15, "spread_z": 0.96},
+        {"t": 0.78, "radius": 1.10, "candles": 24, "droop": 0.24, "spread_x": 1.22, "spread_z": 1.00},
+        {"t": 0.94, "radius": 0.92, "candles": 18, "droop": 0.18, "spread_x": 1.18, "spread_z": 1.02},
+    ]
+
+    ring_data = []
+    candles = []
+    arm_curves = []
+
+    for tier_idx, tier in enumerate(tiers):
+        t = tier["t"]
+        center = spine_point(t)
+        tangent, side, up_perp = spine_frame(t)
+        r = tier["radius"]
+        n = tier["candles"]
+
+        ring_points = []
+        for k in range(28):
+            ang = (k / 28.0) * math.tau
+            ca, sa = math.cos(ang), math.sin(ang)
+            local = v_add(
+                v_scale(side, ca * r * 0.58 * tier["spread_x"]),
+                v_scale(up_perp, sa * r * 0.58 * tier["spread_z"]),
+            )
+            pt = v_add(center, local)
+            if pt[1] < 0.09:
+                excess = 0.09 - pt[1]
+                pt[1] = 0.09 + 0.03 * math.sin(ang * 3.0 + tier_idx)
+                pt[0] += math.copysign(excess * 0.45, ca)
+                pt[2] += math.copysign(excess * 0.40, sa)
+            ring_points.append([round(x, 4) for x in pt])
+
+        ring_data.append({
+            "tier": tier_idx,
+            "t": t,
+            "center": [round(x, 4) for x in center],
+            "radius": r,
+            "points": ring_points,
+        })
+
+        for c in range(n):
+            ang = (c / float(n)) * math.tau + tier_idx * 0.37 + rng.uniform(-0.08, 0.08)
+            ca, sa = math.cos(ang), math.sin(ang)
+
+            r_in = r * 0.50
+            r_out = r * rng.uniform(0.92, 1.10)
+            p_start = v_add(
+                center,
+                v_add(
+                    v_scale(side, ca * r_in * tier["spread_x"]),
+                    v_scale(up_perp, sa * r_in * tier["spread_z"]),
+                ),
+            )
+            p_end = v_add(
+                center,
+                v_add(
+                    v_scale(side, ca * r_out * tier["spread_x"]),
+                    v_scale(up_perp, sa * r_out * tier["spread_z"]),
+                ),
+            )
+            p_end[1] -= tier["droop"] * (0.50 + 0.45 * abs(sa))
+            if ca > 0.15 and tier_idx >= 2:
+                # Signature cascading right wing sweep matching IMG_2034.JPG
+                p_end[0] += 0.28 * ca * (tier_idx / 5.0)
+                p_end[1] += 0.10 * ca * (1.0 - t)
+
+            floor_collapsed = False
+            if p_end[1] < 0.065:
+                floor_collapsed = True
+                excess = 0.065 - p_end[1]
+                p_end[1] = 0.055 + rng.uniform(0.0, 0.055)
+                p_end[0] += (ca * 0.55 + 0.12) * excess * 0.78
+                p_end[2] += sa * excess * 0.72
+
+            if p_start[1] < 0.075:
+                p_start[1] = 0.075 + rng.uniform(0.0, 0.035)
+
+            mid1 = [
+                lerp(p_start[0], p_end[0], 0.35),
+                max(0.035, lerp(p_start[1], p_end[1], 0.35) - 0.11 * (0.55 + 0.45 * r)),
+                lerp(p_start[2], p_end[2], 0.35),
+            ]
+            mid2 = [
+                lerp(p_start[0], p_end[0], 0.74),
+                max(0.035, lerp(p_start[1], p_end[1], 0.74) - 0.06 * (0.55 + 0.45 * r)),
+                lerp(p_start[2], p_end[2], 0.74),
+            ]
+
+            arm_curves.append({
+                "tier": tier_idx,
+                "p0": [round(x, 4) for x in p_start],
+                "p1": [round(x, 4) for x in mid1],
+                "p2": [round(x, 4) for x in mid2],
+                "p3": [round(x, 4) for x in p_end],
+            })
+
+            # Aged varied candle heights (3.5 cm stubby melted candles to 18.5 cm tall tapers!)
+            height_roll = rng.random()
+            if height_roll < 0.24:
+                h_candle = rng.uniform(0.038, 0.068)  # heavily melted old stub
+            elif height_roll < 0.65:
+                h_candle = rng.uniform(0.075, 0.128)  # medium burned candle
+            else:
+                h_candle = rng.uniform(0.132, 0.185)  # taller dripping taper
+
+            radius_candle = rng.uniform(0.0115, 0.0155)
+            archetype = rng.randrange(0, 8)
+
+            # Organic tilt (collapsed chandelier candles lean slightly, but flames rise straight up +Y!)
+            tilt_x = rng.uniform(-0.22, 0.22) + (0.14 if floor_collapsed else 0.06)
+            tilt_z = rng.uniform(-0.18, 0.18)
+
+            # Compute candle top & flame position in world space
+            up_dir = v_norm([math.sin(tilt_x), math.cos(tilt_x) * math.cos(tilt_z), math.sin(tilt_z)])
+            bobeche_top = [p_end[0], p_end[1] + 0.026, p_end[2]]
+            candle_top = v_add(bobeche_top, v_scale(up_dir, h_candle))
+            flame_pos = [candle_top[0], candle_top[1] + 0.026, candle_top[2]]
+
+            # Warm fire blackbody temperature variation (1840K deep amber to 2120K golden flame)
+            kelvin = rng.uniform(1840.0, 2120.0)
+            power = rng.uniform(0.82, 1.38) * (1.12 if floor_collapsed else 1.0)
+
+            candles.append({
+                "id": len(candles),
+                "tier": tier_idx,
+                "bobeche_pos": [round(x, 4) for x in p_end],
+                "candle_base": [round(x, 4) for x in bobeche_top],
+                "candle_top": [round(x, 4) for x in candle_top],
+                "flame_pos": [round(x, 4) for x in flame_pos],
+                "up_dir": [round(x, 4) for x in up_dir],
+                "height": round(h_candle, 4),
+                "radius": round(radius_candle, 4),
+                "archetype": archetype,
+                "rot_y": round(rng.uniform(0.0, math.tau), 3),
+                "kelvin": round(kelvin, 1),
+                "power": round(power, 3),
+                "phase": round(rng.uniform(0.0, math.tau), 3),
+                "floor_spill": floor_collapsed,
+            })
+
+    # Add 10 spilled floor candles pooling on the left-front edge just like IMG_2034.JPG!
+    for s in range(10):
+        ang = rng.uniform(-0.85, 0.65)
+        dist = rng.uniform(0.75, 1.45)
+        px = -0.35 - math.cos(ang) * dist * 0.78
+        pz = -4.65 + math.sin(ang) * dist * 0.68
+        py = 0.015 + rng.uniform(0.0, 0.03)
+        h_candle = rng.uniform(0.032, 0.082)
+        up_dir = v_norm([rng.uniform(-0.24, 0.12), 1.0, rng.uniform(-0.18, 0.18)])
+        ctop = v_add([px, py, pz], v_scale(up_dir, h_candle))
+        candles.append({
+            "id": len(candles),
+            "tier": 6,
+            "bobeche_pos": [round(px, 4), round(py, 4), round(pz, 4)],
+            "candle_base": [round(px, 4), round(py + 0.012, 4), round(pz, 4)],
+            "candle_top": [round(x, 4) for x in ctop],
+            "flame_pos": [round(ctop[0], 4), round(ctop[1] + 0.024, 4), round(ctop[2], 4)],
+            "up_dir": [round(x, 4) for x in up_dir],
+            "height": round(h_candle, 4),
+            "radius": round(rng.uniform(0.012, 0.016), 4),
+            "archetype": rng.randrange(0, 8),
+            "rot_y": round(rng.uniform(0.0, math.tau), 3),
+            "kelvin": round(rng.uniform(1820.0, 2060.0), 1),
+            "power": round(rng.uniform(0.95, 1.45), 3),
+            "phase": round(rng.uniform(0.0, math.tau), 3),
+            "floor_spill": True,
+        })
+
+    # Select 32 spatially stratified representative specular candles (for crisp floor reflections & GLSL BRDF)
+    # Sort by spatial grid / tier coverage so every wing, crown, and floor pool produces distinct reflection streaks
+    rep_indices = []
+    step = len(candles) / 32.0
+    for i in range(32):
+        rep_indices.append(int(i * step) % len(candles))
+
+    # Spine samples for suspension chain + central gilt/iron stem
+    chain_anchor = [-0.12, 5.82, -5.78]
+    crown_top = spine_point(0.0)
+    crown_top = [crown_top[0], crown_top[1] + 0.18, crown_top[2]]
+
+    return {
+        "chain_anchor": [round(x, 4) for x in chain_anchor],
+        "crown_top": [round(x, 4) for x in crown_top],
+        "spine_samples": [[round(x, 4) for x in spine_point(i / 18.0)] for i in range(19)],
+        "rings": ring_data,
+        "arms": arm_curves,
+        "candles": candles,
+        "representative_candle_indices": rep_indices,
+    }
+
+
+def main():
+    spec = {
+        "room": {
+            "name": "Grand Baroque Frescoed Hall (Zone A)",
+            "width": 7.60,
+            "length": 11.40,
+            "cornice_height": 4.60,
+            "vault_apex": 5.85,
+            "x_min": -3.80,
+            "x_max": 3.80,
+            "z_min": -11.40,
+            "z_max": 0.00,
+        },
+        "gi_grid": {
+            "nx": 20,
+            "ny": 16,
+            "nz": 28,
+            "min": [-3.65, 0.12, -11.25],
+            "max": [3.65, 5.65, -0.15],
+        },
+        "chandelier": build_chandelier(),
+    }
+
+    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUT_PATH.write_text(json.dumps(spec, indent=2))
+    print(
+        f"Generated {OUT_PATH}: {len(spec['chandelier']['candles'])} candles, "
+        f"{len(spec['chandelier']['arms'])} scrolled arms, "
+        f"{len(spec['chandelier']['rings'])} corona tiers."
+    )
+
+
+if __name__ == "__main__":
+    main()

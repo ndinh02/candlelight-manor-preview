@@ -1,0 +1,7 @@
+node_modules/
+candlelight_test_01/engine/node_modules/
+candlelight_test_01/engine/cpp_gi/gi_baker
+candlelight_test_01/audit_v1/
+candlelight_test_01/audit_v2/
+.DS_Store
+*.log

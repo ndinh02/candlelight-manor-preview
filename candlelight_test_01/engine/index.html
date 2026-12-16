@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Candlelight Manor — Grand Chamber · C++20 GI + Custom GLSL Engine</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #060403; color: #f2e4cf;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      user-select: none;
+    }
+    #viewport { width: 100%; height: 100%; display: block; cursor: grab; }
+    #viewport:active { cursor: grabbing; }
+
+    #loading-overlay {
+      position: fixed; inset: 0; z-index: 50;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #1b1109 0%, #050302 78%);
+      transition: opacity 0.6s ease, visibility 0.6s ease;
+    }
+    #loading-overlay.done { opacity: 0; visibility: hidden; pointer-events: none; }
+    .load-title {
+      font-family: Georgia, 'Times New Roman', serif;
+      letter-spacing: 0.22em; font-size: 20px; text-transform: uppercase;
+      color: #f3c987; margin-bottom: 10px;
+    }
+    #loading-status { font-size: 12px; color: #b59978; letter-spacing: 0.06em; }
+
+    #hud {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+      transition: opacity 0.25s ease;
+    }
+    #hud.hidden { opacity: 0; }
+
+    .top-bar {
+      position: absolute; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    }
+    .brand-card {
+      background: rgba(10, 7, 5, 0.72);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(235, 172, 92, 0.22);
+      border-radius: 10px; padding: 10px 14px;
+      pointer-events: auto;
+    }
+    .brand-card h1 {
+      font-family: Georgia, serif; font-size: 14px; font-weight: 600;
+      letter-spacing: 0.14em; text-transform: uppercase; color: #f6cf8e;
+    }
+    .brand-sub {
+      font-size: 11px; color: #baa082; margin-top: 3px;
+    }
+    .telemetry {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .pill {
+      background: rgba(10, 7, 5, 0.76);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(235, 172, 92, 0.22);
+      border-radius: 8px; padding: 6px 11px;
+      font-size: 11px; color: #dcc5a4; letter-spacing: 0.03em;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .pill:hover { border-color: rgba(246, 198, 120, 0.55); color: #fff0d8; }
+    .pill.active {
+      background: rgba(168, 88, 24, 0.42);
+      border-color: rgba(255, 178, 86, 0.72);
+      color: #ffe6bf;
+    }
+    .pill.readonly { cursor: default; }
+
+    .bottom-dock {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      pointer-events: auto; max-width: 96vw;
+    }
+    .vp-row {
+      display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+      background: rgba(10, 7, 5, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(235, 172, 92, 0.22);
+      border-radius: 10px; padding: 6px 8px;
+    }
+    .vp-btn {
+      background: transparent; border: 1px solid transparent; border-radius: 6px;
+      color: #cbb290; font-size: 11px; padding: 5px 10px; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .vp-btn:hover { color: #fff2de; background: rgba(235, 172, 92, 0.12); }
+    .vp-btn.active {
+      background: rgba(204, 114, 34, 0.36);
+      border-color: rgba(255, 184, 96, 0.65);
+      color: #ffebd0;
+    }
+    .controls-hint {
+      font-size: 10.5px; color: #9c8264;
+      background: rgba(8, 5, 4, 0.65); padding: 4px 12px; border-radius: 99px;
+      border: 1px solid rgba(235, 172, 92, 0.14);
+    }
+    .controls-hint kbd {
+      color: #f4c882; font-family: monospace; font-size: 10.5px;
+      padding: 0 3px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <div id="loading-overlay">
+    <div class="load-title">Candlelight Manor</div>
+    <div id="loading-status">Booting Engine...</div>
+  </div>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="brand-card">
+        <h1>Candlelight Manor · Grand Chamber</h1>
+        <div class="brand-sub" id="hud-vp">1 · Hall Wide (IMG_2034 Ref)</div>
+      </div>
+      <div class="telemetry">
+        <button class="pill active" id="hud-gi">C++ 4-Bounce GI: ON</button>
+        <button class="pill" id="hud-hand">Handheld Candle: OFF</button>
+        <button class="pill" id="hud-pass-btn">Pass: <span id="hud-pass">0 · Final AgX HDR Composite</span></button>
+        <span class="pill readonly" id="hud-ev">EV 1.24</span>
+        <span class="pill readonly" id="hud-fps">-- FPS</span>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="vp-row">
+        <button class="vp-btn active" data-vp="0">1 · Hall Wide</button>
+        <button class="vp-btn" data-vp="1">2 · Floor Streaks</button>
+        <button class="vp-btn" data-vp="2">3 · Candles &amp; Ormolu Macro</button>
+        <button class="vp-btn" data-vp="3">4 · Refractive Crystal Macro</button>
+        <button class="vp-btn" data-vp="4">5 · Vaulted Ceiling GI</button>
+      </div>
+      <div class="controls-hint">
+        <kbd>WASD</kbd> Walk · <kbd>Q/E</kbd> Height · <kbd>Drag / DblClick</kbd> Look ·
+        <kbd>1–5</kbd> Viewpoints · <kbd>G</kbd> C++ GI · <kbd>V</kbd> Render Pass ·
+        <kbd>F</kbd> Handheld Candle + VPL · <kbd>[/]</kbd> EV · <kbd>H</kbd> HUD
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

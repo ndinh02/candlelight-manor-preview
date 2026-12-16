@@ -1,0 +1,775 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { buildGrandChamber } from './roomBuilder.js';
+import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
+import {
+  NUM_SPEC_CANDLES,
+  createManorSurfaceMaterial,
+  createOrmoluMetalMaterial,
+  createMeltedBeeswaxMaterial,
+  createCharredWickMaterial,
+  createCandleFlameMaterial,
+  createRefractCrystalMaterial,
+  createVolumetricDustMaterial,
+  createDustMotesMaterial,
+  createBloomExtractMaterial,
+  createKawaseBlurMaterial,
+  createAgxCompositeMaterial,
+} from './shaders.js';
+
+const PASS_NAMES = [
+  '0 · Final AgX HDR Composite',
+  '1 · Direct Candle Firelight Only',
+  '2 · C++20 4-Bounce Diffuse GI Only',
+  '3 · Handheld Candle + Live 1-Bounce VPL',
+  '4 · PBR Base Albedo',
+  '5 · World Perturbed Normals',
+  '6 · Roughness (R) / AO (G)',
+  '7 · Floor Caustics (R) / Rubble (G) / Refraction',
+  '8 · Volumetric Dusty Air Scattering',
+];
+
+const VIEWPOINTS = [
+  {
+    name: '1 · Hall Wide (IMG_2034 Ref)',
+    pos: new THREE.Vector3(0.05, 1.52, -0.58),
+    look: new THREE.Vector3(-0.08, 1.28, -5.65),
+    fov: 48,
+  },
+  {
+    name: '2 · Floor Reflection Streaks',
+    pos: new THREE.Vector3(-0.32, 0.56, -1.65),
+    look: new THREE.Vector3(0.02, 0.85, -5.35),
+    fov: 46,
+  },
+  {
+    name: '3 · Macro: Candles, Fire & Ormolu',
+    pos: new THREE.Vector3(0.95, 1.05, -4.32),
+    look: new THREE.Vector3(0.32, 0.72, -5.05),
+    fov: 34,
+  },
+  {
+    name: '4 · Macro: Transparent Crystals',
+    pos: new THREE.Vector3(-0.98, 1.25, -4.40),
+    look: new THREE.Vector3(-0.34, 1.10, -5.45),
+    fov: 34,
+  },
+  {
+    name: '5 · Vaulted Ceiling & C++ GI',
+    pos: new THREE.Vector3(0.85, 1.45, -1.55),
+    look: new THREE.Vector3(-0.25, 3.65, -6.20),
+    fov: 54,
+  },
+];
+
+async function loadFloatBin(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+  return new Float32Array(await res.arrayBuffer());
+}
+
+function make3DTexture(data, nx, ny, nz) {
+  const tex = new THREE.Data3DTexture(data, nx, ny, nz);
+  tex.format = THREE.RGBAFormat;
+  tex.type = THREE.FloatType;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.wrapR = THREE.ClampToEdgeWrapping;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function make2DFloatTexture(data, w, h) {
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function loadTextureSet(loader, maxAniso, name) {
+  const load = (path, repeat = true) => {
+    const t = loader.load(path);
+    t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    t.anisotropy = maxAniso;
+    t.colorSpace = THREE.NoColorSpace; // Shaders handle exact linear conversion
+    return t;
+  };
+  return {
+    albedo: load(`../textures/albedo/${name}.jpg`),
+    normal: load(`../textures/normal/${name}_normal.png`),
+    roughness: load(`../textures/roughness/${name}_roughness.png`),
+    ao: load(`../textures/ao/${name}_ao.png`),
+    height: load(`../textures/height/${name}_height.png`),
+  };
+}
+
+// Compute Planckian fire blackbody color matching the C++20 GI baker 1:1
+function kelvinToFireColor(kelvin) {
+  const t = Math.max(0, Math.min(1, (kelvin - 1750) / 550));
+  return new THREE.Vector3(1.0, 0.34 + 0.16 * t, 0.055 + 0.065 * t);
+}
+
+// Live 1-bounce dynamic VPL solver: raycasts handheld candle against the Grand Chamber walls/floor/ceiling
+// to find the primary bounce point, surface normal, and surface-tinted indirect VPL flux every frame!
+function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
+  const W = 3.80, L = -11.40, H = 4.60;
+  // Cast primary ray forward-slightly-downward from the held candle to bounce off whatever wall/floor user approaches
+  const dirs = [
+    camDir.clone().normalize(),
+    new THREE.Vector3(camDir.x, -0.55, camDir.z).normalize(),
+    new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, -1, 0),
+    new THREE.Vector3(0, 0, -1),
+  ];
+
+  let bestT = 1e9;
+  let bestPos = new THREE.Vector3(0, 0.5, -3);
+  let bestN = new THREE.Vector3(0, 1, 0);
+  let bestAlb = new THREE.Vector3(0.50, 0.41, 0.29);
+
+  for (let i = 0; i < dirs.length; i++) {
+    const d = dirs[i];
+    // Weight the camera-facing direction slightly higher so pointing the candle at a fresco wall lights it vividly
+    const weight = i === 0 ? 0.68 : (i === 1 ? 0.85 : 1.0);
+    const planes = [
+      { axis: 'x', val: -W, n: [1, 0, 0], alb: [0.54, 0.44, 0.30] },
+      { axis: 'x', val:  W, n: [-1, 0, 0], alb: [0.54, 0.44, 0.30] },
+      { axis: 'z', val:  L, n: [0, 0, 1], alb: [0.50, 0.41, 0.28] },
+      { axis: 'z', val:  0, n: [0, 0, -1], alb: [0.50, 0.41, 0.28] },
+      { axis: 'y', val:  0, n: [0, 1, 0], alb: [0.34, 0.27, 0.19] },
+      { axis: 'y', val:  H, n: [0, -1, 0], alb: [0.46, 0.37, 0.26] },
+    ];
+    for (const pl of planes) {
+      const denom = d[pl.axis];
+      if (Math.abs(denom) < 1e-4) continue;
+      const t = (pl.val - handPos[pl.axis]) / denom;
+      if (t > 0.12 && t * weight < bestT) {
+        const hit = handPos.clone().addScaledVector(d, t);
+        if (hit.x >= -W - 0.05 && hit.x <= W + 0.05 && hit.z >= L - 0.05 && hit.z <= 0.05 && hit.y >= -0.05 && hit.y <= 5.9) {
+          bestT = t * weight;
+          bestPos.copy(hit).addScaledVector(new THREE.Vector3(...pl.n), 0.08);
+          bestN.set(...pl.n);
+          bestAlb.set(...pl.alb);
+        }
+      }
+    }
+  }
+
+  const realDist = handPos.distanceTo(bestPos);
+  const atten = 1.0 / (realDist * realDist + 0.22);
+  const vplCol = new THREE.Vector3(
+    handFlux.x * bestAlb.x * atten * 2.4,
+    handFlux.y * bestAlb.y * atten * 2.4,
+    handFlux.z * bestAlb.z * atten * 2.4
+  );
+  return { pos: bestPos, normal: bestN, col: vplCol };
+}
+
+async function init() {
+  const statusEl = document.getElementById('loading-status');
+  const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
+
+  setStatus('Initializing WebGL2 Linear HDR Renderer...');
+  const canvas = document.getElementById('viewport');
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.autoClear = false;
+
+  const gl = renderer.getContext();
+  const hasFloatLinear = !!gl.getExtension('OES_texture_float_linear');
+  const hasColorFloat = !!gl.getExtension('EXT_color_buffer_float');
+  console.log('[Engine] WebGL2 extensions:', { hasFloatLinear, hasColorFloat });
+
+  setStatus('Loading Shared Scene Spec & C++20 4-Bounce SH GI Volumes...');
+  const [spec, shRData, shGData, shBData, floorMapData] = await Promise.all([
+    fetch('./data/scene_spec.json').then((r) => r.json()),
+    loadFloatBin('./data/gi_sh_r.bin'),
+    loadFloatBin('./data/gi_sh_g.bin'),
+    loadFloatBin('./data/gi_sh_b.bin'),
+    loadFloatBin('./data/floor_caustic_ao.bin'),
+  ]);
+
+  const { nx, ny, nz } = spec.gi_grid;
+  const giShR = make3DTexture(shRData, nx, ny, nz);
+  const giShG = make3DTexture(shGData, nx, ny, nz);
+  const giShB = make3DTexture(shBData, nx, ny, nz);
+  if (!hasFloatLinear) {
+    for (const t of [giShR, giShG, giShB]) {
+      t.minFilter = THREE.NearestFilter;
+      t.magFilter = THREE.NearestFilter;
+    }
+  }
+  const floorCausticAo = make2DFloatTexture(floorMapData, 256, 384);
+  if (!hasFloatLinear) {
+    floorCausticAo.minFilter = THREE.NearestFilter;
+    floorCausticAo.magFilter = THREE.NearestFilter;
+  }
+
+  setStatus('Loading Banana Pro PBR Texture Sets...');
+  const loadMgr = new THREE.LoadingManager();
+  let resolveTextures;
+  const texturesReady = new Promise((res) => { resolveTextures = res; });
+  loadMgr.onLoad = () => resolveTextures();
+  const texLoader = new THREE.TextureLoader(loadMgr);
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const texDiamond = loadTextureSet(texLoader, maxAniso, 'diamond_stone_floor');
+  const texFresco = loadTextureSet(texLoader, maxAniso, 'baroque_fresco_wall');
+  const texVault = loadTextureSet(texLoader, maxAniso, 'fresco_vault_ceiling');
+  const texRubble = loadTextureSet(texLoader, maxAniso, 'aged_stucco_rubble');
+  const texOrmolu = loadTextureSet(texLoader, maxAniso, 'baroque_ormolu_texture');
+  const texBeeswax = loadTextureSet(texLoader, maxAniso, 'melted_beeswax_texture');
+  const texWalnut = loadTextureSet(texLoader, maxAniso, 'dark_walnut_boiserie');
+  const texHardwood = loadTextureSet(texLoader, maxAniso, 'aged_hardwood_planks');
+  await texturesReady;
+
+  // Representative 32 chandelier candles (base values + per-candle flicker phase)
+  const repCandles = spec.chandelier.representative_candle_indices.map((idx) => spec.chandelier.candles[idx]);
+  // Calibrated nocturnal fire photometry: rich glowing chandelier core + steep inverse-square falloff into dark corners!
+  const repScale = (spec.chandelier.candles.length / NUM_SPEC_CANDLES) * 0.115;
+  const candlePosArr = repCandles.map((c) => new THREE.Vector3(...c.flame_pos));
+  const candleBaseColArr = repCandles.map((c) => kelvinToFireColor(c.kelvin).multiplyScalar(c.power * repScale));
+  const candleColArr = candleBaseColArr.map((v) => v.clone());
+
+  const sharedUniforms = {
+    uTime: { value: 0 },
+    uGiEnabled: { value: 1.0 },
+    uGiIntensity: { value: 0.68 },
+    uDebugPass: { value: 0 },
+    uCameraPos: { value: new THREE.Vector3() },
+    uCandlePos: { value: candlePosArr },
+    uCandleCol: { value: candleColArr },
+    uHandEnabled: { value: 0.0 },
+    uHandPos: { value: new THREE.Vector3() },
+    uHandCol: { value: new THREE.Vector3(1.0, 0.38, 0.08) },
+    uVplPos: { value: new THREE.Vector3() },
+    uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
+    uVplCol: { value: new THREE.Vector3() },
+    uGiShR: { value: giShR },
+    uGiShG: { value: giShG },
+    uGiShB: { value: giShB },
+    uGiMin: { value: new THREE.Vector3(...spec.gi_grid.min) },
+    uGiMax: { value: new THREE.Vector3(...spec.gi_grid.max) },
+  };
+
+  // =========================================================================
+  // RENDER TARGETS (Linear RGBA16F HDR + Two-Pass Refraction + Volumetrics + Bloom)
+  // =========================================================================
+  let width = window.innerWidth;
+  let height = window.innerHeight;
+  const dpr = renderer.getPixelRatio();
+  let rtW = Math.floor(width * dpr);
+  let rtH = Math.floor(height * dpr);
+
+  const rtOpts = {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  };
+
+  const opaqueHDR = new THREE.WebGLRenderTarget(rtW, rtH, {
+    ...rtOpts,
+    depthBuffer: true,
+    depthTexture: new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType),
+  });
+  const refractionRT = new THREE.WebGLRenderTarget(rtW, rtH, { ...rtOpts, depthBuffer: false });
+  const volumetricRT = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1), { ...rtOpts, depthBuffer: false });
+  const bloomA = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1), { ...rtOpts, depthBuffer: false });
+  const bloomB = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 2), Math.max(1, rtH >> 2), { ...rtOpts, depthBuffer: false });
+  const bloomC = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 3), Math.max(1, rtH >> 3), { ...rtOpts, depthBuffer: false });
+
+  // =========================================================================
+  // MATERIALS (Calibrated linear antique reflectances matching IMG_2034.JPG!)
+  // =========================================================================
+  const materials = {
+    diamondFloor: createManorSurfaceMaterial(sharedUniforms, {
+      ...texDiamond,
+      rubbleAlbedo: texRubble.albedo,
+      rubbleNormal: texRubble.normal,
+      rubbleRough: texRubble.roughness,
+      floorCausticAo,
+      isFloor: true,
+      normalStrength: 1.45,
+      roughScale: 0.78,
+      tint: 0x5c4f42, // Smoked weathered stone so vertical candle specular streaks POP!
+      uvScale: [3.6, 5.4],
+    }),
+    frescoWall: createManorSurfaceMaterial(sharedUniforms, {
+      ...texFresco,
+      normalStrength: 1.35,
+      roughScale: 1.0,
+      tint: 0x8e7961,
+    }),
+    vaultCeiling: createManorSurfaceMaterial(sharedUniforms, {
+      ...texVault,
+      normalStrength: 1.45,
+      roughScale: 0.98,
+      tint: 0x7c6852,
+    }),
+    stuccoTrim: createManorSurfaceMaterial(sharedUniforms, {
+      ...texFresco,
+      normalStrength: 1.2,
+      roughScale: 0.92,
+      tint: 0x766450,
+    }),
+    shutteredWood: createManorSurfaceMaterial(sharedUniforms, {
+      ...texWalnut,
+      normalStrength: 1.2,
+      roughScale: 0.85,
+      tint: 0x7a6550,
+    }),
+    darkWood: createManorSurfaceMaterial(sharedUniforms, {
+      ...texHardwood,
+      normalStrength: 1.1,
+      roughScale: 0.88,
+      tint: 0x2c1e15,
+    }),
+    darkVoid: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.4,
+      roughScale: 1.0,
+      tint: 0x050302,
+    }),
+    rubbleChunk: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 1.5,
+      roughScale: 1.0,
+      tint: 0x584839,
+    }),
+    ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
+    ormoluMetal: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
+    wroughtIron: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, true),
+    meltedBeeswax: createMeltedBeeswaxMaterial(sharedUniforms, texBeeswax),
+    charredWick: createCharredWickMaterial(sharedUniforms),
+    candleFlame: createCandleFlameMaterial(sharedUniforms),
+    refractCrystal: createRefractCrystalMaterial(sharedUniforms, refractionRT.texture),
+  };
+  materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
+
+  // =========================================================================
+  // BUILD SCENES (Opaque, Flames, Transparent Crystals, Dust Motes)
+  // =========================================================================
+  setStatus('Synthesizing Grand Chamber & Sculpted Chandelier Geometry...');
+  const opaqueScene = new THREE.Scene();
+  const flameScene = new THREE.Scene();
+  const crystalScene = new THREE.Scene();
+  const motesScene = new THREE.Scene();
+
+  opaqueScene.add(buildGrandChamber(materials));
+
+  const { opaqueGroup, flameGroup, crystalGroup } = buildCollapsedChandelier(spec, materials);
+  opaqueScene.add(opaqueGroup);
+  flameScene.add(flameGroup);
+  crystalScene.add(crystalGroup);
+
+  // Interactive Handheld Candle / Chamberstick
+  const handheld = buildHandheldCandle(materials);
+  handheld.root.visible = false;
+  handheld.flameHolder.visible = false;
+  opaqueScene.add(handheld.root);
+  flameScene.add(handheld.flameHolder);
+
+  // 3D Floating Illuminated Dust Motes around the Chandelier & Hall
+  const moteCount = 420;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteSeeds = new Float32Array(moteCount);
+  let mSeed = 424242;
+  const mRand = () => { mSeed = (mSeed * 1664525 + 1013904223) >>> 0; return mSeed / 4294967296; };
+  for (let i = 0; i < moteCount; i++) {
+    // Concentrate 65% of dust motes near the collapsed chandelier waterfall!
+    if (i < moteCount * 0.65) {
+      motePos[i * 3 + 0] = -0.1 + (mRand() - 0.5) * 4.4;
+      motePos[i * 3 + 1] = 0.2 + mRand() * 3.8;
+      motePos[i * 3 + 2] = -5.3 + (mRand() - 0.5) * 4.6;
+    } else {
+      motePos[i * 3 + 0] = (mRand() - 0.5) * 7.0;
+      motePos[i * 3 + 1] = 0.2 + mRand() * 4.8;
+      motePos[i * 3 + 2] = -0.8 - mRand() * 9.8;
+    }
+    moteSeeds[i] = mRand();
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(moteSeeds, 1));
+  motesScene.add(new THREE.Points(moteGeo, createDustMotesMaterial(sharedUniforms)));
+
+  // =========================================================================
+  // FULLSCREEN QUAD POST-PROCESSING PIPELINE
+  // =========================================================================
+  const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const postQuadGeo = new THREE.PlaneGeometry(2, 2);
+
+  const blitMat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { uTex: { value: opaqueHDR.texture } },
+    vertexShader: `out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `precision highp float; uniform sampler2D uTex; in vec2 vUv; out vec4 fragColor; void main() { fragColor = texture(uTex, vUv); }`,
+  });
+  const volMat = createVolumetricDustMaterial(sharedUniforms, opaqueHDR.depthTexture);
+  const bloomExtractMat = createBloomExtractMaterial();
+  const kawaseMat = createKawaseBlurMaterial();
+  const compositeMat = createAgxCompositeMaterial();
+  compositeMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
+  compositeMat.uniforms.uVolumetricTex.value = volumetricRT.texture;
+  compositeMat.uniforms.uBloomTexA.value = bloomA.texture;
+  compositeMat.uniforms.uBloomTexB.value = bloomC.texture;
+  compositeMat.uniforms.uResolution.value.set(rtW, rtH);
+
+  const postMesh = new THREE.Mesh(postQuadGeo, blitMat);
+  const postScene = new THREE.Scene();
+  postScene.add(postMesh);
+
+  // =========================================================================
+  // CAMERA, FIRST-PERSON WALKTHROUGH & CINEMATIC VIEWPOINTS
+  // =========================================================================
+  const camera = new THREE.PerspectiveCamera(48, width / height, 0.05, 40.0);
+  let yaw = 0;
+  let pitch = 0;
+  let activeViewpoint = 0;
+  let handheldOn = false;
+  let giEnabled = true;
+  let debugPass = 0;
+  let exposure = 0.94;
+  let paused = false;
+  compositeMat.uniforms.uExposure.value = exposure;
+
+  function applyViewpoint(idx) {
+    activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
+    const vp = VIEWPOINTS[activeViewpoint];
+    camera.fov = vp.fov;
+    camera.updateProjectionMatrix();
+    camera.position.copy(vp.pos);
+    const dir = vp.look.clone().sub(vp.pos).normalize();
+    pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+    yaw = Math.atan2(-dir.x, -dir.z);
+    updateHUD();
+  }
+
+  // Keyboard & mouse controls
+  const keys = new Set();
+  let dragging = false;
+  let lastX = 0, lastY = 0;
+
+  canvas.addEventListener('mousedown', (e) => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement === canvas) {
+      yaw -= e.movementX * 0.0022;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0022));
+    } else if (dragging) {
+      yaw -= (e.clientX - lastX) * 0.0035;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch - (e.clientY - lastY) * 0.0035));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+  });
+  canvas.addEventListener('dblclick', () => {
+    canvas.requestPointerLock?.();
+  });
+
+  function updateHUD() {
+    const passEl = document.getElementById('hud-pass');
+    const giEl = document.getElementById('hud-gi');
+    const handEl = document.getElementById('hud-hand');
+    const vpEl = document.getElementById('hud-vp');
+    const evEl = document.getElementById('hud-ev');
+    if (passEl) passEl.textContent = PASS_NAMES[debugPass];
+    if (giEl) {
+      giEl.textContent = giEnabled ? 'C++ 4-Bounce GI: ON' : 'C++ 4-Bounce GI: OFF';
+      giEl.classList.toggle('active', giEnabled);
+    }
+    if (handEl) {
+      handEl.textContent = handheldOn ? 'Handheld Candle + VPL: ON' : 'Handheld Candle: OFF';
+      handEl.classList.toggle('active', handheldOn);
+    }
+    if (vpEl) vpEl.textContent = VIEWPOINTS[activeViewpoint].name;
+    if (evEl) evEl.textContent = `EV ${exposure.toFixed(2)}`;
+    document.querySelectorAll('[data-vp]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.vp) === activeViewpoint);
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (k >= '1' && k <= '5') applyViewpoint(Number(k) - 1);
+    else if (k === 'g') { giEnabled = !giEnabled; sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0; updateHUD(); }
+    else if (k === 'v') { debugPass = (debugPass + 1) % PASS_NAMES.length; sharedUniforms.uDebugPass.value = debugPass; compositeMat.uniforms.uDebugPass.value = debugPass; updateHUD(); }
+    else if (k === 'f') { handheldOn = !handheldOn; sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0; handheld.root.visible = handheldOn; handheld.flameHolder.visible = handheldOn; updateHUD(); }
+    else if (k === ']') { exposure = Math.min(3.0, exposure + 0.12); compositeMat.uniforms.uExposure.value = exposure; updateHUD(); }
+    else if (k === '[') { exposure = Math.max(0.3, exposure - 0.12); compositeMat.uniforms.uExposure.value = exposure; updateHUD(); }
+    else if (k === 'h') { document.getElementById('hud')?.classList.toggle('hidden'); }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+  // Wire HUD buttons
+  document.querySelectorAll('[data-vp]').forEach((btn) => {
+    btn.addEventListener('click', () => applyViewpoint(Number(btn.dataset.vp)));
+  });
+  document.getElementById('hud-gi')?.addEventListener('click', () => {
+    giEnabled = !giEnabled;
+    sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
+    updateHUD();
+  });
+  document.getElementById('hud-hand')?.addEventListener('click', () => {
+    handheldOn = !handheldOn;
+    sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
+    handheld.root.visible = handheldOn;
+    handheld.flameHolder.visible = handheldOn;
+    updateHUD();
+  });
+  document.getElementById('hud-pass-btn')?.addEventListener('click', () => {
+    debugPass = (debugPass + 1) % PASS_NAMES.length;
+    sharedUniforms.uDebugPass.value = debugPass;
+    compositeMat.uniforms.uDebugPass.value = debugPass;
+    updateHUD();
+  });
+
+  window.addEventListener('resize', () => {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    renderer.setSize(width, height);
+    rtW = Math.floor(width * dpr);
+    rtH = Math.floor(height * dpr);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    opaqueHDR.setSize(rtW, rtH);
+    refractionRT.setSize(rtW, rtH);
+    volumetricRT.setSize(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1));
+    bloomA.setSize(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1));
+    bloomB.setSize(Math.max(1, rtW >> 2), Math.max(1, rtH >> 2));
+    bloomC.setSize(Math.max(1, rtW >> 3), Math.max(1, rtH >> 3));
+    materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
+    compositeMat.uniforms.uResolution.value.set(rtW, rtH);
+  });
+
+  // Expose deterministic inspection API for visual audit
+  window.__MANOR__ = {
+    setViewpoint: (i) => applyViewpoint(i),
+    setCamera: (px, py, pz, lx, ly, lz, fov = 45) => {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.position.set(px, py, pz);
+      const dir = new THREE.Vector3(lx - px, ly - py, lz - pz).normalize();
+      pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+      yaw = Math.atan2(-dir.x, -dir.z);
+    },
+    setDebugPass: (p) => {
+      debugPass = p;
+      sharedUniforms.uDebugPass.value = p;
+      compositeMat.uniforms.uDebugPass.value = p;
+      updateHUD();
+    },
+    setGI: (on) => {
+      giEnabled = !!on;
+      sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
+      updateHUD();
+    },
+    setHandheld: (on) => {
+      handheldOn = !!on;
+      sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
+      handheld.root.visible = handheldOn;
+      handheld.flameHolder.visible = handheldOn;
+      updateHUD();
+    },
+    setExposure: (v) => {
+      exposure = v;
+      compositeMat.uniforms.uExposure.value = v;
+      updateHUD();
+    },
+    toggleHUD: (show) => {
+      document.getElementById('hud')?.classList.toggle('hidden', !show);
+    },
+    setPaused: (p) => { paused = !!p; },
+  };
+
+  applyViewpoint(0);
+  document.getElementById('loading-overlay')?.classList.add('done');
+
+  // =========================================================================
+  // MAIN REAL-TIME RENDER LOOP
+  // =========================================================================
+  let prevTime = performance.now();
+  let walkCycle = 0;
+  let fpsAccum = 0, fpsFrames = 0;
+  const fpsEl = document.getElementById('hud-fps');
+
+  function animate(now) {
+    if (paused) return;
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - prevTime) * 0.001);
+    prevTime = now;
+    const t = now * 0.001;
+
+    fpsAccum += dt;
+    fpsFrames++;
+    if (fpsAccum >= 0.5 && fpsEl) {
+      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+      fpsAccum = 0;
+      fpsFrames = 0;
+    }
+
+    // First-person movement (WASD + Q/E)
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const move = new THREE.Vector3();
+    if (keys.has('w')) move.add(forward);
+    if (keys.has('s')) move.sub(forward);
+    if (keys.has('d')) move.add(right);
+    if (keys.has('a')) move.sub(right);
+    const speed = keys.has('shift') ? 3.2 : 1.75;
+    if (move.lengthSq() > 0) {
+      move.normalize().multiplyScalar(speed * dt);
+      camera.position.add(move);
+      walkCycle += dt * 7.0;
+    }
+    if (keys.has('e')) camera.position.y += speed * 0.7 * dt;
+    if (keys.has('q')) camera.position.y -= speed * 0.7 * dt;
+
+    // Keep player smoothly inside Grand Chamber interior
+    camera.position.x = Math.max(-3.45, Math.min(3.45, camera.position.x));
+    camera.position.y = Math.max(0.28, Math.min(4.85, camera.position.y));
+    camera.position.z = Math.max(-10.85, Math.min(-0.30, camera.position.z));
+
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+    camera.updateMatrixWorld();
+
+    sharedUniforms.uTime.value = t;
+    sharedUniforms.uCameraPos.value.copy(camera.position);
+    compositeMat.uniforms.uTime.value = t;
+
+    // Animate per-candle organic convection flicker on all 32 representative fire emitters
+    for (let i = 0; i < NUM_SPEC_CANDLES; i++) {
+      const ph = repCandles[i].phase;
+      const fl = 1.0 + 0.065 * Math.sin(t * 6.2 + ph) + 0.038 * Math.sin(t * 14.8 + ph * 2.1);
+      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl);
+    }
+
+    // Update Interactive Handheld Candle & Live 1-Bounce Dynamic VPL
+    if (handheldOn) {
+      const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      const swayX = Math.sin(walkCycle) * 0.012 + Math.sin(t * 1.4) * 0.004;
+      const swayY = Math.abs(Math.cos(walkCycle)) * 0.010 + Math.cos(t * 1.9) * 0.003;
+
+      const basePos = camera.position.clone()
+        .addScaledVector(camDir, 0.46)
+        .addScaledVector(camRight, 0.21 + swayX)
+        .addScaledVector(camUp, -0.26 + swayY);
+
+      handheld.root.position.copy(basePos);
+      handheld.root.rotation.set(0, yaw - 0.35, 0); // Chamberstick always stays upright due to gravity!
+      handheld.flameHolder.position.copy(basePos);
+      handheld.flameHolder.rotation.set(0, yaw - 0.35, 0);
+
+      const hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
+      const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
+      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(1.35 * hFlicker);
+      sharedUniforms.uHandPos.value.copy(hFlameWorld);
+      sharedUniforms.uHandCol.value.copy(handFlux);
+
+      const vpl = computeDynamicHandheldVPL(hFlameWorld, camDir, handFlux);
+      sharedUniforms.uVplPos.value.copy(vpl.pos);
+      sharedUniforms.uVplNormal.value.copy(vpl.normal);
+      sharedUniforms.uVplCol.value.copy(vpl.col);
+    }
+
+    // =========================================================================
+    // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH
+    // =========================================================================
+
+    // PASS 1 & 2: Render Opaque Room, Ormolu Chandelier, Melted Candles, Wicks + Flames into opaqueHDR
+    renderer.setRenderTarget(opaqueHDR);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear(true, true, false);
+    renderer.render(opaqueScene, camera);
+    if (debugPass === 0 || debugPass === 1 || debugPass === 3) {
+      renderer.render(flameScene, camera);
+    }
+
+    // PASS 3A: Grab opaqueHDR -> refractionRT so cut lead crystals refract real room + flames behind them!
+    blitMat.uniforms.uTex.value = opaqueHDR.texture;
+    postMesh.material = blitMat;
+    renderer.setRenderTarget(refractionRT);
+    renderer.render(postScene, postCam);
+
+    // PASS 3B: Render ~1,600+ Transparent Refractive Lead-Crystal Pendeloques & Bead Swags into opaqueHDR
+    // (preserving exact hardware depth buffer from opaque geometry!)
+    renderer.setRenderTarget(opaqueHDR);
+    renderer.render(crystalScene, camera);
+
+    // PASS 4A: Render Illuminated Floating Dust Motes into opaqueHDR
+    if (debugPass === 0) {
+      renderer.render(motesScene, camera);
+    }
+
+    // PASS 4B: Half-Res Raymarched Volumetric Dusty Air Scattering
+    volMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
+    volMat.uniforms.uInvView.value.copy(camera.matrixWorld);
+    postMesh.material = volMat;
+    renderer.setRenderTarget(volumetricRT);
+    renderer.render(postScene, postCam);
+
+    // PASS 5: Dual-Kawase Multi-Mip HDR Bloom Pyramid
+    bloomExtractMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
+    postMesh.material = bloomExtractMat;
+    renderer.setRenderTarget(bloomA);
+    renderer.render(postScene, postCam);
+
+    // Downsample bloomA -> bloomB -> bloomC -> upsample back through Kawase kernels
+    kawaseMat.uniforms.uTex.value = bloomA.texture;
+    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomA.width, 1 / bloomA.height);
+    kawaseMat.uniforms.uOffset.value = 1.6;
+    postMesh.material = kawaseMat;
+    renderer.setRenderTarget(bloomB);
+    renderer.render(postScene, postCam);
+
+    kawaseMat.uniforms.uTex.value = bloomB.texture;
+    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
+    kawaseMat.uniforms.uOffset.value = 2.4;
+    renderer.setRenderTarget(bloomC);
+    renderer.render(postScene, postCam);
+
+    kawaseMat.uniforms.uTex.value = bloomB.texture;
+    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
+    kawaseMat.uniforms.uOffset.value = 1.1;
+    renderer.setRenderTarget(bloomA);
+    renderer.render(postScene, postCam);
+
+    // PASS 6: Final AgX Filmic Tone Mapping + 6-Point Crystal Diffraction Star + Optical Lens Grading
+    postMesh.material = compositeMat;
+    renderer.setRenderTarget(null);
+    renderer.render(postScene, postCam);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+init().catch((err) => {
+  console.error(err);
+  const el = document.getElementById('loading-status');
+  if (el) el.textContent = `Engine Error: ${err.message}`;
+});
