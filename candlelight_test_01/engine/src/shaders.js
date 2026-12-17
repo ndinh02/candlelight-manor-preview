@@ -45,8 +45,116 @@ uniform sampler3D uGiShG;
 uniform sampler3D uGiShB;
 uniform sampler3D uGiHearth;
 uniform float uHearthFlicker;
+uniform float uStudyParlorGiScale;
 uniform vec3 uGiMin;
 uniform vec3 uGiMax;
+
+// Real-Time & Pre-Baked Key-Light Shadow Maps (3 samplers total -> <=15 units in surface shader)
+uniform float uShadowsEnabled;
+uniform samplerCube uShadowChandelier;
+uniform samplerCube uShadowParlor;
+uniform sampler2D uShadowSpotAtlas; // left [0..0.5] = Hearth, right [0.5..1.0] = Handheld
+uniform mat4 uHearthShadowMat;
+uniform mat4 uHandShadowMat;
+uniform vec3 uChandelierShadowPos;
+uniform vec3 uHearthShadowPos;
+uniform vec3 uParlorShadowPos;
+
+float unpackDepth24(vec4 rgba) {
+  return dot(rgba.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+}
+
+float shadowIGN(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+const vec2 POISSON_9[9] = vec2[9](
+  vec2( 0.000,  0.000),
+  vec2(-0.613,  0.627),
+  vec2( 0.431,  0.712),
+  vec2(-0.842, -0.221),
+  vec2( 0.876, -0.145),
+  vec2(-0.295, -0.785),
+  vec2( 0.352, -0.684),
+  vec2(-0.184,  0.342),
+  vec2( 0.246, -0.178)
+);
+
+float sampleCubeShadowPCF(samplerCube cubeMap, vec3 worldPos, vec3 N, vec3 lightPos, float farPlane, float baseRadius, float biasMeters) {
+  if (uShadowsEnabled < 0.5) return 1.0;
+  vec3 pBias = worldPos + N * 0.024;
+  vec3 L = pBias - lightPos;
+  float dist = length(L);
+  if (dist >= farPlane - 0.1) return 1.0;
+  vec3 dir = L / max(dist, 1e-4);
+  float NoL = max(dot(N, -dir), 0.0);
+  float curD = (dist - (biasMeters + 0.025 * (1.0 - NoL))) / farPlane;
+
+  vec3 up = abs(dir.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 T = normalize(cross(up, dir));
+  vec3 B = cross(dir, T);
+  float ang = shadowIGN(gl_FragCoord.xy) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  float rad = baseRadius * (0.6 + 0.4 * (dist / farPlane));
+
+  float lit = 0.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 o = POISSON_9[i];
+    vec2 rot = vec2(o.x * ca - o.y * sa, o.x * sa + o.y * ca) * rad;
+    vec3 sDir = dir + T * rot.x + B * rot.y;
+    float storedD = unpackDepth24(texture(cubeMap, sDir));
+    lit += (curD <= storedD) ? 1.0 : 0.0;
+  }
+  return lit / 9.0;
+}
+
+float sampleSpotShadowPCF(mat4 lightMat, vec2 uBounds, vec3 worldPos, vec3 N, vec3 lightPos, float farPlane, float baseRadius, float biasMeters) {
+  if (uShadowsEnabled < 0.5) return 1.0;
+  vec3 pBias = worldPos + N * 0.022;
+  vec4 sc = lightMat * vec4(pBias, 1.0);
+  if (sc.w <= 0.001) return 1.0;
+  vec3 ndc = sc.xyz / sc.w;
+  vec2 localUv = ndc.xy * 0.5 + 0.5;
+  if (localUv.x < 0.01 || localUv.x > 0.99 || localUv.y < 0.01 || localUv.y > 0.99 || ndc.z > 1.0) return 1.0;
+
+  vec3 L = pBias - lightPos;
+  float dist = length(L);
+  if (dist >= farPlane - 0.1) return 1.0;
+  float NoL = max(dot(N, -L / max(dist, 1e-4)), 0.0);
+  float curD = (dist - (biasMeters + 0.022 * (1.0 - NoL))) / farPlane;
+
+  float ang = shadowIGN(gl_FragCoord.xy) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  // Distance-scaled PCSS-style penumbra widening
+  float rad = baseRadius * (0.55 + 0.75 * clamp(dist / farPlane, 0.0, 1.0));
+  float halfW = (uBounds.y - uBounds.x);
+
+  float lit = 0.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 o = POISSON_9[i];
+    vec2 rot = vec2(o.x * ca - o.y * sa, o.x * sa + o.y * ca) * rad;
+    vec2 suv = clamp(localUv + rot, vec2(0.004), vec2(0.996));
+    vec2 atlasUv = vec2(uBounds.x + suv.x * halfW, suv.y);
+    float storedD = unpackDepth24(texture(uShadowSpotAtlas, atlasUv));
+    lit += (curD <= storedD) ? 1.0 : 0.0;
+  }
+  return lit / 9.0;
+}
+
+float evalDebugKeyShadow(vec3 worldPos, vec3 N, float chShad, float handShad) {
+  float keyS = 1.0;
+  if (worldPos.x < 3.92) {
+    keyS = chShad;
+  } else if (worldPos.z < -5.20) {
+    float hPcf = sampleSpotShadowPCF(uHearthShadowMat, vec2(0.0, 0.5), worldPos, N, uHearthShadowPos, 10.5, 0.0055, 0.028);
+    keyS = mix(0.08, 1.0, hPcf);
+  } else {
+    float pPcf = sampleCubeShadowPCF(uShadowParlor, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
+    keyS = mix(0.10, 1.0, pPcf);
+  }
+  if (uHandEnabled > 0.5) keyS *= handShad;
+  return keyS;
+}
 
 // Analytical wall-portal visibility across Zone A <-> Zone B/C dividing wall at x = 3.92
 // Open doorway portal: z in [-9.80, -8.60], y in [0.0, 2.58]
@@ -139,11 +247,25 @@ void evalStudyParlorLights(
   vec3 worldPos, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0,
   inout vec3 outDiff, inout vec3 outSpec
 ) {
+  float hearthShad = 1.0;
+  if (worldPos.x > 3.4 && worldPos.z < -4.2) {
+    float hPcf = sampleSpotShadowPCF(uHearthShadowMat, vec2(0.0, 0.5), worldPos, N, uHearthShadowPos, 10.5, 0.0055, 0.028);
+    hearthShad = mix(0.08, 1.0, hPcf);
+  }
+  float parlorShad = 1.0;
+  if (worldPos.x > 3.4 && worldPos.z > -6.0) {
+    float pPcf = sampleCubeShadowPCF(uShadowParlor, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
+    parlorShad = mix(0.10, 1.0, pPcf);
+  }
+
   for (int i = 0; i < NUM_STUDY_LIGHTS; i++) {
+    float s = 1.0;
+    if (i >= 6 && i <= 8) s = hearthShad;
+    else if (i == 9) s = parlorShad;
     // Tighter softRadius2 (0.018) gives strong inverse-square light pools & deep unlit corners like Zone A
     evalPointBRDF(
       worldPos, N, V, albedo, roughness, metallic, F0,
-      uStudyLightsPos[i], uStudyLightsCol[i], 0.018,
+      uStudyLightsPos[i], uStudyLightsCol[i] * s, 0.018,
       outDiff, outSpec
     );
   }
@@ -191,7 +313,8 @@ vec3 sampleMultiBounceGI(vec3 worldPos, vec3 N) {
   irrad += vec3(1.0, 0.34, 0.055) * hearthIrrad;
 
   float breath = 1.0 + 0.012 * sin(uTime * 3.7) + 0.008 * cos(uTime * 8.3);
-  return irrad * uGiIntensity * breath;
+  float zoneScale = mix(1.0, uStudyParlorGiScale, smoothstep(3.75, 4.10, worldPos.x));
+  return irrad * uGiIntensity * breath * zoneScale;
 }
 
 // Evaluate live 1-bounce dynamic VPL bounced off nearest wall/floor from handheld candle
@@ -315,15 +438,22 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 F0 = mix(vec3(uIsFloor > 0.5 ? 0.058 : 0.040), albedo, uMetallic);
 
         // 1. Direct Firelight + Specular Reflection Streaks from 32 Representative Chandelier Candles
-        vec3 directDiff = vec3(0.0);
-        vec3 directSpec = vec3(0.0);
+        vec3 chDiff = vec3(0.0);
+        vec3 chSpec = vec3(0.0);
         for (int i = 0; i < NUM_CANDLES; i++) {
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, uMetallic, F0,
             uCandlePos[i], uCandleCol[i], 0.028,
-            directDiff, directSpec
+            chDiff, chSpec
           );
         }
+        float chShadow = 1.0;
+        if (vWorldPos.x < 4.6) {
+          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
+          chShadow = mix(0.36, 1.0, cPcf);
+        }
+        vec3 directDiff = chDiff * chShadow;
+        vec3 directSpec = chSpec * chShadow;
         evalStudyParlorLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, directDiff, directSpec);
 
         // Physical floor specular streak prominence + AO contact shadowing
@@ -347,13 +477,16 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 giSpec = F_Schlick(max(dot(N, V), 0.0), F0) * giSpecIrrad * (1.0 - rough) * (1.0 - rough) * 0.28 * ao;
         vec3 giTotal = giDiffuse + giSpec;
 
-        // 4. Interactive Handheld Candle Direct + Live 1-Bounce Dynamic VPL
+        // 4. Interactive Handheld Candle Direct (with real-time shadow map) + Live 1-Bounce Dynamic VPL
         vec3 handDiff = vec3(0.0);
         vec3 handSpec = vec3(0.0);
+        float handShad = 1.0;
         if (uHandEnabled > 0.5) {
+          float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
+          handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, uMetallic, F0,
-            uHandPos, uHandCol, 0.020,
+            uHandPos, uHandCol * handShad, 0.020,
             handDiff, handSpec
           );
         }
@@ -376,6 +509,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         else if (uDebugPass == 5) color = N * 0.5 + 0.5;
         else if (uDebugPass == 6) color = vec3(rough, ao, 0.0);
         else if (uDebugPass == 7) color = vec3(caustic * 0.6, rubbleMask, ao * 0.4);
+        else if (uDebugPass == 10) color = vec3(evalDebugKeyShadow(vWorldPos, N, chShadow, handShad));
 
         fragColor = vec4(color, 1.0);
       }
@@ -461,15 +595,22 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
         vec3 F0 = mix(vec3(0.04), baseColor, metallic);
 
         // Direct firelight reflections from all 32 representative flames
-        vec3 directDiff = vec3(0.0);
-        vec3 directSpec = vec3(0.0);
+        vec3 chDiff = vec3(0.0);
+        vec3 chSpec = vec3(0.0);
         for (int i = 0; i < NUM_CANDLES; i++) {
           evalPointBRDF(
             vWorldPos, N, V, baseColor, rough, metallic, F0,
             uCandlePos[i], uCandleCol[i], 0.022,
-            directDiff, directSpec
+            chDiff, chSpec
           );
         }
+        float chShadow = 1.0;
+        if (vWorldPos.x < 4.6) {
+          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
+          chShadow = mix(0.36, 1.0, cPcf);
+        }
+        vec3 directDiff = chDiff * chShadow;
+        vec3 directSpec = chSpec * chShadow;
         evalStudyParlorLights(vWorldPos, N, V, baseColor, rough, metallic, F0, directDiff, directSpec);
 
         // Fire-reactive sculpted rim sheen: grazing edges of scalloped bobeches & scrolled arms
@@ -483,12 +624,15 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
         float localFireStrength = clamp(length(directSpec + directDiff) * 0.65 + length(giIrrad) * 0.25, 0.04, 1.6);
         vec3 rimAccent = fireRimGlow * localFireStrength * 0.36;
 
-        // Handheld candle reflection on ormolu metalwork
+        // Handheld candle reflection on ormolu metalwork (with real-time shadow)
         vec3 handDiff = vec3(0.0), handSpec = vec3(0.0);
+        float handShad = 1.0;
         if (uHandEnabled > 0.5) {
+          float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
+          handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, baseColor, rough, metallic, F0,
-            uHandPos, uHandCol, 0.014,
+            uHandPos, uHandCol * handShad, 0.014,
             handDiff, handSpec
           );
         }
@@ -505,6 +649,7 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
         else if (uDebugPass == 5) color = N * 0.5 + 0.5;
         else if (uDebugPass == 6) color = vec3(rough, metallic, ao);
         else if (uDebugPass == 7) color = vec3(raisedMask, rimFresnel, 0.0);
+        else if (uDebugPass == 10) color = vec3(evalDebugKeyShadow(vWorldPos, N, chShadow, handShad));
 
         fragColor = vec4(color, 1.0);
       }
@@ -606,18 +751,29 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
         vec3 ownFlameSSS = sssTrans * vec3(3.4, 1.85, 0.46) * thinRimBoost * flicker;
 
         // Direct lighting from surrounding chandelier candles + handheld candle
-        vec3 directDiff = vec3(0.0), directSpec = vec3(0.0);
+        vec3 chDiff = vec3(0.0), chSpec = vec3(0.0);
         for (int i = 0; i < NUM_CANDLES; i++) {
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, 0.0, F0,
             uCandlePos[i], uCandleCol[i], 0.024,
-            directDiff, directSpec
+            chDiff, chSpec
           );
         }
+        float chShadow = 1.0;
+        if (vWorldPos.x < 4.6) {
+          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
+          chShadow = mix(0.36, 1.0, cPcf);
+        }
+        vec3 directDiff = chDiff * chShadow;
+        vec3 directSpec = chSpec * chShadow;
+        evalStudyParlorLights(vWorldPos, N, V, albedo, rough, 0.0, F0, directDiff, directSpec);
+        float handShad = 1.0;
         if (uHandEnabled > 0.5) {
+          float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
+          handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, 0.0, F0,
-            uHandPos, uHandCol, 0.015,
+            uHandPos, uHandCol * handShad, 0.015,
             directDiff, directSpec
           );
         }
@@ -633,6 +789,7 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
         else if (uDebugPass == 4) color = albedo;
         else if (uDebugPass == 5) color = N * 0.5 + 0.5;
         else if (uDebugPass == 6) color = vec3(rough, sssTrans.r, ao);
+        else if (uDebugPass == 10) color = vec3(evalDebugKeyShadow(vWorldPos, N, chShadow, handShad));
 
         fragColor = vec4(color, 1.0);
       }
@@ -984,39 +1141,38 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
         volCenters[2] = vec3(-0.12, 0.88, -5.35);
         volCenters[3] = vec3( 0.42, 0.48, -5.12);
         volCenters[4] = vec3(-0.78, 0.22, -4.75);
-        // Zone B (Hearth Fire + Victorian 6-Arm Chandelier) & Zone C (Beaded Pendant)
+        // Zone B (Hearth Fire key light + Banker Lamp pool) & Zone C (Pendant + Parlor Candle)
         volCenters[5] = vec3( 5.98, 0.55, -10.85);
-        volCenters[6] = vec3( 6.95, 2.86, -8.15);
-        volCenters[7] = vec3( 8.25, 2.22, -2.35);
+        volCenters[6] = vec3( 7.72, 1.05, -8.40);
+        volCenters[7] = vec3( 8.25, 2.18, -2.35);
 
         float weights[8];
-        weights[0] = 0.55; weights[1] = 0.95; weights[2] = 1.40; weights[3] = 0.95; weights[4] = 0.65;
-        weights[5] = 0.85; weights[6] = 0.65; weights[7] = 0.55;
+        weights[0] = 0.60; weights[1] = 1.00; weights[2] = 1.48; weights[3] = 1.00; weights[4] = 0.70;
+        weights[5] = 1.35; weights[6] = 0.55; weights[7] = 0.90;
 
         const int STEPS = 20;
         float stepLen = maxDist / float(STEPS);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
         vec3 accum = vec3(0.0);
-        vec3 fireDustColor = vec3(1.0, 0.36, 0.07);
+        vec3 fireDustColor = vec3(1.0, 0.40, 0.09);
 
         for (int s = 0; s < STEPS; s++) {
           float t = (float(s) + jitter) * stepLen;
           vec3 p = uCameraPos + rayDir * t;
 
-          float n = noise3(p * 0.75 + vec3(0.0, -uTime * 0.14, uTime * 0.05));
-          // Subtle localized dusty glow around chandelier/hearth — never fogs out dark corners!
-          float density = 0.0042 * (0.45 + 0.95 * n);
+          float n = noise3(p * 0.85 + vec3(0.0, -uTime * 0.14, uTime * 0.05));
+          // Localized dusty haze inside light pools — preserves deep dark corners!
+          float density = 0.0068 * (0.40 + 1.05 * n);
 
           vec3 scatter = vec3(0.0);
           for (int k = 0; k < 8; k++) {
-            // Gate across dividing wall at x=3.92 so Zone A/B halos never bleed through solid wall
             if ((p.x - 3.92) * (volCenters[k].x - 3.92) < 0.0) continue;
             vec3 toL = volCenters[k] - p;
             float d2 = dot(toL, toL);
             vec3 L = toL * inversesqrt(d2 + 1e-4);
-            float ph = phaseHG(dot(rayDir, L), 0.62);
-            scatter += fireDustColor * (weights[k] * ph / (d2 + 0.35));
+            float ph = phaseHG(dot(rayDir, L), 0.65);
+            scatter += fireDustColor * (weights[k] * ph / (d2 + 0.28));
           }
 
           if (uHandEnabled > 0.5) {
@@ -1024,7 +1180,7 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
             float d2h = dot(toH, toH);
             if (d2h > 0.015) {
               vec3 Lh = toH * inversesqrt(d2h);
-              scatter += uHandCol * (0.20 * phaseHG(dot(rayDir, Lh), 0.56) / (d2h + 0.14));
+              scatter += uHandCol * (0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
             }
           }
 
@@ -1165,6 +1321,16 @@ export function createAgxCompositeMaterial() {
       uTime: { value: 0.0 },
       uDebugPass: { value: 0 },
       uResolution: { value: new THREE.Vector2(1280, 720) },
+      uPostEnabled: { value: 1.0 },
+      uSplitToneStrength: { value: 0.78 },
+      uGrainStrength: { value: 0.015 },
+      uVignetteStrength: { value: 1.05 },
+      uChromaStrength: { value: 0.0055 },
+      uBloomStrength: { value: 1.0 },
+      uShadowToe: { value: 1.24 },
+      uSsaoTex: { value: null },
+      uSsaoEnabled: { value: 1.0 },
+      uSsaoStrength: { value: 0.92 },
     },
     vertexShader: /* glsl */ `
       out vec2 vUv;
@@ -1180,12 +1346,21 @@ export function createAgxCompositeMaterial() {
       uniform float uTime;
       uniform int uDebugPass;
       uniform vec2 uResolution;
+      uniform float uPostEnabled;
+      uniform float uSplitToneStrength;
+      uniform float uGrainStrength;
+      uniform float uVignetteStrength;
+      uniform float uChromaStrength;
+      uniform float uBloomStrength;
+      uniform float uShadowToe;
+      uniform sampler2D uSsaoTex;
+      uniform float uSsaoEnabled;
+      uniform float uSsaoStrength;
 
       in vec2 vUv;
       out vec4 fragColor;
 
       // True Troy Sobotka AgX Filmic Tone Mapping (Inset Matrix + Log2 Shaper + 6th-order Curve + Outset)
-      // Preserves deep fiery candle-orange midtones while rolling intense cores smoothly into warm cream!
       vec3 agxDefaultContrastApprox(vec3 x) {
         vec3 x2 = x * x;
         vec3 x4 = x2 * x2;
@@ -1217,10 +1392,9 @@ export function createAgxCompositeMaterial() {
         val = (val - min_ev) / (max_ev - min_ev);
         val = agxDefaultContrastApprox(val);
         val = agx_mat_inv * val;
-        // Subtle warm punchy look (golden shadows + crisp contrast)
         vec3 lw = vec3(0.2126, 0.7152, 0.0722);
         float luma = dot(val, lw);
-        val = mix(vec3(luma), val, 1.12);
+        val = mix(vec3(luma), val, 1.10);
         return clamp(val, 0.0, 1.0);
       }
 
@@ -1248,8 +1422,9 @@ export function createAgxCompositeMaterial() {
         vec2 centered = vUv - 0.5;
         float r2 = dot(centered, centered);
 
-        // Subtle optical lens micro-chromatic aberration at frame edges
-        vec2 caOff = centered * r2 * 0.0045;
+        // Edge-only optical lens chromatic aberration (center stays razor-sharp)
+        float caMask = smoothstep(0.04, 0.42, r2) * uPostEnabled;
+        vec2 caOff = centered * r2 * uChromaStrength * caMask;
         vec3 scene = vec3(
           texture(uSceneHDR, vUv + caOff).r,
           texture(uSceneHDR, vUv).g,
@@ -1261,10 +1436,10 @@ export function createAgxCompositeMaterial() {
         vec3 bloomWide = texture(uBloomTexB, vUv).rgb;
         vec3 star = crystalStarGlare(vUv);
 
-        // Render-Pass Inspector bypasses tone mapping for technical maps (Albedo, Normal, Roughness)
-        if (uDebugPass == 4 || uDebugPass == 5 || uDebugPass == 6 || uDebugPass == 7) {
+        // Render-Pass Inspector bypasses tone mapping for technical maps
+        if (uDebugPass == 4 || uDebugPass == 5 || uDebugPass == 6 || uDebugPass == 7 || uDebugPass == 10) {
           vec3 dbg = texture(uSceneHDR, vUv).rgb;
-          if (uDebugPass == 4) dbg = pow(clamp(dbg, 0.0, 1.0), vec3(1.0 / 2.2));
+          if (uDebugPass == 4 || uDebugPass == 10) dbg = pow(clamp(dbg, 0.0, 1.0), vec3(1.0 / 2.2));
           fragColor = vec4(dbg, 1.0);
           return;
         }
@@ -1273,26 +1448,54 @@ export function createAgxCompositeMaterial() {
           fragColor = vec4(pow(vOnly, vec3(1.0 / 2.2)), 1.0);
           return;
         }
+        if (uDebugPass == 9) {
+          float aoDbg = texture(uSsaoTex, vUv).r;
+          fragColor = vec4(vec3(pow(clamp(aoDbg, 0.0, 1.0), 1.0 / 2.2)), 1.0);
+          return;
+        }
+
+        float ssao = 1.0;
+        if (uDebugPass == 0 && uSsaoEnabled > 0.5) {
+          float rawAo = texture(uSsaoTex, vUv).r;
+          float lum = dot(scene, vec3(0.2126, 0.7152, 0.0722));
+          float emissiveProtect = smoothstep(1.2, 3.8, lum);
+          ssao = mix(mix(1.0, rawAo, uSsaoStrength), 1.0, emissiveProtect);
+        }
 
         // Full Linear HDR Composition
-        vec3 hdr = scene;
+        vec3 hdr = scene * ssao;
+        float bloomW = uPostEnabled * uBloomStrength;
         if (uDebugPass == 0) {
-          hdr += vol * 0.75 + bloomTight * 0.18 + bloomWide * 0.10 + star * 0.48;
+          hdr += vol * 0.85 + (bloomTight * 0.20 + bloomWide * 0.11 + star * 0.48) * bloomW;
         } else if (uDebugPass == 1) {
-          hdr += bloomTight * 0.12;
+          hdr += bloomTight * 0.12 * bloomW;
         }
 
         vec3 mapped = agxToneMap(hdr * uExposure);
 
-        // Rich nocturnal cinema shadow toe (preserves deep smoky umber corners like IMG_2034.JPG!)
-        mapped = pow(mapped, vec3(1.16));
+        // Deeper RE4 Remake shadow toe (pushes near-darkness toward true black)
+        float toe = mix(1.14, uShadowToe, uPostEnabled);
+        mapped = pow(mapped, vec3(toe));
 
-        // Photographic lens vignette & ultra-fine organic cinema film grain
-        float vig = 1.0 - r2 * 0.92;
-        mapped *= clamp(vig, 0.22, 1.0);
+        // RE4 Remake Split-Tone Grade: cool blue-grey/slate shadows, warm amber-gold highlights
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        float shadowMask = 1.0 - smoothstep(0.02, 0.36, luma);
+        float highMask = smoothstep(0.32, 0.88, luma);
+        // Desaturate warm orange cast in shadows and shift toward cool steel-blue/slate-green
+        vec3 coolShadow = mix(mapped, vec3(luma) * vec3(0.76, 0.90, 1.16), 0.65);
+        // Subtle deep shadow floor tint so near-blacks read cool slate rather than muddy brown
+        coolShadow += vec3(0.002, 0.004, 0.007) * smoothstep(0.005, 0.08, luma) * (1.0 - smoothstep(0.08, 0.28, luma));
+        vec3 warmHigh = mapped * vec3(1.05, 0.99, 0.90);
+        vec3 graded = mix(mapped, coolShadow, shadowMask * uSplitToneStrength * uPostEnabled);
+        graded = mix(graded, warmHigh, highMask * 0.35 * uSplitToneStrength * uPostEnabled);
+        mapped = clamp(graded, 0.0, 1.0);
 
-        float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-        mapped += grain * 0.010;
+        // Photographic lens vignette & fine animated cinema film grain
+        float vig = 1.0 - r2 * uVignetteStrength * uPostEnabled;
+        mapped *= clamp(vig, 0.16, 1.0);
+
+        float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 137.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        mapped += grain * uGrainStrength * uPostEnabled;
 
         vec3 srgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
         fragColor = vec4(srgb, 1.0);
@@ -1444,6 +1647,296 @@ export function createEmberBedMaterial(sharedUniforms) {
         vec3 ash = vec3(0.025, 0.015, 0.010);
         vec3 coal = mix(vec3(0.95, 0.14, 0.01) * 2.5, vec3(1.0, 0.52, 0.08) * 6.5, glow * pulse);
         fragColor = vec4(mix(ash, coal, glow), 1.0);
+      }
+    `,
+  });
+}
+
+// =============================================================================
+// 11. PHASE 2: SHADOW MAP DEPTH PASS (Omnidirectional Cubemaps + Spot Atlas)
+// =============================================================================
+export function createShadowDepthMaterial() {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: true,
+    uniforms: {
+      uShadowLightPos: { value: new THREE.Vector3() },
+      uShadowFar: { value: 15.0 },
+    },
+    vertexShader: /* glsl */ `
+      out vec3 vWorldPos;
+      void main() {
+        vec4 wp;
+        #ifdef USE_INSTANCING
+          wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        #else
+          wp = modelMatrix * vec4(position, 1.0);
+        #endif
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uShadowLightPos;
+      uniform float uShadowFar;
+
+      in vec3 vWorldPos;
+      out vec4 fragColor;
+
+      vec4 packDepth24(float d) {
+        float total = clamp(floor(clamp(d, 0.0, 1.0) * 16581375.0 + 0.5), 0.0, 16581375.0);
+        float b0 = floor(total / 65025.0 + 1e-6);
+        float rem1 = total - b0 * 65025.0;
+        float b1 = floor(rem1 / 255.0 + 1e-6);
+        float b2 = rem1 - b1 * 255.0;
+        return vec4(b0 / 255.0, b1 / 255.0, b2 / 255.0, 1.0);
+      }
+
+      void main() {
+        float dist = length(vWorldPos - uShadowLightPos);
+        fragColor = packDepth24(clamp(dist / max(uShadowFar, 0.01), 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+// =============================================================================
+// 12. PHASE 2: HALF-RES SCREEN-SPACE HORIZON / GTAO PASS
+// =============================================================================
+export function createGtaoMaterial(depthTex) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      uDepthTex: { value: depthTex },
+      uProjMatrix: { value: new THREE.Matrix4() },
+      uInvProjMatrix: { value: new THREE.Matrix4() },
+      uResolution: { value: new THREE.Vector2(640, 360) },
+      uRadius: { value: 0.72 },
+      uBias: { value: 0.035 },
+      uPower: { value: 1.45 },
+    },
+    vertexShader: /* glsl */ `
+      out vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uDepthTex;
+      uniform mat4 uProjMatrix;
+      uniform mat4 uInvProjMatrix;
+      uniform vec2 uResolution;
+      uniform float uRadius;
+      uniform float uBias;
+      uniform float uPower;
+
+      in vec2 vUv;
+      out vec4 fragColor;
+
+      vec3 getViewPos(vec2 uv) {
+        float d = texture(uDepthTex, clamp(uv, vec2(0.001), vec2(0.999))).r;
+        if (d >= 0.99995) return vec3(0.0, 0.0, -50.0);
+        vec4 ndc = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+        vec4 vp = uInvProjMatrix * ndc;
+        return vp.xyz / max(vp.w, 1e-5);
+      }
+
+      float gtaoIGN(vec2 p) {
+        return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+      }
+
+      void main() {
+        float centerD = texture(uDepthTex, vUv).r;
+        if (centerD >= 0.99995) {
+          fragColor = vec4(1.0);
+          return;
+        }
+
+        vec3 P = getViewPos(vUv);
+        float depthZ = -P.z;
+        if (depthZ <= 0.04 || depthZ > 24.0) {
+          fragColor = vec4(1.0, 1.0, 1.0, clamp(depthZ / 40.0, 0.0, 1.0));
+          return;
+        }
+
+        vec2 px = 1.0 / uResolution;
+        vec3 Pr = getViewPos(vUv + vec2(px.x, 0.0));
+        vec3 Pl = getViewPos(vUv - vec2(px.x, 0.0));
+        vec3 Pt = getViewPos(vUv + vec2(0.0, px.y));
+        vec3 Pb = getViewPos(vUv - vec2(0.0, px.y));
+
+        vec3 dPdx = (abs(Pr.z - P.z) < abs(P.z - Pl.z)) ? (Pr - P) : (P - Pl);
+        vec3 dPdy = (abs(Pt.z - P.z) < abs(P.z - Pb.z)) ? (Pt - P) : (P - Pb);
+        vec3 nRaw = cross(dPdx, dPdy);
+        float nLen = length(nRaw);
+        if (nLen < 1e-6) {
+          fragColor = vec4(1.0, 1.0, 1.0, clamp(depthZ / 40.0, 0.0, 1.0));
+          return;
+        }
+        vec3 N = nRaw / nLen;
+        vec3 V = normalize(-P);
+        if (dot(N, V) < 0.0) N = -N;
+
+        float radiusPx = clamp(0.5 * uProjMatrix[1][1] * uResolution.y * uRadius / max(depthZ, 0.25), 3.0, 68.0);
+        float noiseAng = gtaoIGN(gl_FragCoord.xy) * 6.2831853;
+        float noiseStep = gtaoIGN(gl_FragCoord.xy + vec2(17.0, 31.0));
+
+        const int N_DIRS = 6;
+        const int N_STEPS = 3;
+        float occ = 0.0;
+
+        for (int i = 0; i < N_DIRS; i++) {
+          float ang = noiseAng + (float(i) / float(N_DIRS)) * 6.2831853;
+          vec2 dir = vec2(cos(ang), sin(ang)) * radiusPx * px;
+          float rayOcc = 0.0;
+
+          for (int s = 0; s < N_STEPS; s++) {
+            float t = (float(s) + 0.25 + 0.65 * noiseStep) / float(N_STEPS);
+            vec2 suv = vUv + dir * t;
+            if (suv.x <= 0.001 || suv.x >= 0.999 || suv.y <= 0.001 || suv.y >= 0.999) continue;
+
+            vec3 S = getViewPos(suv);
+            vec3 diff = S - P;
+            float d2 = dot(diff, diff);
+            float distS = sqrt(d2 + 1e-6);
+            if (distS >= uRadius) continue;
+
+            float sinElev = dot(diff / distS, N) - uBias;
+            float falloff = clamp(1.0 - d2 / (uRadius * uRadius), 0.0, 1.0);
+            rayOcc = max(rayOcc, clamp(sinElev, 0.0, 1.0) * falloff);
+          }
+          occ += rayOcc;
+        }
+
+        occ /= float(N_DIRS);
+        float distFade = 1.0 - smoothstep(14.0, 23.0, depthZ);
+        float ao = mix(1.0, clamp(pow(clamp(1.0 - occ * 1.28, 0.0, 1.0), uPower), 0.18, 1.0), distFade);
+        fragColor = vec4(ao, ao, ao, clamp(depthZ / 40.0, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+// =============================================================================
+// 13. PHASE 2: DEPTH-AWARE SEPARABLE BILATERAL GTAO BLUR
+// =============================================================================
+export function createGtaoBlurMaterial() {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      uTex: { value: null },
+      uDirection: { value: new THREE.Vector2(1.0 / 640.0, 0.0) },
+    },
+    vertexShader: /* glsl */ `
+      out vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uTex;
+      uniform vec2 uDirection;
+
+      in vec2 vUv;
+      out vec4 fragColor;
+
+      const float WEIGHTS[7] = float[7](0.071, 0.114, 0.153, 0.174, 0.153, 0.114, 0.071);
+
+      void main() {
+        vec4 center = texture(uTex, vUv);
+        float sumAo = center.r * WEIGHTS[3];
+        float sumW = WEIGHTS[3];
+
+        for (int k = -3; k <= 3; k++) {
+          if (k == 0) continue;
+          vec2 suv = clamp(vUv + uDirection * float(k), vec2(0.001), vec2(0.999));
+          vec4 s = texture(uTex, suv);
+          float wDepth = exp(-abs(s.a - center.a) * 180.0);
+          float w = WEIGHTS[k + 3] * wDepth;
+          sumAo += s.r * w;
+          sumW += w;
+        }
+
+        float blurred = sumAo / max(sumW, 1e-4);
+        fragColor = vec4(blurred, blurred, blurred, center.a);
+      }
+    `,
+  });
+}
+
+// =============================================================================
+// 14. PHASE 2: INSTANCED CONTACT SHADOW BLOBS (Legs, Urns, Plinths, Tables)
+// =============================================================================
+export function createContactShadowMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uContactShadowsEnabled: sharedUniforms.uContactShadowsEnabled,
+      uDebugPass: sharedUniforms.uDebugPass,
+    },
+    vertexShader: /* glsl */ `
+      in float aOpacity;
+      in float aShape;
+      out vec2 vUv;
+      out float vOpacity;
+      out float vShape;
+
+      void main() {
+        vUv = uv;
+        vOpacity = aOpacity;
+        vShape = aShape;
+        vec4 wp;
+        #ifdef USE_INSTANCING
+          wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        #else
+          wp = modelMatrix * vec4(position, 1.0);
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uContactShadowsEnabled;
+      uniform int uDebugPass;
+
+      in vec2 vUv;
+      in float vOpacity;
+      in float vShape;
+      out vec4 fragColor;
+
+      void main() {
+        if (uContactShadowsEnabled < 0.5 || uDebugPass >= 4) discard;
+        vec2 p = vUv * 2.0 - 1.0;
+
+        float dEllipse = length(p);
+        float maskEllipse = pow(clamp(1.0 - smoothstep(0.05, 1.0, dEllipse), 0.0, 1.0), 1.45);
+
+        float dBox = length(max(abs(p) - vec2(0.38), 0.0));
+        float maskRect = pow(clamp(1.0 - smoothstep(0.0, 0.56, dBox), 0.0, 1.0), 1.30);
+
+        float mask = mix(maskEllipse, maskRect, smoothstep(0.2, 0.8, vShape));
+        float alpha = clamp(mask * vOpacity * uContactShadowsEnabled, 0.0, 0.92);
+        if (alpha < 0.002) discard;
+
+        fragColor = vec4(0.0, 0.0, 0.0, alpha);
       }
     `,
   });

@@ -340,13 +340,17 @@ export function buildGrandChamber(materials) {
       hJamb.position.set(xW - side * 0.11, 0.64, -2.50 + dz);
       group.add(hJamb);
     }
-    const hMantel = new THREE.Mesh(makeBox(0.30, 0.18, 1.88, 0.5, 0.5), materials.stuccoTrim);
-    hMantel.position.set(xW - side * 0.15, 1.32, -2.50);
+    const hMantel = new THREE.Mesh(makeBox(0.46, 0.18, 1.88, 0.5, 0.5), materials.stuccoTrim);
+    hMantel.position.set(xW - side * 0.23, 1.32, -2.50);
     group.add(hMantel);
+
+    const corbel = new THREE.Mesh(makeBox(0.46, 0.16, 0.50, 0.5, 0.5), materials.stuccoTrim);
+    corbel.position.set(xW - side * 0.23, 1.36, -5.92);
+    group.add(corbel);
 
     for (const uz of [-2.50, -5.92]) {
       const urn = new THREE.Mesh(urnGeo, materials.ormoluGold);
-      urn.position.set(xW - side * 0.28, 1.44, uz);
+      urn.position.set(xW - side * 0.26, uz === -2.50 ? 1.411 : 1.441, uz);
       urn.scale.setScalar(uz === -2.50 ? 1.02 : 0.82);
       group.add(urn);
     }

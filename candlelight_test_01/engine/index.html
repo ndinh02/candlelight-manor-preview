@@ -61,7 +61,7 @@
       background: rgba(10, 7, 5, 0.76);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(235, 172, 92, 0.22);
-      border-radius: 8px; padding: 6px 11px;
+      border-radius: 8px; padding: 5px 9px;
       font-size: 11px; color: #dcc5a4; letter-spacing: 0.03em;
       cursor: pointer; transition: all 0.15s ease;
     }
@@ -123,9 +123,13 @@
       </div>
       <div class="telemetry">
         <button class="pill active" id="hud-gi">C++ 4-Bounce GI: ON</button>
+        <button class="pill active" id="hud-re4">RE4 Grade: ON</button>
+        <button class="pill active" id="hud-post">Post FX: ON</button>
+        <button class="pill active" id="hud-ao">GTAO: ON</button>
+        <button class="pill active" id="hud-shadow">Shadows: ON</button>
         <button class="pill" id="hud-hand">Handheld Candle: OFF</button>
         <button class="pill" id="hud-pass-btn">Pass: <span id="hud-pass">0 · Final AgX HDR Composite</span></button>
-        <span class="pill readonly" id="hud-ev">EV 1.24</span>
+        <span class="pill readonly" id="hud-ev">EV 0.94</span>
         <span class="pill readonly" id="hud-fps">-- FPS</span>
       </div>
     </div>
@@ -143,8 +147,8 @@
       </div>
       <div class="controls-hint">
         <kbd>WASD</kbd> Walk (Hall · Study · Parlor) · <kbd>Q/E</kbd> Height · <kbd>Drag / DblClick</kbd> Look ·
-        <kbd>1–8</kbd> Viewpoints · <kbd>G</kbd> C++ GI · <kbd>V</kbd> Render Pass ·
-        <kbd>F</kbd> Handheld Candle + VPL · <kbd>[/]</kbd> EV · <kbd>H</kbd> HUD
+        <kbd>1–8</kbd> Viewpoints · <kbd>G</kbd> GI · <kbd>R</kbd> RE4 Grade · <kbd>P</kbd> Post FX · <kbd>O</kbd> GTAO ·
+        <kbd>K</kbd> Shadows · <kbd>C</kbd> Contact · <kbd>V</kbd> Pass · <kbd>F</kbd> Candle · <kbd>[/]</kbd> EV · <kbd>H</kbd> HUD
       </div>
     </div>
   </div>

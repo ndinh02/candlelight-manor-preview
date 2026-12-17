@@ -1,0 +1,154 @@
+import * as THREE from '../vendor/three.module.min.js';
+
+/**
+ * Instanced Contact Shadow Blob Builder (1 draw call for all props across Zones A, B, and C).
+ * Places soft dark grounding ovals & rounded rectangles under furniture legs, pedestals, urns,
+ * bookcases, and tabletop props so nothing visibly floats.
+ */
+
+function rotateXZ(x, z, rotY) {
+  const c = Math.cos(rotY);
+  const s = Math.sin(rotY);
+  return [x * c + z * s, -x * s + z * c];
+}
+
+function onZoneBRug(x, z) {
+  return x >= 5.25 && x <= 8.65 && z >= -10.50 && z <= -6.00;
+}
+
+function onZoneCRug(x, z) {
+  return Math.hypot(x - 6.64, z + 2.55) <= 1.82;
+}
+
+export function buildContactShadows(material) {
+  const entries = [];
+  const pushBlob = (x, y, z, sx, sz, rotY = 0, opacity = 0.85, shape = 0.0) => {
+    entries.push({ x, y, z, sx, sz, rotY, opacity, shape });
+  };
+
+  // Exact world foot coordinate for makeCabrioleLeg(h, r) whose foot ends at local (0.018, 0, 0.018)
+  const pushCabrioleFeet = (parentX, parentZ, parentRotY, legs, size = 0.14, opacity = 0.88, zone = 'C') => {
+    for (const [cx, cz, legRotY] of legs) {
+      const [fx, fz] = rotateXZ(0.018, 0.018, legRotY);
+      const [wxOff, wzOff] = rotateXZ(cx + fx, cz + fz, parentRotY);
+      const wx = parentX + wxOff;
+      const wz = parentZ + wzOff;
+      const y = zone === 'B'
+        ? (onZoneBRug(wx, wz) ? 0.011 : 0.004)
+        : (onZoneCRug(wx, wz) ? 0.012 : 0.004);
+      pushBlob(wx, y, wz, size, size, parentRotY, opacity, 0.0);
+    }
+  };
+
+  // ===========================================================================
+  // ZONE A — Grand Baroque Frescoed Hall
+  // ===========================================================================
+  for (const side of [-1, 1]) {
+    const xW = side * 3.80;
+    // 4 Baroque gilded urns seated flush on widened hearth mantels (Y=1.41) & mid-bay corbels (Y=1.44)
+    pushBlob(xW - side * 0.26, 1.413, -2.50, 0.44, 0.44, 0, 0.88, 0.0);
+    pushBlob(xW - side * 0.26, 1.443, -5.92, 0.38, 0.38, 0, 0.86, 0.0);
+
+    // 8 Classical pilaster plinth floor seams
+    for (const pz of [-0.60, -4.15, -7.70, -10.85]) {
+      pushBlob(xW - side * 0.18, 0.004, pz, 0.46, 0.78, 0, 0.62, 1.0);
+    }
+
+    // 2 Boarded hearth jamb floor seams
+    pushBlob(xW - side * 0.16, 0.004, -2.50, 0.42, 1.88, 0, 0.64, 1.0);
+  }
+
+  // ===========================================================================
+  // ZONE B — Dark Mahogany Library Study
+  // ===========================================================================
+  // Twin-pedestal writing desk (center [6.95, 0, -8.25], rug top Y=0.008)
+  pushBlob(6.29, 0.011, -8.25, 0.64, 1.06, 0, 0.88, 1.0);
+  pushBlob(7.61, 0.011, -8.25, 0.64, 1.06, 0, 0.88, 1.0);
+  pushBlob(6.95, 0.010, -8.25, 2.08, 1.18, 0, 0.56, 1.0);
+
+  // Carved damask study armchair (center [7.27, 0, -9.07], rotY = -0.24)
+  pushCabrioleFeet(
+    7.27, -9.07, -0.24,
+    [[-0.27, -0.25, -2.3], [0.27, -0.25, 2.3], [-0.27, 0.25, -0.8], [0.27, 0.25, 0.8]],
+    0.14, 0.88, 'B'
+  );
+  pushBlob(7.27, 0.011, -9.07, 0.80, 0.76, -0.24, 0.50, 0.0);
+
+  // Desk tabletop props (green leather blotter top Y = 0.786)
+  pushBlob(6.33, 0.788, -8.07, 0.30, 0.24, 0.18, 0.80, 1.0);  // left book stack
+  pushBlob(7.39, 0.788, -8.47, 0.28, 0.22, -0.14, 0.80, 1.0); // right book
+  pushBlob(6.65, 0.788, -8.07, 0.10, 0.10, 0, 0.82, 0.0);     // brass inkwell
+  pushBlob(7.72, 0.788, -8.40, 0.22, 0.22, 0, 0.86, 0.0);     // brass banker lamp base
+  pushBlob(6.81, 0.788, -8.21, 0.09, 0.34, 0, 0.55, 1.0);     // scroll roll
+
+  // Tudor limestone fireplace hearth slab perimeter seam
+  pushBlob(5.96, 0.004, -11.05, 2.20, 0.90, 0, 0.64, 1.0);
+
+  // Built-in bookcase floor contact strips
+  pushBlob(9.62, 0.004, -8.30, 0.50, 5.76, 0, 0.65, 1.0);  // East bookcase
+  pushBlob(8.30, 0.004, -11.18, 2.38, 0.50, 0, 0.65, 1.0); // North bookcase
+  pushBlob(4.26, 0.004, -6.95, 0.50, 2.90, 0, 0.65, 1.0);  // West bookcase
+
+  // ===========================================================================
+  // ZONE C — Walnut-Paneled Parlor Alcove
+  // ===========================================================================
+  // Tufted oxblood leather armchair (center [6.65, 0, -1.18], rotY = Math.PI + 0.06)
+  pushCabrioleFeet(
+    6.65, -1.18, Math.PI + 0.06,
+    [[-0.30, -0.27, -2.3], [0.30, -0.27, 2.3], [-0.30, 0.27, -0.8], [0.30, 0.27, 0.8]],
+    0.15, 0.90, 'C'
+  );
+  pushBlob(6.65, 0.012, -1.18, 0.90, 0.86, Math.PI + 0.06, 0.58, 0.0);
+
+  // Fluted limestone pedestal & palm urn kiss/overlap round rug edge (rug Y=0.009) -> seat at Y=0.0115
+  pushBlob(5.42, 0.0115, -1.08, 0.64, 0.64, 0, 0.90, 1.0);
+  pushBlob(5.42, 1.131, -1.08, 0.34, 0.24, 0, 0.82, 1.0);
+
+  // Potted Kentia parlor palm urn
+  pushBlob(8.16, 0.0115, -1.08, 0.62, 0.62, 0, 0.92, 0.0);
+
+  // Right tea table (center [7.42, 0, -1.92]) + tabletop tea service (top Y=0.667)
+  const tableLegs = [0, 1, 2, 3].map((k) => {
+    const a = (k / 4) * Math.PI * 2 + 0.4;
+    return [Math.cos(a) * 0.20, Math.sin(a) * 0.20, a];
+  });
+  pushCabrioleFeet(7.42, -1.92, 0, tableLegs, 0.13, 0.88, 'C');
+  pushBlob(7.42, 0.012, -1.92, 0.68, 0.68, 0, 0.52, 0.0);
+  pushBlob(7.35, 0.669, -1.96, 0.15, 0.15, 0, 0.82, 0.0); // porcelain teapot
+  pushBlob(7.51, 0.669, -1.87, 0.14, 0.14, 0, 0.82, 0.0); // teacup saucer 1
+  pushBlob(7.44, 0.669, -1.79, 0.14, 0.14, 0, 0.82, 0.0); // teacup saucer 2
+
+  // Left side table (center [5.25, 0, -1.85]) + tabletop brass candle holder (top Y=0.667)
+  pushCabrioleFeet(5.25, -1.85, 0, tableLegs, 0.13, 0.88, 'C');
+  pushBlob(5.25, 0.012, -1.85, 0.68, 0.68, 0, 0.52, 0.0);
+  pushBlob(5.25, 0.669, -1.85, 0.14, 0.14, 0, 0.85, 0.0); // brass candlestick base
+
+  // Build single InstancedMesh
+  const quad = new THREE.PlaneGeometry(1, 1);
+  quad.rotateX(-Math.PI / 2);
+
+  const count = entries.length;
+  const mesh = new THREE.InstancedMesh(quad, material, count);
+  mesh.name = 'ContactShadowBlobs';
+  mesh.frustumCulled = false;
+
+  const opacities = new Float32Array(count);
+  const shapes = new Float32Array(count);
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i < count; i++) {
+    const e = entries[i];
+    dummy.position.set(e.x, e.y, e.z);
+    dummy.rotation.set(0, e.rotY, 0);
+    dummy.scale.set(e.sx, 1, e.sz);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    opacities[i] = e.opacity;
+    shapes[i] = e.shape;
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  quad.setAttribute('aOpacity', new THREE.InstancedBufferAttribute(opacities, 1));
+  quad.setAttribute('aShape', new THREE.InstancedBufferAttribute(shapes, 1));
+
+  return mesh;
+}

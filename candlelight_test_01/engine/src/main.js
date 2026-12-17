@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildGrandChamber } from './roomBuilder.js';
 import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
 import { buildStudyAndParlor } from './studyParlorBuilder.js';
+import { buildContactShadows } from './contactShadows.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -20,6 +21,10 @@ import {
   createWarmEmitterMaterial,
   createAmberGlassMaterial,
   createEmberBedMaterial,
+  createShadowDepthMaterial,
+  createGtaoMaterial,
+  createGtaoBlurMaterial,
+  createContactShadowMaterial,
 } from './shaders.js';
 
 const PASS_NAMES = [
@@ -32,6 +37,8 @@ const PASS_NAMES = [
   '6 · Roughness (R) / AO (G)',
   '7 · Floor Caustics (R) / Rubble (G) / Refraction',
   '8 · Volumetric Dusty Air Scattering',
+  '9 · Screen-Space GTAO',
+  '10 · Key-Light Shadow Maps',
 ];
 
 const VIEWPOINTS = [
@@ -284,25 +291,27 @@ async function init() {
   const candleBaseColArr = repCandles.map((c) => kelvinToFireColor(c.kelvin).multiplyScalar(c.power * repScale));
   const candleColArr = candleBaseColArr.map((v) => v.clone());
 
-  // Zone B & Zone C Direct Emitters (steep inverse-square fire pools matching Zone A chiaroscuro)
+  // Zone B & Zone C Direct Emitters — One clear key light per room (RE4 Remake chiaroscuro)
+  // Study: Hearth fire is the key light; 6-arm chandelier dimmed to faint accent; banker lamp tight desk pool
+  // Parlor: Beaded pendant & parlor side candle form the warm key pool; corners fall to black
   const studyLightDefs = [
     ...spec.zone_b_lights.chandelier_candles.map((c) => ({
-      pos: c.flame_pos, kelvin: c.kelvin, power: c.power * 0.42, phase: c.phase, kind: 'study_ch',
+      pos: c.flame_pos, kelvin: c.kelvin, power: c.power * 0.14, phase: c.phase, kind: 'study_ch',
     })),
     ...spec.zone_b_lights.hearth_emitters.map((h) => ({
-      pos: h.pos, kelvin: h.kelvin, power: h.power * 0.92, phase: h.phase, kind: 'hearth',
+      pos: h.pos, kelvin: h.kelvin, power: h.power * 1.15, phase: h.phase, kind: 'hearth',
     })),
     {
       pos: spec.zone_c_lights.pendant_lamp.pos,
       kelvin: spec.zone_c_lights.pendant_lamp.kelvin,
-      power: spec.zone_c_lights.pendant_lamp.power * 0.72,
+      power: spec.zone_c_lights.pendant_lamp.power * 0.56,
       phase: spec.zone_c_lights.pendant_lamp.phase,
       kind: 'pendant',
     },
     {
       pos: spec.zone_c_lights.accent_lamp.pos,
       kelvin: spec.zone_c_lights.accent_lamp.kelvin,
-      power: spec.zone_c_lights.accent_lamp.power * 0.68,
+      power: spec.zone_c_lights.accent_lamp.power * 0.52,
       phase: spec.zone_c_lights.accent_lamp.phase,
       kind: 'parlor_candle',
     },
@@ -312,12 +321,34 @@ async function init() {
   const studyColArr = studyBaseColArr.map((v) => v.clone());
   const bankerDef = spec.zone_b_lights.banker_lamp;
   const bankerPos = new THREE.Vector3(...bankerDef.pos);
-  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 1.15);
+  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 0.62);
+
+  // Key-light shadow render targets (created before sharedUniforms so texture refs bind cleanly)
+  const shadowCubeOpts = {
+    type: THREE.UnsignedByteType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    generateMipmaps: false,
+    depthBuffer: true,
+    stencilBuffer: false,
+  };
+  const shadowChandelierCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
+  shadowChandelierCube.texture.colorSpace = THREE.NoColorSpace;
+  const shadowParlorCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
+  shadowParlorCube.texture.colorSpace = THREE.NoColorSpace;
+  const shadowSpotAtlas = new THREE.WebGLRenderTarget(2048, 1024, {
+    ...shadowCubeOpts,
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  });
+  shadowSpotAtlas.texture.colorSpace = THREE.NoColorSpace;
 
   const sharedUniforms = {
     uTime: { value: 0 },
     uGiEnabled: { value: 1.0 },
     uGiIntensity: { value: 0.68 },
+    uStudyParlorGiScale: { value: 0.28 },
     uDebugPass: { value: 0 },
     uCameraPos: { value: new THREE.Vector3() },
     uCandlePos: { value: candlePosArr },
@@ -339,6 +370,16 @@ async function init() {
     uHearthFlicker: { value: 1.0 },
     uGiMin: { value: new THREE.Vector3(...spec.gi_grid.min) },
     uGiMax: { value: new THREE.Vector3(...spec.gi_grid.max) },
+    uShadowsEnabled: { value: 1.0 },
+    uContactShadowsEnabled: { value: 1.0 },
+    uShadowChandelier: { value: shadowChandelierCube.texture },
+    uShadowParlor: { value: shadowParlorCube.texture },
+    uShadowSpotAtlas: { value: shadowSpotAtlas.texture },
+    uHearthShadowMat: { value: new THREE.Matrix4() },
+    uHandShadowMat: { value: new THREE.Matrix4() },
+    uChandelierShadowPos: { value: new THREE.Vector3(-0.22, 1.55, -5.38) },
+    uHearthShadowPos: { value: new THREE.Vector3(5.98, 0.56, -10.88) },
+    uParlorShadowPos: { value: new THREE.Vector3(...spec.zone_c_lights.pendant_lamp.pos) },
   };
 
   // =========================================================================
@@ -367,6 +408,10 @@ async function init() {
   const bloomA = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1), { ...rtOpts, depthBuffer: false });
   const bloomB = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 2), Math.max(1, rtH >> 2), { ...rtOpts, depthBuffer: false });
   const bloomC = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 3), Math.max(1, rtH >> 3), { ...rtOpts, depthBuffer: false });
+  const ssaoW = Math.max(1, rtW >> 1);
+  const ssaoH = Math.max(1, rtH >> 1);
+  const ssaoRT = new THREE.WebGLRenderTarget(ssaoW, ssaoH, { ...rtOpts, depthBuffer: false });
+  const ssaoBlurRT = new THREE.WebGLRenderTarget(ssaoW, ssaoH, { ...rtOpts, depthBuffer: false });
 
   // =========================================================================
   // MATERIALS (Calibrated linear antique reflectances across Zones A, B & C)
@@ -560,22 +605,37 @@ async function init() {
   opaqueScene.add(handheld.root);
   flameScene.add(handheld.flameHolder);
 
-  // 3D Floating Illuminated Dust Motes around the Chandelier & Hall
-  const moteCount = 420;
+  // Instanced Contact Shadow Blobs (1 draw call for all grounded props across Zones A, B, C)
+  const contactShadowScene = new THREE.Scene();
+  contactShadowScene.add(buildContactShadows(createContactShadowMaterial(sharedUniforms)));
+
+  // 3D Floating Illuminated Dust Motes around the Chandelier, Study Hearth & Parlor Pendant
+  const moteCount = 620;
   const motePos = new Float32Array(moteCount * 3);
   const moteSeeds = new Float32Array(moteCount);
   let mSeed = 424242;
   const mRand = () => { mSeed = (mSeed * 1664525 + 1013904223) >>> 0; return mSeed / 4294967296; };
   for (let i = 0; i < moteCount; i++) {
-    // Concentrate 65% of dust motes near the collapsed chandelier waterfall!
-    if (i < moteCount * 0.65) {
+    if (i < 280) {
+      // Zone A collapsed chandelier waterfall
       motePos[i * 3 + 0] = -0.1 + (mRand() - 0.5) * 4.4;
       motePos[i * 3 + 1] = 0.2 + mRand() * 3.8;
       motePos[i * 3 + 2] = -5.3 + (mRand() - 0.5) * 4.6;
-    } else {
+    } else if (i < 420) {
+      // Zone A hall general
       motePos[i * 3 + 0] = (mRand() - 0.5) * 7.0;
       motePos[i * 3 + 1] = 0.2 + mRand() * 4.8;
       motePos[i * 3 + 2] = -0.8 - mRand() * 9.8;
+    } else if (i < 530) {
+      // Zone B Study (hearth & banker lamp light pools)
+      motePos[i * 3 + 0] = 4.6 + mRand() * 4.2;
+      motePos[i * 3 + 1] = 0.25 + mRand() * 2.8;
+      motePos[i * 3 + 2] = -10.9 + mRand() * 4.8;
+    } else {
+      // Zone C Parlor (pendant & parlor candle pools)
+      motePos[i * 3 + 0] = 4.8 + mRand() * 3.8;
+      motePos[i * 3 + 1] = 0.25 + mRand() * 2.7;
+      motePos[i * 3 + 2] = -4.2 + mRand() * 3.6;
     }
     moteSeeds[i] = mRand();
   }
@@ -598,11 +658,16 @@ async function init() {
     vertexShader: `out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `precision highp float; uniform sampler2D uTex; in vec2 vUv; out vec4 fragColor; void main() { fragColor = texture(uTex, vUv); }`,
   });
+  const shadowDepthMat = createShadowDepthMaterial();
+  const gtaoMat = createGtaoMaterial(opaqueHDR.depthTexture);
+  gtaoMat.uniforms.uResolution.value.set(ssaoW, ssaoH);
+  const gtaoBlurMat = createGtaoBlurMaterial();
   const volMat = createVolumetricDustMaterial(sharedUniforms, opaqueHDR.depthTexture);
   const bloomExtractMat = createBloomExtractMaterial();
   const kawaseMat = createKawaseBlurMaterial();
   const compositeMat = createAgxCompositeMaterial();
   compositeMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
+  compositeMat.uniforms.uSsaoTex.value = ssaoRT.texture;
   compositeMat.uniforms.uVolumetricTex.value = volumetricRT.texture;
   compositeMat.uniforms.uBloomTexA.value = bloomA.texture;
   compositeMat.uniforms.uBloomTexB.value = bloomC.texture;
@@ -621,10 +686,48 @@ async function init() {
   let activeViewpoint = 0;
   let handheldOn = false;
   let giEnabled = true;
+  let re4Mood = true;
+  let postEnabled = true;
+  let aoEnabled = true;
+  let shadowsEnabled = true;
+  let contactEnabled = true;
   let debugPass = 0;
   let exposure = 0.94;
   let paused = false;
+  let lastFrameMs = 16.6;
   compositeMat.uniforms.uExposure.value = exposure;
+
+  function setAO(on) {
+    aoEnabled = !!on;
+    compositeMat.uniforms.uSsaoEnabled.value = aoEnabled ? 1.0 : 0.0;
+    updateHUD();
+  }
+
+  function setShadows(on) {
+    shadowsEnabled = !!on;
+    sharedUniforms.uShadowsEnabled.value = shadowsEnabled ? 1.0 : 0.0;
+    updateHUD();
+  }
+
+  function setContactShadows(on) {
+    contactEnabled = !!on;
+    sharedUniforms.uContactShadowsEnabled.value = contactEnabled ? 1.0 : 0.0;
+    updateHUD();
+  }
+
+  function setRE4Mood(on) {
+    re4Mood = !!on;
+    sharedUniforms.uStudyParlorGiScale.value = re4Mood ? 0.28 : 1.0;
+    compositeMat.uniforms.uSplitToneStrength.value = re4Mood ? 0.78 : 0.0;
+    compositeMat.uniforms.uShadowToe.value = re4Mood ? 1.24 : 1.14;
+    updateHUD();
+  }
+
+  function setPostEnabled(on) {
+    postEnabled = !!on;
+    compositeMat.uniforms.uPostEnabled.value = postEnabled ? 1.0 : 0.0;
+    updateHUD();
+  }
 
   function applyViewpoint(idx) {
     activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
@@ -667,6 +770,10 @@ async function init() {
   function updateHUD() {
     const passEl = document.getElementById('hud-pass');
     const giEl = document.getElementById('hud-gi');
+    const re4El = document.getElementById('hud-re4');
+    const postEl = document.getElementById('hud-post');
+    const aoEl = document.getElementById('hud-ao');
+    const shEl = document.getElementById('hud-shadow');
     const handEl = document.getElementById('hud-hand');
     const vpEl = document.getElementById('hud-vp');
     const evEl = document.getElementById('hud-ev');
@@ -674,6 +781,22 @@ async function init() {
     if (giEl) {
       giEl.textContent = giEnabled ? 'C++ 4-Bounce GI: ON' : 'C++ 4-Bounce GI: OFF';
       giEl.classList.toggle('active', giEnabled);
+    }
+    if (re4El) {
+      re4El.textContent = re4Mood ? 'RE4 Grade: ON' : 'RE4 Grade: OFF';
+      re4El.classList.toggle('active', re4Mood);
+    }
+    if (postEl) {
+      postEl.textContent = postEnabled ? 'Post FX: ON' : 'Post FX: OFF';
+      postEl.classList.toggle('active', postEnabled);
+    }
+    if (aoEl) {
+      aoEl.textContent = aoEnabled ? 'GTAO: ON' : 'GTAO: OFF';
+      aoEl.classList.toggle('active', aoEnabled);
+    }
+    if (shEl) {
+      shEl.textContent = shadowsEnabled ? 'Shadows: ON' : 'Shadows: OFF';
+      shEl.classList.toggle('active', shadowsEnabled);
     }
     if (handEl) {
       handEl.textContent = handheldOn ? 'Handheld Candle + VPL: ON' : 'Handheld Candle: OFF';
@@ -691,6 +814,11 @@ async function init() {
     keys.add(k);
     if (k >= '1' && k <= '8') applyViewpoint(Number(k) - 1);
     else if (k === 'g') { giEnabled = !giEnabled; sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0; updateHUD(); }
+    else if (k === 'r') setRE4Mood(!re4Mood);
+    else if (k === 'p') setPostEnabled(!postEnabled);
+    else if (k === 'o') setAO(!aoEnabled);
+    else if (k === 'k') setShadows(!shadowsEnabled);
+    else if (k === 'c') setContactShadows(!contactEnabled);
     else if (k === 'v') { debugPass = (debugPass + 1) % PASS_NAMES.length; sharedUniforms.uDebugPass.value = debugPass; compositeMat.uniforms.uDebugPass.value = debugPass; updateHUD(); }
     else if (k === 'f') { handheldOn = !handheldOn; sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0; handheld.root.visible = handheldOn; handheld.flameHolder.visible = handheldOn; updateHUD(); }
     else if (k === ']') { exposure = Math.min(3.0, exposure + 0.12); compositeMat.uniforms.uExposure.value = exposure; updateHUD(); }
@@ -708,6 +836,10 @@ async function init() {
     sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
     updateHUD();
   });
+  document.getElementById('hud-re4')?.addEventListener('click', () => setRE4Mood(!re4Mood));
+  document.getElementById('hud-post')?.addEventListener('click', () => setPostEnabled(!postEnabled));
+  document.getElementById('hud-ao')?.addEventListener('click', () => setAO(!aoEnabled));
+  document.getElementById('hud-shadow')?.addEventListener('click', () => setShadows(!shadowsEnabled));
   document.getElementById('hud-hand')?.addEventListener('click', () => {
     handheldOn = !handheldOn;
     sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
@@ -728,14 +860,19 @@ async function init() {
     renderer.setSize(width, height);
     rtW = Math.floor(width * dpr);
     rtH = Math.floor(height * dpr);
+    const halfW = Math.max(1, rtW >> 1);
+    const halfH = Math.max(1, rtH >> 1);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     opaqueHDR.setSize(rtW, rtH);
     refractionRT.setSize(rtW, rtH);
-    volumetricRT.setSize(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1));
-    bloomA.setSize(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1));
+    volumetricRT.setSize(halfW, halfH);
+    bloomA.setSize(halfW, halfH);
     bloomB.setSize(Math.max(1, rtW >> 2), Math.max(1, rtH >> 2));
     bloomC.setSize(Math.max(1, rtW >> 3), Math.max(1, rtH >> 3));
+    ssaoRT.setSize(halfW, halfH);
+    ssaoBlurRT.setSize(halfW, halfH);
+    gtaoMat.uniforms.uResolution.value.set(halfW, halfH);
     materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
     compositeMat.uniforms.uResolution.value.set(rtW, rtH);
   });
@@ -762,6 +899,11 @@ async function init() {
       sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
       updateHUD();
     },
+    setRE4Mood,
+    setPost: setPostEnabled,
+    setAO,
+    setShadows,
+    setContactShadows,
     setHandheld: (on) => {
       handheldOn = !!on;
       sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
@@ -778,8 +920,115 @@ async function init() {
       document.getElementById('hud')?.classList.toggle('hidden', !show);
     },
     setPaused: (p) => { paused = !!p; },
+    getPerfStats: () => ({
+      calls: frameCalls,
+      triangles: frameTris,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      frameMs: Number(lastFrameMs.toFixed(2)),
+    }),
   };
 
+  let frameCalls = 0;
+  let frameTris = 0;
+
+  // =========================================================================
+  // PHASE 2 KEY-LIGHT SHADOW MAP BAKERS (OpenGL Table 8.19 Cube + DPR-Safe Spot Atlas)
+  // =========================================================================
+  const CUBE_FACES = [
+    { dir: [1, 0, 0], up: [0, -1, 0] },
+    { dir: [-1, 0, 0], up: [0, -1, 0] },
+    { dir: [0, 1, 0], up: [0, 0, 1] },
+    { dir: [0, -1, 0], up: [0, 0, -1] },
+    { dir: [0, 0, 1], up: [0, -1, 0] },
+    { dir: [0, 0, -1], up: [0, -1, 0] },
+  ];
+  const cubeFaceCam = new THREE.PerspectiveCamera(90, 1.0, 0.25, 15.0);
+  const handShadowCam = new THREE.PerspectiveCamera(110, 1.0, 0.18, 12.0);
+
+  function renderShadowCube(cubeRT, lightPos, near, far) {
+    cubeFaceCam.near = near;
+    cubeFaceCam.far = far;
+    cubeFaceCam.updateProjectionMatrix();
+    cubeFaceCam.position.copy(lightPos);
+
+    const prevOverride = opaqueScene.overrideMaterial;
+    opaqueScene.overrideMaterial = shadowDepthMat;
+    shadowDepthMat.uniforms.uShadowLightPos.value.copy(lightPos);
+    shadowDepthMat.uniforms.uShadowFar.value = far;
+
+    for (let f = 0; f < 6; f++) {
+      const cfg = CUBE_FACES[f];
+      cubeFaceCam.up.set(cfg.up[0], cfg.up[1], cfg.up[2]);
+      cubeFaceCam.lookAt(lightPos.x + cfg.dir[0], lightPos.y + cfg.dir[1], lightPos.z + cfg.dir[2]);
+      cubeFaceCam.updateMatrixWorld(true);
+      renderer.setRenderTarget(cubeRT, f);
+      renderer.setClearColor(0xffffff, 1);
+      renderer.clear(true, true, false);
+      renderer.render(opaqueScene, cubeFaceCam);
+    }
+
+    opaqueScene.overrideMaterial = prevOverride;
+    renderer.setRenderTarget(null);
+  }
+
+  function renderSpotShadowHalf(halfIndex, spotCam, lightPos, far, outMat4) {
+    const xOff = halfIndex === 0 ? 0 : 1024;
+    shadowSpotAtlas.viewport.set(xOff, 0, 1024, 1024);
+    shadowSpotAtlas.scissor.set(xOff, 0, 1024, 1024);
+    shadowSpotAtlas.scissorTest = true;
+
+    const prevOverride = opaqueScene.overrideMaterial;
+    opaqueScene.overrideMaterial = shadowDepthMat;
+    shadowDepthMat.uniforms.uShadowLightPos.value.copy(lightPos);
+    shadowDepthMat.uniforms.uShadowFar.value = far;
+
+    renderer.setRenderTarget(shadowSpotAtlas);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false);
+    renderer.render(opaqueScene, spotCam);
+
+    spotCam.matrixWorldInverse.copy(spotCam.matrixWorld).invert();
+    outMat4.multiplyMatrices(spotCam.projectionMatrix, spotCam.matrixWorldInverse);
+    opaqueScene.overrideMaterial = prevOverride;
+    renderer.setRenderTarget(null);
+  }
+
+  function bakeStaticShadows() {
+    opaqueScene.updateMatrixWorld(true);
+    const prevHandVis = handheld.root.visible;
+    handheld.root.visible = false;
+
+    // 1. Zone A Chandelier cubemap (hide chandelier mesh so hero filigree does not self-shadow)
+    const prevChVis = opaqueGroup.visible;
+    opaqueGroup.visible = false;
+    renderShadowCube(shadowChandelierCube, sharedUniforms.uChandelierShadowPos.value, 0.25, 15.0);
+    opaqueGroup.visible = prevChVis;
+
+    // 2. Zone C Parlor Pendant cubemap (near=0.34 clears amber glass pendant shade & crown)
+    renderShadowCube(shadowParlorCube, sharedUniforms.uParlorShadowPos.value, 0.34, 11.0);
+
+    // 3. Zone B Hearth Spot Shadow (left half [0..1024] of 2048x1024 atlas)
+    const hearthCam = new THREE.PerspectiveCamera(116, 1.0, 0.28, 10.5);
+    hearthCam.position.copy(sharedUniforms.uHearthShadowPos.value);
+    hearthCam.lookAt(6.85, 0.55, -7.80);
+    hearthCam.updateMatrixWorld(true);
+    renderSpotShadowHalf(0, hearthCam, sharedUniforms.uHearthShadowPos.value, 10.5, sharedUniforms.uHearthShadowMat.value);
+
+    // 4. Clear right half [1024..2048] (handheld) to 1.0 normalized depth
+    shadowSpotAtlas.viewport.set(1024, 0, 1024, 1024);
+    shadowSpotAtlas.scissor.set(1024, 0, 1024, 1024);
+    shadowSpotAtlas.scissorTest = true;
+    renderer.setRenderTarget(shadowSpotAtlas);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(0x000000, 1);
+
+    handheld.root.visible = prevHandVis;
+  }
+
+  bakeStaticShadows();
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
 
@@ -791,10 +1040,17 @@ async function init() {
   let fpsAccum = 0, fpsFrames = 0;
   const fpsEl = document.getElementById('hud-fps');
 
+  const handFlamePos = new THREE.Vector3();
+  const handCamDir = new THREE.Vector3(0, 0, -1);
+
   function animate(now) {
     if (paused) return;
     requestAnimationFrame(animate);
-    const dt = Math.min(0.05, (now - prevTime) * 0.001);
+    const rawDtMs = Math.max(0.0, now - prevTime);
+    if (rawDtMs > 0.0 && rawDtMs < 500.0) {
+      lastFrameMs = lastFrameMs * 0.9 + rawDtMs * 0.1;
+    }
+    const dt = Math.min(0.05, rawDtMs * 0.001);
     prevTime = now;
     const t = now * 0.001;
 
@@ -885,6 +1141,8 @@ async function init() {
       handheld.flameHolder.rotation.set(0, yaw - 0.35, 0);
 
       const hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
+      handFlamePos.copy(hFlameWorld);
+      handCamDir.copy(camDir);
       const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
       const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(1.35 * hFlicker);
       sharedUniforms.uHandPos.value.copy(hFlameWorld);
@@ -900,29 +1158,76 @@ async function init() {
     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH
     // =========================================================================
 
-    // PASS 1 & 2: Render Opaque Room, Ormolu Chandelier, Melted Candles, Wicks + Flames into opaqueHDR
+    // PASS 0 (when active): Dynamic Handheld Candle Spot Shadow into Atlas Right Half
+    let passCalls = 0;
+    let passTris = 0;
+    const accumInfo = () => {
+      passCalls += renderer.info.render.calls;
+      passTris += renderer.info.render.triangles;
+    };
+
+    if (handheldOn && shadowsEnabled) {
+      const prevHandVis = handheld.root.visible;
+      handheld.root.visible = false;
+      handShadowCam.position.copy(handFlamePos);
+      handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
+      handShadowCam.lookAt(
+        handFlamePos.x + handCamDir.x,
+        handFlamePos.y + handCamDir.y,
+        handFlamePos.z + handCamDir.z
+      );
+      handShadowCam.updateMatrixWorld(true);
+      renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value);
+      accumInfo();
+      handheld.root.visible = prevHandVis;
+    }
+
+    // PASS 1 & 2: Render Opaque Room, Contact Shadow Blobs & Flames into opaqueHDR
     renderer.setRenderTarget(opaqueHDR);
     renderer.setClearColor(0x000000, 1);
     renderer.clear(true, true, false);
-    renderer.render(opaqueScene, camera);
+    renderer.render(opaqueScene, camera); accumInfo();
+    if (contactEnabled && debugPass < 4) {
+      renderer.render(contactShadowScene, camera); accumInfo();
+    }
     if (debugPass === 0 || debugPass === 1 || debugPass === 3) {
-      renderer.render(flameScene, camera);
+      renderer.render(flameScene, camera); accumInfo();
     }
 
     // PASS 3A: Grab opaqueHDR -> refractionRT so cut lead crystals refract real room + flames behind them!
     blitMat.uniforms.uTex.value = opaqueHDR.texture;
     postMesh.material = blitMat;
     renderer.setRenderTarget(refractionRT);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
     // PASS 3B: Render ~1,600+ Transparent Refractive Lead-Crystal Pendeloques & Bead Swags into opaqueHDR
-    // (preserving exact hardware depth buffer from opaque geometry!)
     renderer.setRenderTarget(opaqueHDR);
-    renderer.render(crystalScene, camera);
+    renderer.render(crystalScene, camera); accumInfo();
 
     // PASS 4A: Render Illuminated Floating Dust Motes into opaqueHDR
     if (debugPass === 0) {
-      renderer.render(motesScene, camera);
+      renderer.render(motesScene, camera); accumInfo();
+    }
+
+    // PASS 4A-post: Half-Res Screen-Space GTAO + 2-Pass Depth-Aware Bilateral Blur
+    if ((aoEnabled && debugPass === 0) || debugPass === 9) {
+      gtaoMat.uniforms.uProjMatrix.value.copy(camera.projectionMatrix);
+      gtaoMat.uniforms.uInvProjMatrix.value.copy(camera.projectionMatrixInverse);
+      postMesh.material = gtaoMat;
+      renderer.setRenderTarget(ssaoRT);
+      renderer.render(postScene, postCam); accumInfo();
+
+      gtaoBlurMat.uniforms.uTex.value = ssaoRT.texture;
+      gtaoBlurMat.uniforms.uDirection.value.set(1 / ssaoRT.width, 0);
+      postMesh.material = gtaoBlurMat;
+      renderer.setRenderTarget(ssaoBlurRT);
+      renderer.render(postScene, postCam); accumInfo();
+
+      gtaoBlurMat.uniforms.uTex.value = ssaoBlurRT.texture;
+      gtaoBlurMat.uniforms.uDirection.value.set(0, 1 / ssaoRT.height);
+      postMesh.material = gtaoBlurMat;
+      renderer.setRenderTarget(ssaoRT);
+      renderer.render(postScene, postCam); accumInfo();
     }
 
     // PASS 4B: Half-Res Raymarched Volumetric Dusty Air Scattering
@@ -930,38 +1235,40 @@ async function init() {
     volMat.uniforms.uInvView.value.copy(camera.matrixWorld);
     postMesh.material = volMat;
     renderer.setRenderTarget(volumetricRT);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
     // PASS 5: Dual-Kawase Multi-Mip HDR Bloom Pyramid
     bloomExtractMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
     postMesh.material = bloomExtractMat;
     renderer.setRenderTarget(bloomA);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
-    // Downsample bloomA -> bloomB -> bloomC -> upsample back through Kawase kernels
     kawaseMat.uniforms.uTex.value = bloomA.texture;
     kawaseMat.uniforms.uTexelSize.value.set(1 / bloomA.width, 1 / bloomA.height);
     kawaseMat.uniforms.uOffset.value = 1.6;
     postMesh.material = kawaseMat;
     renderer.setRenderTarget(bloomB);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
     kawaseMat.uniforms.uTex.value = bloomB.texture;
     kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
     kawaseMat.uniforms.uOffset.value = 2.4;
     renderer.setRenderTarget(bloomC);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
     kawaseMat.uniforms.uTex.value = bloomB.texture;
     kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
     kawaseMat.uniforms.uOffset.value = 1.1;
     renderer.setRenderTarget(bloomA);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
 
     // PASS 6: Final AgX Filmic Tone Mapping + 6-Point Crystal Diffraction Star + Optical Lens Grading
     postMesh.material = compositeMat;
     renderer.setRenderTarget(null);
-    renderer.render(postScene, postCam);
+    renderer.render(postScene, postCam); accumInfo();
+
+    frameCalls = passCalls;
+    frameTris = passTris;
   }
 
   requestAnimationFrame(animate);
