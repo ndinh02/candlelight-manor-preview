@@ -140,24 +140,25 @@ void evalStudyParlorLights(
   inout vec3 outDiff, inout vec3 outSpec
 ) {
   for (int i = 0; i < NUM_STUDY_LIGHTS; i++) {
+    // Tighter softRadius2 (0.018) gives strong inverse-square light pools & deep unlit corners like Zone A
     evalPointBRDF(
       worldPos, N, V, albedo, roughness, metallic, F0,
-      uStudyLightsPos[i], uStudyLightsCol[i], 0.045,
+      uStudyLightsPos[i], uStudyLightsCol[i], 0.018,
       outDiff, outSpec
     );
   }
-  // Downward 2400K spotlight cone from Spun Antique Brass Dome Banker Lamp (OBJ_04)
+  // Crisp downward 2400K spotlight cone from Spun Antique Brass Dome Banker Lamp (OBJ_04)
   float bVis = doorwayVisibility(worldPos, uBankerPos);
   if (bVis > 0.001) {
     vec3 toFrag = worldPos - uBankerPos;
     float d2 = dot(toFrag, toFrag);
     vec3 dirFromLamp = toFrag * inversesqrt(d2 + 1e-5);
     float coneCos = dot(dirFromLamp, vec3(0.0, -1.0, 0.0));
-    float spot = smoothstep(0.10, 0.65, coneCos);
+    float spot = smoothstep(0.32, 0.80, coneCos);
     if (spot > 0.001) {
       evalPointBRDF(
         worldPos, N, V, albedo, roughness, metallic, F0,
-        uBankerPos, uBankerCol * spot, 0.025,
+        uBankerPos, uBankerCol * spot * 1.45, 0.012,
         outDiff, outSpec
       );
     }
@@ -230,6 +231,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uRoughScale: { value: opts.roughScale ?? 1.0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
       uMetallic: { value: opts.metallic ?? 0.0 },
+      uSheen: { value: opts.sheen ?? 0.0 },
       uUvScale: { value: new THREE.Vector2(...(opts.uvScale ?? [1, 1])) },
     },
     vertexShader: /* glsl */ `
@@ -264,6 +266,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uniform float uRoughScale;
       uniform vec3 uTint;
       uniform float uMetallic;
+      uniform float uSheen;
       uniform vec2 uUvScale;
 
       in vec3 vWorldPos;
@@ -357,8 +360,13 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 vplBounce = evalHandheldVPL(vWorldPos, N, albedo, uMetallic) * ao;
         vec3 handTotal = handDiff + handSpec + vplBounce;
 
+        // Soft grazing fabric sheen (velvet drapery & damask upholstery)
+        float NoV_s = max(dot(N, V), 0.0);
+        float sheenRim = pow(1.0 - NoV_s, 3.2) * uSheen;
+        vec3 sheenCol = mix(albedo, vec3(1.0, 0.78, 0.52), 0.35) * sheenRim * (length(directDiff) * 0.85 + length(giIrrad) * 0.35);
+
         // Composite Linear HDR Radiance (ZERO fake ambient — 100% candlelight + C++ 4-bounce GI!)
-        vec3 color = directTotal + giTotal + handTotal;
+        vec3 color = directTotal + giTotal + handTotal + sheenCol;
 
         // Render-Pass Inspector (V key)
         if (uDebugPass == 1) color = directTotal;
@@ -1408,4 +1416,37 @@ export function createAmberGlassMaterial(sharedUniforms) {
     `,
   });
 }
+
+// Static glowing ember coal bed (ZERO vertex displacement — fixes the wobbling box under hearth fire!)
+export function createEmberBedMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      out vec3 vLocalPos;
+      out vec3 vNormal;
+      void main() {
+        vLocalPos = position;
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      in vec3 vLocalPos;
+      in vec3 vNormal;
+      out vec4 fragColor;
+      void main() {
+        float crack = sin(vLocalPos.x * 42.0) * cos(vLocalPos.z * 38.0) + 0.5 * sin(vLocalPos.x * 91.0 - vLocalPos.z * 73.0);
+        float glow = smoothstep(-0.25, 0.65, crack);
+        float pulse = 0.78 + 0.22 * sin(uTime * 5.3 + vLocalPos.x * 12.0);
+        vec3 ash = vec3(0.025, 0.015, 0.010);
+        vec3 coal = mix(vec3(0.95, 0.14, 0.01) * 2.5, vec3(1.0, 0.52, 0.08) * 6.5, glow * pulse);
+        fragColor = vec4(mix(ash, coal, glow), 1.0);
+      }
+    `,
+  });
+}
+
 

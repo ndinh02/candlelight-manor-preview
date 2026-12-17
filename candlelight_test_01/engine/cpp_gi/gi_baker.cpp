@@ -355,7 +355,7 @@ SceneLights load_all_lights_from_json(const std::string& path) {
                 CandleLight cl;
                 cl.pos = fp;
                 cl.power = power;
-                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 1.45f);
+                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 0.55f);
                 lights.all_static.push_back(cl);
                 p = next_p;
             }
@@ -373,7 +373,7 @@ SceneLights load_all_lights_from_json(const std::string& path) {
                 CandleLight cl;
                 cl.pos = fp;
                 cl.power = power;
-                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 1.85f);
+                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 0.85f);
                 cl.is_hearth = true;
                 lights.hearth.push_back(cl);
                 p = next_p;
@@ -389,7 +389,7 @@ SceneLights load_all_lights_from_json(const std::string& path) {
                 CandleLight cl;
                 cl.pos = bp;
                 cl.power = power;
-                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 1.55f);
+                cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 0.85f);
                 cl.is_spot = true;
                 cl.spot_dir = {0.0f, -1.0f, 0.0f};
                 cl.cos_inner = 0.62f;
@@ -411,7 +411,7 @@ SceneLights load_all_lights_from_json(const std::string& path) {
                     CandleLight cl;
                     cl.pos = pp;
                     cl.power = power;
-                    cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 2.15f);
+                    cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 0.80f);
                     lights.all_static.push_back(cl);
                 }
             }
@@ -424,7 +424,7 @@ SceneLights load_all_lights_from_json(const std::string& path) {
                     CandleLight cl;
                     cl.pos = ap;
                     cl.power = power;
-                    cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 1.65f);
+                    cl.emission = kelvin_to_fire_rgb(kelvin) * (power * 0.70f);
                     lights.all_static.push_back(cl);
                 }
             }

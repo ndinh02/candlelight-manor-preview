@@ -19,6 +19,7 @@ import {
   createHearthFireMaterial,
   createWarmEmitterMaterial,
   createAmberGlassMaterial,
+  createEmberBedMaterial,
 } from './shaders.js';
 
 const PASS_NAMES = [
@@ -268,6 +269,12 @@ async function init() {
   const texRug = loadTextureSet(texLoader, maxAniso, 'persian_rug_crimson');
   const texBrass = loadTextureSet(texLoader, maxAniso, 'patinated_antique_brass');
   const texPortrait = loadTextureSet(texLoader, maxAniso, 'parlor_oil_portrait', false);
+  const texLimestone = loadTextureSet(texLoader, maxAniso, 'carved_limestone_ashlar');
+  const texLeather = loadTextureSet(texLoader, maxAniso, 'tufted_oxblood_leather');
+  const texVelvet = loadTextureSet(texLoader, maxAniso, 'champagne_velvet_fabric');
+  const texBronze = loadTextureSet(texLoader, maxAniso, 'patinated_dark_bronze');
+  const texDamask = loadTextureSet(texLoader, maxAniso, 'vintage_damask_green');
+  const texPalm = loadTextureSet(texLoader, maxAniso, 'kentia_palm_frond');
   await texturesReady;
 
   // Representative 32 Zone A chandelier candles (base values + per-candle flicker phase)
@@ -277,25 +284,25 @@ async function init() {
   const candleBaseColArr = repCandles.map((c) => kelvinToFireColor(c.kelvin).multiplyScalar(c.power * repScale));
   const candleColArr = candleBaseColArr.map((v) => v.clone());
 
-  // Zone B & Zone C Direct Emitters (11 total: 6 study chandelier + 3 hearth + 1 parlor pendant + 1 parlor candle)
+  // Zone B & Zone C Direct Emitters (steep inverse-square fire pools matching Zone A chiaroscuro)
   const studyLightDefs = [
     ...spec.zone_b_lights.chandelier_candles.map((c) => ({
-      pos: c.flame_pos, kelvin: c.kelvin, power: c.power * 0.55, phase: c.phase, kind: 'study_ch',
+      pos: c.flame_pos, kelvin: c.kelvin, power: c.power * 0.42, phase: c.phase, kind: 'study_ch',
     })),
     ...spec.zone_b_lights.hearth_emitters.map((h) => ({
-      pos: h.pos, kelvin: h.kelvin, power: h.power * 0.85, phase: h.phase, kind: 'hearth',
+      pos: h.pos, kelvin: h.kelvin, power: h.power * 0.92, phase: h.phase, kind: 'hearth',
     })),
     {
       pos: spec.zone_c_lights.pendant_lamp.pos,
       kelvin: spec.zone_c_lights.pendant_lamp.kelvin,
-      power: spec.zone_c_lights.pendant_lamp.power * 0.88,
+      power: spec.zone_c_lights.pendant_lamp.power * 0.72,
       phase: spec.zone_c_lights.pendant_lamp.phase,
       kind: 'pendant',
     },
     {
       pos: spec.zone_c_lights.accent_lamp.pos,
       kelvin: spec.zone_c_lights.accent_lamp.kelvin,
-      power: spec.zone_c_lights.accent_lamp.power * 0.72,
+      power: spec.zone_c_lights.accent_lamp.power * 0.68,
       phase: spec.zone_c_lights.accent_lamp.phase,
       kind: 'parlor_candle',
     },
@@ -305,7 +312,7 @@ async function init() {
   const studyColArr = studyBaseColArr.map((v) => v.clone());
   const bankerDef = spec.zone_b_lights.banker_lamp;
   const bankerPos = new THREE.Vector3(...bankerDef.pos);
-  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 0.95);
+  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 1.15);
 
   const sharedUniforms = {
     uTime: { value: 0 },
@@ -403,9 +410,9 @@ async function init() {
     }),
     darkWood: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
-      normalStrength: 1.1,
-      roughScale: 0.72,
-      tint: 0x3b2618,
+      normalStrength: 0.95,
+      roughScale: 0.68,
+      tint: 0x352014,
     }),
     darkVoid: createManorSurfaceMaterial(sharedUniforms, {
       ...texRubble,
@@ -419,88 +426,99 @@ async function init() {
       roughScale: 1.0,
       tint: 0x584839,
     }),
-    // Zone B & Zone C PBR Materials
+    // Zone B & Zone C Dedicated PBR Materials (distinct colors, textures, and surface responses)
     walnutBoiserie: createManorSurfaceMaterial(sharedUniforms, {
       ...texWalnut,
-      normalStrength: 1.35,
-      roughScale: 0.75,
-      tint: 0x6e4a32,
+      normalStrength: 1.25,
+      roughScale: 0.72,
+      tint: 0x68422a,
+    }),
+    sageDamask: createManorSurfaceMaterial(sharedUniforms, {
+      ...texDamask,
+      normalStrength: 0.85,
+      roughScale: 0.92,
+      sheen: 0.28,
+      tint: 0x9aa48e,
     }),
     hardwoodFloor: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
-      normalStrength: 1.25,
-      roughScale: 0.62,
-      tint: 0x6b472d,
+      normalStrength: 1.15,
+      roughScale: 0.56,
+      tint: 0x6e492e,
     }),
     bookSpines: createManorSurfaceMaterial(sharedUniforms, {
       ...texBooks,
-      normalStrength: 1.4,
-      roughScale: 0.85,
-      tint: 0x8a6d52,
+      normalStrength: 1.3,
+      roughScale: 0.82,
+      tint: 0x9c7b5c,
     }),
     persianRug: createManorSurfaceMaterial(sharedUniforms, {
       ...texRug,
-      normalStrength: 1.15,
+      normalStrength: 1.1,
       roughScale: 1.0,
-      tint: 0x9c6e62,
+      sheen: 0.15,
+      tint: 0xa46c60,
     }),
     oilPortrait: createManorSurfaceMaterial(sharedUniforms, {
       ...texPortrait,
-      normalStrength: 0.7,
-      roughScale: 0.65,
-      tint: 0xd8c8b4,
+      normalStrength: 0.55,
+      roughScale: 0.60,
+      tint: 0xe2d2be,
     }),
-    limestone: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.75,
-      roughScale: 0.88,
-      tint: 0xc2ae94,
+    carvedLimestone: createManorSurfaceMaterial(sharedUniforms, {
+      ...texLimestone,
+      normalStrength: 1.1,
+      roughScale: 0.92,
+      tint: 0xdcccb6,
     }),
     greenLeather: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.30,
-      roughScale: 0.46,
-      tint: 0x24422a,
+      ...texLeather,
+      normalStrength: 0.25,
+      roughScale: 0.45,
+      tint: 0x264b30,
     }),
-    espressoLeather: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.32,
-      roughScale: 0.32,
-      tint: 0x24160e,
+    oxbloodLeather: createManorSurfaceMaterial(sharedUniforms, {
+      ...texLeather,
+      normalStrength: 0.65,
+      roughScale: 0.36,
+      tint: 0x8c4234,
     }),
     damaskFabric: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRug,
-      normalStrength: 0.9,
-      roughScale: 0.92,
-      tint: 0x7c5936,
+      ...texDamask,
+      normalStrength: 0.55,
+      roughScale: 0.88,
+      sheen: 0.52,
+      tint: 0xb6be9e,
     }),
     parchment: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.18,
-      roughScale: 0.88,
-      tint: 0xe2d0ae,
+      ...texVelvet,
+      normalStrength: 0.12,
+      roughScale: 0.90,
+      tint: 0xe8d8b8,
     }),
     porcelain: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.08,
-      roughScale: 0.12,
-      tint: 0xe4ddd0,
+      ...texVelvet,
+      normalStrength: 0.0,
+      roughScale: 0.10,
+      tint: 0xf4eee4,
     }),
     palmFrond: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.35,
-      roughScale: 0.58,
-      tint: 0x2d4a22,
+      ...texPalm,
+      normalStrength: 0.55,
+      roughScale: 0.54,
+      tint: 0x5c8046,
       doubleSided: true,
     }),
     velvetDrape: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.25,
-      roughScale: 0.94,
-      tint: 0x9e7c5c,
+      ...texVelvet,
+      normalStrength: 0.32,
+      roughScale: 0.92,
+      sheen: 0.78,
+      tint: 0xdac6ae,
+      doubleSided: true,
     }),
     antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
-    darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBrass, true),
+    darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBronze, false),
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     ormoluMetal: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     wroughtIron: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, true),
@@ -509,6 +527,7 @@ async function init() {
     candleFlame: createCandleFlameMaterial(sharedUniforms),
     refractCrystal: createRefractCrystalMaterial(sharedUniforms, refractionRT.texture),
     hearthFire: createHearthFireMaterial(sharedUniforms),
+    emberBed: createEmberBedMaterial(sharedUniforms),
     warmEmitter: createWarmEmitterMaterial(sharedUniforms),
     amberGlass: createAmberGlassMaterial(sharedUniforms),
   };
@@ -824,6 +843,7 @@ async function init() {
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);
     compositeMat.uniforms.uTime.value = t;
+    studyParlor.updateCurtain(camera.position, dt, t);
 
     // Animate per-candle organic convection flicker on all 32 Zone A fire emitters
     for (let i = 0; i < NUM_SPEC_CANDLES; i++) {

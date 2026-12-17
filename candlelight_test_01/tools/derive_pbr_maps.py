@@ -138,6 +138,66 @@ MATERIAL_PROFILES = {
         "tile_meters": (1.8, 1.8),
         "notes": "Dusty palazzo perimeter debris blending over the diamond stone floor edges."
     },
+    "carved_limestone_ashlar": {
+        "normal_strength": 2.4,
+        "roughness_range": (0.62, 0.90),
+        "metallic": 0.0,
+        "ior": 1.52,
+        "ao_strength": 0.65,
+        "invert_rough_from_height": True,
+        "tile_meters": (1.6, 1.6),
+        "notes": "Pale cream-ivory carved Tudor limestone for fireplace surround, pedestal, and urn."
+    },
+    "tufted_oxblood_leather": {
+        "normal_strength": 3.0,
+        "roughness_range": (0.28, 0.56),
+        "metallic": 0.0,
+        "ior": 1.48,
+        "ao_strength": 0.72,
+        "invert_rough_from_height": True,
+        "tile_meters": (0.75, 0.75),
+        "notes": "Vintage deep oxblood-chestnut diamond-tufted leather upholstery."
+    },
+    "champagne_velvet_fabric": {
+        "normal_strength": 1.4,
+        "roughness_range": (0.78, 0.96),
+        "metallic": 0.0,
+        "ior": 1.42,
+        "ao_strength": 0.48,
+        "invert_rough_from_height": False,
+        "tile_meters": (1.2, 1.2),
+        "notes": "Heavy champagne-ivory silk velvet drapery with soft nap sheen."
+    },
+    "patinated_dark_bronze": {
+        "normal_strength": 2.2,
+        "roughness_range": (0.22, 0.58),
+        "metallic": 0.88,
+        "ior": 1.0,
+        "ao_strength": 0.68,
+        "invert_rough_from_height": True,
+        "tile_meters": (0.6, 0.6),
+        "notes": "Antique patinated dark bronze sculpture metal for leaping hare statue."
+    },
+    "vintage_damask_green": {
+        "normal_strength": 2.0,
+        "roughness_range": (0.64, 0.90),
+        "metallic": 0.05,
+        "ior": 1.46,
+        "ao_strength": 0.55,
+        "invert_rough_from_height": True,
+        "tile_meters": (1.4, 1.4),
+        "notes": "Low-key vintage muted sage-hunter green and antique gold woven Victorian damask."
+    },
+    "kentia_palm_frond": {
+        "normal_strength": 2.2,
+        "roughness_range": (0.36, 0.64),
+        "metallic": 0.0,
+        "ior": 1.45,
+        "ao_strength": 0.50,
+        "invert_rough_from_height": True,
+        "tile_meters": (0.8, 0.8),
+        "notes": "Botanical Kentia palm frond surface with fine parallel leaf veins."
+    },
 }
 
 

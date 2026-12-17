@@ -311,6 +311,162 @@
         1.8
       ],
       "notes": "Dusty palazzo perimeter debris blending over the diamond stone floor edges."
+    },
+    "carved_limestone_ashlar": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/carved_limestone_ashlar.jpg",
+      "normal": "textures/normal/carved_limestone_ashlar_normal.png",
+      "roughness": "textures/roughness/carved_limestone_ashlar_roughness.png",
+      "ao": "textures/ao/carved_limestone_ashlar_ao.png",
+      "height": "textures/height/carved_limestone_ashlar_height.png",
+      "roughness_range": [
+        0.62,
+        0.9
+      ],
+      "metallic": 0.0,
+      "ior": 1.52,
+      "tile_meters": [
+        1.6,
+        1.6
+      ],
+      "notes": "Pale cream-ivory carved Tudor limestone for fireplace surround, pedestal, and urn."
+    },
+    "tufted_oxblood_leather": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/tufted_oxblood_leather.jpg",
+      "normal": "textures/normal/tufted_oxblood_leather_normal.png",
+      "roughness": "textures/roughness/tufted_oxblood_leather_roughness.png",
+      "ao": "textures/ao/tufted_oxblood_leather_ao.png",
+      "height": "textures/height/tufted_oxblood_leather_height.png",
+      "roughness_range": [
+        0.28,
+        0.56
+      ],
+      "metallic": 0.0,
+      "ior": 1.48,
+      "tile_meters": [
+        0.75,
+        0.75
+      ],
+      "notes": "Vintage deep oxblood-chestnut diamond-tufted leather upholstery."
+    },
+    "champagne_velvet_fabric": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/champagne_velvet_fabric.jpg",
+      "normal": "textures/normal/champagne_velvet_fabric_normal.png",
+      "roughness": "textures/roughness/champagne_velvet_fabric_roughness.png",
+      "ao": "textures/ao/champagne_velvet_fabric_ao.png",
+      "height": "textures/height/champagne_velvet_fabric_height.png",
+      "roughness_range": [
+        0.78,
+        0.96
+      ],
+      "metallic": 0.0,
+      "ior": 1.42,
+      "tile_meters": [
+        1.2,
+        1.2
+      ],
+      "notes": "Heavy champagne-ivory silk velvet drapery with soft nap sheen."
+    },
+    "patinated_dark_bronze": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/patinated_dark_bronze.jpg",
+      "normal": "textures/normal/patinated_dark_bronze_normal.png",
+      "roughness": "textures/roughness/patinated_dark_bronze_roughness.png",
+      "ao": "textures/ao/patinated_dark_bronze_ao.png",
+      "height": "textures/height/patinated_dark_bronze_height.png",
+      "roughness_range": [
+        0.22,
+        0.58
+      ],
+      "metallic": 0.88,
+      "ior": 1.0,
+      "tile_meters": [
+        0.6,
+        0.6
+      ],
+      "notes": "Antique patinated dark bronze sculpture metal for leaping hare statue."
+    },
+    "vintage_damask_green": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/vintage_damask_green.jpg",
+      "normal": "textures/normal/vintage_damask_green_normal.png",
+      "roughness": "textures/roughness/vintage_damask_green_roughness.png",
+      "ao": "textures/ao/vintage_damask_green_ao.png",
+      "height": "textures/height/vintage_damask_green_height.png",
+      "roughness_range": [
+        0.64,
+        0.9
+      ],
+      "metallic": 0.05,
+      "ior": 1.46,
+      "tile_meters": [
+        1.4,
+        1.4
+      ],
+      "notes": "Low-key vintage muted sage-hunter green and antique gold woven Victorian damask."
+    },
+    "kentia_palm_frond": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/kentia_palm_frond.jpg",
+      "normal": "textures/normal/kentia_palm_frond_normal.png",
+      "roughness": "textures/roughness/kentia_palm_frond_roughness.png",
+      "ao": "textures/ao/kentia_palm_frond_ao.png",
+      "height": "textures/height/kentia_palm_frond_height.png",
+      "roughness_range": [
+        0.36,
+        0.64
+      ],
+      "metallic": 0.0,
+      "ior": 1.45,
+      "tile_meters": [
+        0.8,
+        0.8
+      ],
+      "notes": "Botanical Kentia palm frond surface with fine parallel leaf veins."
     }
   }
 }
