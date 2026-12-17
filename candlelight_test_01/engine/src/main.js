@@ -3,6 +3,8 @@ import { buildGrandChamber } from './roomBuilder.js';
 import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
 import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import { buildContactShadows } from './contactShadows.js';
+import { buildWalkMap } from './walk.js';
+import { createPanel } from './panel.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -321,7 +323,8 @@ async function init() {
   const studyColArr = studyBaseColArr.map((v) => v.clone());
   const bankerDef = spec.zone_b_lights.banker_lamp;
   const bankerPos = new THREE.Vector3(...bankerDef.pos);
-  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 0.62);
+  const bankerBaseCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 0.62);
+  const bankerCol = bankerBaseCol.clone();
 
   // Key-light shadow render targets (created before sharedUniforms so texture refs bind cleanly)
   const shadowCubeOpts = {
@@ -695,7 +698,21 @@ async function init() {
   let exposure = 0.94;
   let paused = false;
   let lastFrameMs = 16.6;
+  let flameScale = 1.0;
+  let handScale = 1.0;
   compositeMat.uniforms.uExposure.value = exposure;
+
+  // Viewpoints and setCamera() leave the camera "posed" exactly where they put it.
+  // The first movement key drops it into the player's body at the nearest spot you can stand.
+  let walkMap = null;
+  let panel = null;
+  let posed = true;
+  let freeCam = false;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let headBob = !reduceMotion;
+  let eyeHeight = 1.6;
+  let walkFov = 55;
+  const player = { x: 0, z: 0, eye: 1.6, offX: 0, offZ: 0, vx: 0, vz: 0, bob: 0 };
 
   function setAO(on) {
     aoEnabled = !!on;
@@ -730,6 +747,7 @@ async function init() {
   }
 
   function applyViewpoint(idx) {
+    posed = true;
     activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
     const vp = VIEWPOINTS[activeViewpoint];
     camera.fov = vp.fov;
@@ -768,91 +786,62 @@ async function init() {
   });
 
   function updateHUD() {
-    const passEl = document.getElementById('hud-pass');
-    const giEl = document.getElementById('hud-gi');
-    const re4El = document.getElementById('hud-re4');
-    const postEl = document.getElementById('hud-post');
-    const aoEl = document.getElementById('hud-ao');
-    const shEl = document.getElementById('hud-shadow');
-    const handEl = document.getElementById('hud-hand');
-    const vpEl = document.getElementById('hud-vp');
-    const evEl = document.getElementById('hud-ev');
-    if (passEl) passEl.textContent = PASS_NAMES[debugPass];
-    if (giEl) {
-      giEl.textContent = giEnabled ? 'C++ 4-Bounce GI: ON' : 'C++ 4-Bounce GI: OFF';
-      giEl.classList.toggle('active', giEnabled);
-    }
-    if (re4El) {
-      re4El.textContent = re4Mood ? 'RE4 Grade: ON' : 'RE4 Grade: OFF';
-      re4El.classList.toggle('active', re4Mood);
-    }
-    if (postEl) {
-      postEl.textContent = postEnabled ? 'Post FX: ON' : 'Post FX: OFF';
-      postEl.classList.toggle('active', postEnabled);
-    }
-    if (aoEl) {
-      aoEl.textContent = aoEnabled ? 'GTAO: ON' : 'GTAO: OFF';
-      aoEl.classList.toggle('active', aoEnabled);
-    }
-    if (shEl) {
-      shEl.textContent = shadowsEnabled ? 'Shadows: ON' : 'Shadows: OFF';
-      shEl.classList.toggle('active', shadowsEnabled);
-    }
-    if (handEl) {
-      handEl.textContent = handheldOn ? 'Handheld Candle + VPL: ON' : 'Handheld Candle: OFF';
-      handEl.classList.toggle('active', handheldOn);
-    }
-    if (vpEl) vpEl.textContent = VIEWPOINTS[activeViewpoint].name;
-    if (evEl) evEl.textContent = `EV ${exposure.toFixed(2)}`;
-    document.querySelectorAll('[data-vp]').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.vp) === activeViewpoint);
-    });
+    panel?.sync();
+  }
+
+  function setHandheld(on) {
+    handheldOn = !!on;
+    sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
+    handheld.root.visible = handheldOn;
+    handheld.flameHolder.visible = handheldOn;
+    updateHUD();
+  }
+
+  function setGI(on) {
+    giEnabled = !!on;
+    sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
+    updateHUD();
+  }
+
+  function setDebugPass(p) {
+    debugPass = p;
+    sharedUniforms.uDebugPass.value = p;
+    compositeMat.uniforms.uDebugPass.value = p;
+    updateHUD();
+  }
+
+  function setExposure(v) {
+    exposure = v;
+    compositeMat.uniforms.uExposure.value = v;
+    updateHUD();
   }
 
   window.addEventListener('keydown', (e) => {
+    // macOS never sends keyup for keys that are held while Cmd is down.
+    if (e.key === 'Meta') { keys.clear(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
+    // Movement tracks physical keys (e.code) so WASD works on any layout; letter shortcuts use e.key.
+    keys.add(e.code);
     const k = e.key.toLowerCase();
-    keys.add(k);
-    if (k >= '1' && k <= '8') applyViewpoint(Number(k) - 1);
-    else if (k === 'g') { giEnabled = !giEnabled; sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0; updateHUD(); }
+    if (e.repeat && k !== '[' && k !== ']') return;
+    if (/^Digit[1-8]$/.test(e.code)) applyViewpoint(Number(e.code.slice(5)) - 1);
+    else if (k === 'g') setGI(!giEnabled);
     else if (k === 'r') setRE4Mood(!re4Mood);
     else if (k === 'p') setPostEnabled(!postEnabled);
     else if (k === 'o') setAO(!aoEnabled);
     else if (k === 'k') setShadows(!shadowsEnabled);
     else if (k === 'c') setContactShadows(!contactEnabled);
-    else if (k === 'v') { debugPass = (debugPass + 1) % PASS_NAMES.length; sharedUniforms.uDebugPass.value = debugPass; compositeMat.uniforms.uDebugPass.value = debugPass; updateHUD(); }
-    else if (k === 'f') { handheldOn = !handheldOn; sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0; handheld.root.visible = handheldOn; handheld.flameHolder.visible = handheldOn; updateHUD(); }
-    else if (k === ']') { exposure = Math.min(3.0, exposure + 0.12); compositeMat.uniforms.uExposure.value = exposure; updateHUD(); }
-    else if (k === '[') { exposure = Math.max(0.3, exposure - 0.12); compositeMat.uniforms.uExposure.value = exposure; updateHUD(); }
-    else if (k === 'h') { document.getElementById('hud')?.classList.toggle('hidden'); }
+    else if (k === 'v') setDebugPass((debugPass + 1) % PASS_NAMES.length);
+    else if (k === 'f') setHandheld(!handheldOn);
+    else if (k === ']') setExposure(Math.min(3.0, exposure + 0.12));
+    else if (k === '[') setExposure(Math.max(0.3, exposure - 0.12));
+    else if (k === 'h') panel?.toggle();
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-
-  // Wire HUD buttons
-  document.querySelectorAll('[data-vp]').forEach((btn) => {
-    btn.addEventListener('click', () => applyViewpoint(Number(btn.dataset.vp)));
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') keys.clear();
+    else keys.delete(e.code);
   });
-  document.getElementById('hud-gi')?.addEventListener('click', () => {
-    giEnabled = !giEnabled;
-    sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
-    updateHUD();
-  });
-  document.getElementById('hud-re4')?.addEventListener('click', () => setRE4Mood(!re4Mood));
-  document.getElementById('hud-post')?.addEventListener('click', () => setPostEnabled(!postEnabled));
-  document.getElementById('hud-ao')?.addEventListener('click', () => setAO(!aoEnabled));
-  document.getElementById('hud-shadow')?.addEventListener('click', () => setShadows(!shadowsEnabled));
-  document.getElementById('hud-hand')?.addEventListener('click', () => {
-    handheldOn = !handheldOn;
-    sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
-    handheld.root.visible = handheldOn;
-    handheld.flameHolder.visible = handheldOn;
-    updateHUD();
-  });
-  document.getElementById('hud-pass-btn')?.addEventListener('click', () => {
-    debugPass = (debugPass + 1) % PASS_NAMES.length;
-    sharedUniforms.uDebugPass.value = debugPass;
-    compositeMat.uniforms.uDebugPass.value = debugPass;
-    updateHUD();
-  });
+  window.addEventListener('blur', () => keys.clear());
 
   window.addEventListener('resize', () => {
     width = window.innerWidth;
@@ -881,6 +870,7 @@ async function init() {
   window.__MANOR__ = {
     setViewpoint: (i) => applyViewpoint(i),
     setCamera: (px, py, pz, lx, ly, lz, fov = 45) => {
+      posed = true;
       camera.fov = fov;
       camera.updateProjectionMatrix();
       camera.position.set(px, py, pz);
@@ -888,34 +878,15 @@ async function init() {
       pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
       yaw = Math.atan2(-dir.x, -dir.z);
     },
-    setDebugPass: (p) => {
-      debugPass = p;
-      sharedUniforms.uDebugPass.value = p;
-      compositeMat.uniforms.uDebugPass.value = p;
-      updateHUD();
-    },
-    setGI: (on) => {
-      giEnabled = !!on;
-      sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0;
-      updateHUD();
-    },
+    setDebugPass,
+    setGI,
     setRE4Mood,
     setPost: setPostEnabled,
     setAO,
     setShadows,
     setContactShadows,
-    setHandheld: (on) => {
-      handheldOn = !!on;
-      sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
-      handheld.root.visible = handheldOn;
-      handheld.flameHolder.visible = handheldOn;
-      updateHUD();
-    },
-    setExposure: (v) => {
-      exposure = v;
-      compositeMat.uniforms.uExposure.value = v;
-      updateHUD();
-    },
+    setHandheld,
+    setExposure,
     toggleHUD: (show) => {
       document.getElementById('hud')?.classList.toggle('hidden', !show);
     },
@@ -1081,8 +1052,55 @@ async function init() {
     handheld.root.visible = prevHandVis;
   }
 
+  walkMap = buildWalkMap([opaqueScene, crystalScene]);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
+
+  const DEFAULTS = {
+    exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
+    re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
+    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false,
+  };
+  const setters = {
+    exposure: setExposure,
+    flames: (v) => { flameScale = v; bankerCol.copy(bankerBaseCol).multiplyScalar(v); },
+    gi: setGI,
+    giIntensity: (v) => { sharedUniforms.uGiIntensity.value = v; },
+    handheld: setHandheld,
+    handBrightness: (v) => { handScale = v; },
+    re4: setRE4Mood,
+    post: setPostEnabled,
+    ao: setAO,
+    shadows: setShadows,
+    contact: setContactShadows,
+    debugPass: setDebugPass,
+    fov: (v) => { walkFov = v; camera.fov = v; camera.updateProjectionMatrix(); },
+    eyeHeight: (v) => { eyeHeight = v; },
+    headBob: (v) => { headBob = !!v; },
+    freeCam: (v) => { freeCam = !!v; posed = true; },
+  };
+  panel = createPanel(document.getElementById('hud'), {
+    viewpoints: VIEWPOINTS.map((vp) => vp.name),
+    passes: PASS_NAMES,
+    get: () => ({
+      exposure, flames: flameScale, gi: giEnabled, giIntensity: sharedUniforms.uGiIntensity.value,
+      handheld: handheldOn, handBrightness: handScale, re4: re4Mood, post: postEnabled, ao: aoEnabled,
+      shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
+      eyeHeight, headBob, freeCam, viewpoint: posed ? activeViewpoint : -1,
+    }),
+    set: (key, value) => { setters[key](value); updateHUD(); },
+    goTo: applyViewpoint,
+    reset: () => {
+      for (const [key, value] of Object.entries(DEFAULTS)) {
+        if (key === 'fov') walkFov = value; else setters[key](value);
+      }
+      updateHUD();
+    },
+  });
+  window.__MANOR__.getPlayer = () => ({
+    x: camera.position.x, y: camera.position.y, z: camera.position.z, posed, freeCam,
+  });
+  window.__MANOR__.walkMap = walkMap;
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
 
@@ -1116,34 +1134,66 @@ async function init() {
       fpsFrames = 0;
     }
 
-    // First-person movement (WASD + Q/E)
+    // Movement: a walking body by default, the old fly camera when "Free camera" is on.
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const move = new THREE.Vector3();
-    if (keys.has('w')) move.add(forward);
-    if (keys.has('s')) move.sub(forward);
-    if (keys.has('d')) move.add(right);
-    if (keys.has('a')) move.sub(right);
-    const speed = keys.has('shift') ? 3.2 : 1.75;
-    if (move.lengthSq() > 0) {
-      move.normalize().multiplyScalar(speed * dt);
-      camera.position.add(move);
-      walkCycle += dt * 7.0;
-    }
-    if (keys.has('e')) camera.position.y += speed * 0.7 * dt;
-    if (keys.has('q')) camera.position.y -= speed * 0.7 * dt;
+    if (keys.has('KeyW')) move.add(forward);
+    if (keys.has('KeyS')) move.sub(forward);
+    if (keys.has('KeyD')) move.add(right);
+    if (keys.has('KeyA')) move.sub(right);
+    const moving = move.lengthSq() > 0;
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3.2 : 1.75;
+    if (moving) move.normalize().multiplyScalar(speed);
 
-    // Keep player smoothly inside connected 3-zone manor interior (Zone A Hall <-> Zone B Study <-> Zone C Parlor)
-    camera.position.z = Math.max(-10.85, Math.min(-0.32, camera.position.z));
-    const inDoorAB = (camera.position.z >= -9.62 && camera.position.z <= -8.78 && camera.position.y <= 2.38);
-    if (!inDoorAB) {
-      if (camera.position.x > 3.45 && camera.position.x < 3.92) camera.position.x = 3.45;
-      else if (camera.position.x >= 3.92 && camera.position.x < 4.35) camera.position.x = 4.35;
+    if (freeCam) {
+      camera.position.addScaledVector(move, dt);
+      if (moving) walkCycle += dt * 7.0;
+      if (keys.has('KeyE')) camera.position.y += speed * 0.7 * dt;
+      if (keys.has('KeyQ')) camera.position.y -= speed * 0.7 * dt;
+      camera.position.x = Math.max(-3.75, Math.min(9.75, camera.position.x));
+      camera.position.y = Math.max(0.1, Math.min(4.85, camera.position.y));
+      camera.position.z = Math.max(-11.3, Math.min(-0.1, camera.position.z));
+    } else {
+      if (posed && moving) {
+        const [sx, sz] = walkMap.nearestStand(camera.position.x, camera.position.z);
+        Object.assign(player, {
+          x: sx, z: sz, eye: camera.position.y, vx: 0, vz: 0, bob: 0,
+          offX: camera.position.x - sx, offZ: camera.position.z - sz,
+        });
+        posed = false;
+        updateHUD();
+      }
+      if (!posed && dt > 0) {
+        const grip = 1 - Math.exp(-dt * 14);
+        player.vx += (move.x - player.vx) * grip;
+        player.vz += (move.z - player.vz) * grip;
+        const [nx, nz] = walkMap.move(player.x, player.z, player.vx * dt, player.vz * dt);
+        const walked = Math.hypot(nx - player.x, nz - player.z);
+        player.vx = (nx - player.x) / dt;
+        player.vz = (nz - player.z) / dt;
+        player.x = nx;
+        player.z = nz;
+        walkCycle += walked * 4.0;
+
+        const settle = Math.exp(-dt * 8);
+        player.offX *= settle;
+        player.offZ *= settle;
+        player.eye += (eyeHeight - player.eye) * (1 - settle);
+        const bobTarget = headBob ? Math.min(1, walked / dt / 1.75) : 0;
+        player.bob += (bobTarget - player.bob) * (1 - settle);
+        camera.position.set(
+          player.x + player.offX,
+          player.eye + Math.sin(walkCycle * 2.0) * 0.012 * player.bob,
+          player.z + player.offZ
+        );
+        if (Math.abs(camera.fov - walkFov) > 0.01) {
+          camera.fov += (walkFov - camera.fov) * (1 - settle);
+          camera.updateProjectionMatrix();
+          updateHUD();
+        }
+      }
     }
-    const maxX = camera.position.z <= -5.20 ? 9.25 : 8.80;
-    camera.position.x = Math.max(-3.45, Math.min(maxX, camera.position.x));
-    const maxY = camera.position.x < 3.92 ? 4.85 : (camera.position.z <= -5.20 ? 3.35 : 3.28);
-    camera.position.y = Math.max(0.28, Math.min(maxY, camera.position.y));
 
     camera.rotation.order = 'YXZ';
     camera.rotation.y = yaw;
@@ -1159,7 +1209,7 @@ async function init() {
     for (let i = 0; i < NUM_SPEC_CANDLES; i++) {
       const ph = repCandles[i].phase;
       const fl = 1.0 + 0.065 * Math.sin(t * 6.2 + ph) + 0.038 * Math.sin(t * 14.8 + ph * 2.1);
-      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl);
+      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl * flameScale);
     }
 
     // Animate Zone B & Zone C lights + live 4-bounce dynamic hearth fire GI channel!
@@ -1173,7 +1223,7 @@ async function init() {
       } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
         fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
       }
-      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl);
+      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale);
     }
 
     // Update Interactive Handheld Candle & Live 1-Bounce Dynamic VPL
@@ -1199,7 +1249,7 @@ async function init() {
       handFlamePos.copy(hFlameWorld);
       handCamDir.copy(camDir);
       const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
-      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * hFlicker);
+      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
       sharedUniforms.uHandPos.value.copy(hFlameWorld);
       sharedUniforms.uHandCol.value.copy(handFlux);
 

@@ -1,0 +1,134 @@
+/**
+ * Collapsible control panel, docked to the right edge. It owns no state: every control reads
+ * from api.get() and writes through api.set(), so keyboard shortcuts and the panel stay in sync.
+ */
+
+const SECTIONS = [
+  ['Lighting', [
+    { key: 'exposure', label: 'Brightness', min: 0.3, max: 3, step: 0.02 },
+    { key: 'flames', label: 'Room flames', min: 0, max: 2.5, step: 0.05 },
+    { key: 'gi', label: 'Bounce light', hotkey: 'G' },
+    { key: 'giIntensity', label: 'Bounce strength', min: 0, max: 2, step: 0.02 },
+    { key: 'handheld', label: 'Candle in hand', hotkey: 'F' },
+    { key: 'handBrightness', label: 'Candle strength', min: 0, max: 2.5, step: 0.05 },
+  ]],
+  ['Camera', [
+    { key: 'fov', label: 'Angle (field of view)', min: 25, max: 90, step: 1, unit: '°' },
+    { key: 'eyeHeight', label: 'Eye height', min: 1.2, max: 1.9, step: 0.01, unit: ' m' },
+    { key: 'headBob', label: 'Head bob' },
+    { key: 'freeCam', label: 'Free camera (fly, no collision)' },
+  ]],
+  ['Effects', [
+    { key: 're4', label: 'Film grade', hotkey: 'R' },
+    { key: 'post', label: 'Bloom, grain, vignette', hotkey: 'P' },
+    { key: 'ao', label: 'Ambient occlusion', hotkey: 'O' },
+    { key: 'shadows', label: 'Shadows', hotkey: 'K' },
+    { key: 'contact', label: 'Contact shadows', hotkey: 'C' },
+  ]],
+];
+
+const KEYS = [
+  ['W A S D', 'Walk'], ['Shift', 'Walk faster'], ['Drag', 'Look around'],
+  ['Double-click', 'Mouse look (Esc to leave)'], ['Q / E', 'Down / up, free camera only'],
+  ['1 – 8', 'Viewpoints'], ['H', 'Hide or show this panel'],
+];
+
+// Give focus back to the scene after a mouse click, but let keyboard users keep their place.
+function release(node) {
+  if (!node.matches(':focus-visible')) node.blur();
+}
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'text') node.textContent = v; else node.setAttribute(k, v);
+  }
+  node.append(...children);
+  return node;
+}
+
+export function createPanel(root, api) {
+  const syncers = [];
+
+  function control(c) {
+    if (c.min === undefined) {
+      const input = el('input', { type: 'checkbox', 'data-key': c.key });
+      input.addEventListener('change', () => { api.set(c.key, input.checked); release(input); });
+      syncers.push((s) => { input.checked = !!s[c.key]; });
+      const name = el('span', { text: c.label });
+      if (c.hotkey) name.append(el('kbd', { text: c.hotkey }));
+      return el('label', { class: 'cp-toggle' }, [name, input]);
+    }
+    const input = el('input', { type: 'range', min: c.min, max: c.max, step: c.step, 'data-key': c.key });
+    const out = el('output');
+    const digits = c.step < 1 ? 2 : 0;
+    input.addEventListener('input', () => api.set(c.key, Number(input.value)));
+    input.addEventListener('pointerup', () => input.blur());
+    syncers.push((s) => {
+      input.value = s[c.key];
+      out.textContent = Number(s[c.key]).toFixed(digits) + (c.unit || '');
+    });
+    return el('label', { class: 'cp-slider' }, [el('span', {}, [el('span', { text: c.label }), out]), input]);
+  }
+
+  function section(title, children, open = true) {
+    const d = el('details', {}, [el('summary', { text: title }), el('div', { class: 'cp-body' }, children)]);
+    d.open = open;
+    return d;
+  }
+
+  const views = api.viewpoints.map((name, i) => {
+    const b = el('button', { type: 'button', class: 'cp-view', text: name.replace(/\s*\(.*\)$/, '') });
+    b.addEventListener('click', () => { api.goTo(i); release(b); });
+    syncers.push((s) => b.classList.toggle('active', s.viewpoint === i));
+    return b;
+  });
+
+  const passSelect = el('select', { 'data-key': 'debugPass' },
+    api.passes.map((name, i) => el('option', { value: i, text: name })));
+  passSelect.addEventListener('change', () => { api.set('debugPass', Number(passSelect.value)); passSelect.blur(); });
+  syncers.push((s) => { passSelect.value = s.debugPass; });
+
+  const reset = el('button', { type: 'button', class: 'cp-reset', text: 'Reset everything' });
+  reset.addEventListener('click', () => { api.reset(); release(reset); });
+
+  const close = el('button', { type: 'button', class: 'cp-close', 'aria-label': 'Hide controls', text: '›' });
+  const open = el('button', { type: 'button', class: 'cp-open', 'aria-label': 'Show controls' }, [
+    el('span', { text: '‹' }), el('span', { text: 'Controls' }),
+  ]);
+
+  const panel = el('aside', { class: 'cp' }, [
+    el('header', {}, [
+      el('div', {}, [el('h1', { text: 'Candlelight Manor' }), el('span', { id: 'hud-fps', text: '-- FPS' })]),
+      close,
+    ]),
+    el('div', { class: 'cp-scroll' }, [
+      section('Viewpoints', views),
+      ...SECTIONS.map(([title, items]) => section(title, items.map(control))),
+      section('Sound', [el('p', { class: 'cp-note', text: 'No sounds in the project yet.' })], false),
+      section('Developer', [el('label', { class: 'cp-select' }, [el('span', { text: 'Render pass (V)' }), passSelect])], false),
+      section('Keys', KEYS.map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])), false),
+      reset,
+    ]),
+  ]);
+  root.append(panel, open);
+
+  const STORE = 'manor-panel-collapsed';
+  function setCollapsed(on) {
+    root.classList.toggle('collapsed', on);
+    try { localStorage.setItem(STORE, on ? '1' : '0'); } catch {}
+  }
+  close.addEventListener('click', () => { setCollapsed(true); release(close); });
+  open.addEventListener('click', () => { setCollapsed(false); release(open); });
+  let saved = null;
+  try { saved = localStorage.getItem(STORE); } catch {}
+  setCollapsed(saved === '1');
+
+  function sync() {
+    const s = api.get();
+    for (const f of syncers) f(s);
+  }
+  sync();
+
+  return { sync, toggle: () => setCollapsed(!root.classList.contains('collapsed')) };
+}
