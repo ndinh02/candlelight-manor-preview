@@ -265,7 +265,8 @@ void evalStudyParlorLights(
     // Tighter softRadius2 (0.018) gives strong inverse-square light pools & deep unlit corners like Zone A
     evalPointBRDF(
       worldPos, N, V, albedo, roughness, metallic, F0,
-      uStudyLightsPos[i], uStudyLightsCol[i] * s, 0.018,
+      // Hearth emitters (6..8) stand in for a fire ~0.4m wide; as tight points they blow out the adjacent limestone into bloom
+      uStudyLightsPos[i], uStudyLightsCol[i] * s, (i >= 6 && i <= 8) ? 0.42 : 0.018,
       outDiff, outSpec
     );
   }
@@ -1479,10 +1480,10 @@ export function createAgxCompositeMaterial() {
 
         // RE4 Remake Split-Tone Grade: cool blue-grey/slate shadows, warm amber-gold highlights
         float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-        float shadowMask = 1.0 - smoothstep(0.02, 0.36, luma);
+        float shadowMask = 1.0 - smoothstep(0.03, 0.43, luma);
         float highMask = smoothstep(0.32, 0.88, luma);
         // Desaturate warm orange cast in shadows and shift toward cool steel-blue/slate-green
-        vec3 coolShadow = mix(mapped, vec3(luma) * vec3(0.76, 0.90, 1.16), 0.65);
+        vec3 coolShadow = mix(mapped, vec3(luma) * vec3(0.72, 0.92, 1.20), 0.75);
         // Subtle deep shadow floor tint so near-blacks read cool slate rather than muddy brown
         coolShadow += vec3(0.002, 0.004, 0.007) * smoothstep(0.005, 0.08, luma) * (1.0 - smoothstep(0.08, 0.28, luma));
         vec3 warmHigh = mapped * vec3(1.05, 0.99, 0.90);

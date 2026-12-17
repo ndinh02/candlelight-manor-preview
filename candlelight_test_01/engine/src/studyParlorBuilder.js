@@ -844,6 +844,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   }
   clothGeo.computeVertexNormals();
   const curtainMesh = new THREE.Mesh(clothGeo, materials.velvetDrape);
+  curtainMesh.userData.dynamicShadowCaster = true;
   curtainGroup.add(curtainMesh);
   g.add(curtainGroup);
 

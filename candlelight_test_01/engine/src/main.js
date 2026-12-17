@@ -532,8 +532,8 @@ async function init() {
       ...texDamask,
       normalStrength: 0.55,
       roughScale: 0.88,
-      sheen: 0.52,
-      tint: 0xb6be9e,
+      sheen: 0.20,
+      tint: 0x4f583b,
     }),
     parchment: createManorSurfaceMaterial(sharedUniforms, {
       ...texVelvet,
@@ -972,25 +972,78 @@ async function init() {
     renderer.setRenderTarget(null);
   }
 
-  function renderSpotShadowHalf(halfIndex, spotCam, lightPos, far, outMat4) {
+  // The handheld shadow is redrawn every frame. Drawing opaqueScene there costs one call per
+  // prop, so static casters are merged once into one position-only mesh per zone.
+  function buildHandShadowScene() {
+    opaqueScene.updateMatrixWorld(true);
+    const scene = new THREE.Scene();
+    const zones = [0, 1, 2].map(() => ({ pos: [], idx: [] }));
+    const world = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const append = (geo, matrix) => {
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      geo.boundingBox.getCenter(v).applyMatrix4(matrix);
+      const zone = zones[v.x < 3.92 ? 0 : (v.z < -5.20 ? 1 : 2)];
+      const p = geo.getAttribute('position');
+      const base = zone.pos.length / 3;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(matrix);
+        zone.pos.push(v.x, v.y, v.z);
+      }
+      const n = geo.index ? geo.index.count : p.count;
+      for (let i = 0; i < n; i++) zone.idx.push(base + (geo.index ? geo.index.getX(i) : i));
+    };
+    const visit = (o) => {
+      if (o === handheld.root || !o.visible) return;
+      if (o.isMesh && o.userData.dynamicShadowCaster) {
+        const proxy = new THREE.Mesh(o.geometry, shadowDepthMat);
+        proxy.matrixAutoUpdate = false;
+        proxy.matrix.copy(o.matrixWorld);
+        proxy.frustumCulled = false;
+        scene.add(proxy);
+      } else if (o.isInstancedMesh) {
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, world);
+          append(o.geometry, world.premultiply(o.matrixWorld));
+        }
+      } else if (o.isMesh) {
+        append(o.geometry, o.matrixWorld);
+      }
+      o.children.forEach(visit);
+    };
+    visit(opaqueScene);
+    for (const [zoneId, zone] of zones.entries()) {
+      if (!zone.idx.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(zone.pos, 3));
+      geo.setIndex(new THREE.Uint32BufferAttribute(zone.idx, 1));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, shadowDepthMat);
+      mesh.userData.eastWing = zoneId > 0;
+      scene.add(mesh);
+    }
+    return scene;
+  }
+
+  function renderSpotShadowHalf(halfIndex, spotCam, lightPos, far, outMat4, casterScene = opaqueScene) {
     const xOff = halfIndex === 0 ? 0 : 1024;
     shadowSpotAtlas.viewport.set(xOff, 0, 1024, 1024);
     shadowSpotAtlas.scissor.set(xOff, 0, 1024, 1024);
     shadowSpotAtlas.scissorTest = true;
 
-    const prevOverride = opaqueScene.overrideMaterial;
-    opaqueScene.overrideMaterial = shadowDepthMat;
+    const prevOverride = casterScene.overrideMaterial;
+    casterScene.overrideMaterial = shadowDepthMat;
     shadowDepthMat.uniforms.uShadowLightPos.value.copy(lightPos);
     shadowDepthMat.uniforms.uShadowFar.value = far;
 
     renderer.setRenderTarget(shadowSpotAtlas);
     renderer.setClearColor(0xffffff, 1);
     renderer.clear(true, true, false);
-    renderer.render(opaqueScene, spotCam);
+    renderer.render(casterScene, spotCam);
 
     spotCam.matrixWorldInverse.copy(spotCam.matrixWorld).invert();
     outMat4.multiplyMatrices(spotCam.projectionMatrix, spotCam.matrixWorldInverse);
-    opaqueScene.overrideMaterial = prevOverride;
+    casterScene.overrideMaterial = prevOverride;
     renderer.setRenderTarget(null);
   }
 
@@ -1029,6 +1082,7 @@ async function init() {
   }
 
   bakeStaticShadows();
+  const handShadowScene = buildHandShadowScene();
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
 
@@ -1131,9 +1185,10 @@ async function init() {
       const swayY = Math.abs(Math.cos(walkCycle)) * 0.010 + Math.cos(t * 1.9) * 0.003;
 
       const basePos = camera.position.clone()
-        .addScaledVector(camDir, 0.46)
-        .addScaledVector(camRight, 0.21 + swayX)
-        .addScaledVector(camUp, -0.26 + swayY);
+        // Held well off the view axis: a flame next to the eye hides its own shadows behind the casters.
+        .addScaledVector(camDir, 0.50)
+        .addScaledVector(camRight, 0.41 + swayX)
+        .addScaledVector(camUp, -0.31 + swayY);
 
       handheld.root.position.copy(basePos);
       handheld.root.rotation.set(0, yaw - 0.35, 0); // Chamberstick always stays upright due to gravity!
@@ -1144,7 +1199,7 @@ async function init() {
       handFlamePos.copy(hFlameWorld);
       handCamDir.copy(camDir);
       const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
-      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(1.35 * hFlicker);
+      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * hFlicker);
       sharedUniforms.uHandPos.value.copy(hFlameWorld);
       sharedUniforms.uHandCol.value.copy(handFlux);
 
@@ -1167,8 +1222,6 @@ async function init() {
     };
 
     if (handheldOn && shadowsEnabled) {
-      const prevHandVis = handheld.root.visible;
-      handheld.root.visible = false;
       handShadowCam.position.copy(handFlamePos);
       handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
       handShadowCam.lookAt(
@@ -1177,9 +1230,13 @@ async function init() {
         handFlamePos.z + handCamDir.z
       );
       handShadowCam.updateMatrixWorld(true);
-      renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value);
+      // Casters behind the dividing wall only matter when the flame can see through the doorway.
+      const nearDoor = Math.abs(handFlamePos.x - 3.92) < 1.6 && Math.abs(handFlamePos.z + 9.2) < 1.8;
+      for (const m of handShadowScene.children) {
+        if (m.userData.eastWing !== undefined) m.visible = nearDoor || m.userData.eastWing === (handFlamePos.x >= 3.92);
+      }
+      renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value, handShadowScene);
       accumInfo();
-      handheld.root.visible = prevHandVis;
     }
 
     // PASS 1 & 2: Render Opaque Room, Contact Shadow Blobs & Flames into opaqueHDR
