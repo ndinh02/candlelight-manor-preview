@@ -26,7 +26,13 @@ const server = http.createServer((req, res) => {
     res.end();
     return;
   }
-  const rel = urlPath === '/' ? 'engine/index.html' : urlPath.replace(/^\/+/, '');
+  // The page loads its scripts relative to /engine/, so it must be served from there.
+  if (urlPath === '/' || urlPath === '/engine') {
+    res.writeHead(302, { Location: '/engine/' });
+    res.end();
+    return;
+  }
+  const rel = urlPath === '/engine/' ? 'engine/index.html' : urlPath.replace(/^\/+/, '');
   const fullPath = path.resolve(ROOT, rel);
 
   if (!fullPath.startsWith(ROOT)) {
