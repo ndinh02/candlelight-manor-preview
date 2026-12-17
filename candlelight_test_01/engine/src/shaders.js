@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 export const NUM_SPEC_CANDLES = 32;
+export const NUM_STUDY_LIGHTS = 11;
 
 // =============================================================================
 // SHARED GLSL LIGHTING, COOK-TORRANCE GGX BRDF & C++20 4-BOUNCE SH GI LIBRARY
@@ -11,6 +12,7 @@ precision highp sampler3D;
 
 #define PI 3.14159265359
 #define NUM_CANDLES ${NUM_SPEC_CANDLES}
+#define NUM_STUDY_LIGHTS ${NUM_STUDY_LIGHTS}
 
 uniform float uTime;
 uniform float uGiEnabled;
@@ -18,9 +20,16 @@ uniform float uGiIntensity;
 uniform int uDebugPass;
 uniform vec3 uCameraPos;
 
-// 32 spatially representative chandelier candle emitters (with live convection flicker)
+// 32 spatially representative Zone A chandelier candle emitters (with live convection flicker)
 uniform vec3 uCandlePos[NUM_CANDLES];
-uniform vec3 uCandleCol[NUM_CANDLES]; // Pre-scaled linear RGB fire flux (1850K-2100K)
+uniform vec3 uCandleCol[NUM_CANDLES];
+
+// Zone B & C emitters (6 study chandelier bulbs + 3 flickering hearth flames + parlor pendant + parlor candle)
+uniform vec3 uStudyLightsPos[NUM_STUDY_LIGHTS];
+uniform vec3 uStudyLightsCol[NUM_STUDY_LIGHTS];
+// Zone B downward brass banker lamp spotlight cone
+uniform vec3 uBankerPos;
+uniform vec3 uBankerCol;
 
 // Interactive Handheld Candle + Live 1-Bounce Dynamic VPL
 uniform float uHandEnabled;
@@ -30,12 +39,28 @@ uniform vec3 uVplPos;
 uniform vec3 uVplNormal;
 uniform vec3 uVplCol;
 
-// Native C++20 4-Bounce L1-SH 3D Irradiance Probe Volume (20x16x28)
+// Native C++20 4-Bounce L1-SH 3D Irradiance Probe Volume (34x16x28) + Split Dynamic Hearth GI Channel
 uniform sampler3D uGiShR;
 uniform sampler3D uGiShG;
 uniform sampler3D uGiShB;
+uniform sampler3D uGiHearth;
+uniform float uHearthFlicker;
 uniform vec3 uGiMin;
 uniform vec3 uGiMax;
+
+// Analytical wall-portal visibility across Zone A <-> Zone B/C dividing wall at x = 3.92
+// Open doorway portal: z in [-9.80, -8.60], y in [0.0, 2.58]
+float doorwayVisibility(vec3 p, vec3 lPos) {
+  float wallX = 3.92;
+  float dp = p.x - wallX;
+  float dl = lPos.x - wallX;
+  if (dp * dl >= 0.0) return 1.0; // same side of dividing wall
+  float t = dp / (dp - dl);
+  vec3 hit = mix(p, lPos, t);
+  float zVis = smoothstep(-9.86, -9.70, hit.z) * (1.0 - smoothstep(-8.70, -8.54, hit.z));
+  float yVis = smoothstep(-0.05, 0.05, hit.y) * (1.0 - smoothstep(2.48, 2.64, hit.y));
+  return zVis * yVis;
+}
 
 // Perturb world normal using tangent-space OpenGL (+Y) normal map via screen-space derivatives
 vec3 perturbNormal(vec3 worldPos, vec3 worldN, vec2 uv, vec3 mapN, float strength) {
@@ -75,12 +100,15 @@ vec3 F_Schlick(float VoH, vec3 F0) {
   return F0 + (1.0 - F0) * f;
 }
 
-// Evaluate Cook-Torrance GGX direct + specular for a single point fire emitter
+// Evaluate Cook-Torrance GGX direct + specular for a single point fire emitter (with doorway portal occlusion)
 void evalPointBRDF(
   vec3 worldPos, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0,
   vec3 lightPos, vec3 lightFlux, float softRadius2,
   inout vec3 outDiff, inout vec3 outSpec
 ) {
+  float vis = doorwayVisibility(worldPos, lightPos);
+  if (vis <= 0.001) return;
+
   vec3 Lvec = lightPos - worldPos;
   float dist2 = dot(Lvec, Lvec);
   float invDist = inversesqrt(dist2 + 1e-5);
@@ -88,7 +116,7 @@ void evalPointBRDF(
   float NoL = max(dot(N, L), 0.0);
   if (NoL <= 0.0) return;
 
-  float atten = exp(-sqrt(dist2) * 0.13) / (dist2 + softRadius2);
+  float atten = vis * exp(-sqrt(dist2) * 0.13) / (dist2 + softRadius2);
   vec3 radiance = lightFlux * atten;
 
   vec3 H = normalize(V + L);
@@ -106,23 +134,61 @@ void evalPointBRDF(
   outSpec += (D * Vis * F) * radiance * NoL;
 }
 
-// Sample C++20 4-Bounce L1-SH 3D Irradiance Volume (hardware trilinear filtered)
+// Evaluate all Zone B (Library Study) & Zone C (Parlor Alcove) direct lights + Banker Lamp spotlight cone
+void evalStudyParlorLights(
+  vec3 worldPos, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0,
+  inout vec3 outDiff, inout vec3 outSpec
+) {
+  for (int i = 0; i < NUM_STUDY_LIGHTS; i++) {
+    evalPointBRDF(
+      worldPos, N, V, albedo, roughness, metallic, F0,
+      uStudyLightsPos[i], uStudyLightsCol[i], 0.045,
+      outDiff, outSpec
+    );
+  }
+  // Downward 2400K spotlight cone from Spun Antique Brass Dome Banker Lamp (OBJ_04)
+  float bVis = doorwayVisibility(worldPos, uBankerPos);
+  if (bVis > 0.001) {
+    vec3 toFrag = worldPos - uBankerPos;
+    float d2 = dot(toFrag, toFrag);
+    vec3 dirFromLamp = toFrag * inversesqrt(d2 + 1e-5);
+    float coneCos = dot(dirFromLamp, vec3(0.0, -1.0, 0.0));
+    float spot = smoothstep(0.10, 0.65, coneCos);
+    if (spot > 0.001) {
+      evalPointBRDF(
+        worldPos, N, V, albedo, roughness, metallic, F0,
+        uBankerPos, uBankerCol * spot, 0.025,
+        outDiff, outSpec
+      );
+    }
+  }
+}
+
+// Sample C++20 4-Bounce L1-SH 3D Irradiance Volume + Dynamic Split Hearth Fire GI Channel
 vec3 sampleMultiBounceGI(vec3 worldPos, vec3 N) {
   if (uGiEnabled < 0.5) return vec3(0.0);
-  // Subtle normal offset avoids self-occlusion / probe leaking near walls
+  // Subtle normal offset + wall-aware X clamp avoids probe light-leaking across Zone A <-> Zone B/C wall!
   vec3 sampleP = worldPos + N * 0.14;
-  vec3 uvw = clamp((sampleP - uGiMin) / (uGiMax - uGiMin), vec3(0.02), vec3(0.98));
+  bool inDoor = (worldPos.z >= -9.80 && worldPos.z <= -8.60 && worldPos.y <= 2.58);
+  if (!inDoor) {
+    if (worldPos.x < 3.92) sampleP.x = min(sampleP.x, 3.68);
+    else sampleP.x = max(sampleP.x, 4.16);
+  }
+  vec3 uvw = clamp((sampleP - uGiMin) / (uGiMax - uGiMin), vec3(0.015), vec3(0.985));
 
   vec4 shR = texture(uGiShR, uvw);
   vec4 shG = texture(uGiShG, uvw);
   vec4 shB = texture(uGiShB, uvw);
+  vec4 shH = texture(uGiHearth, uvw);
 
   vec3 irrad = vec3(
     max(0.0, shR.x + dot(shR.yzw, N)),
     max(0.0, shG.x + dot(shG.yzw, N)),
     max(0.0, shB.x + dot(shB.yzw, N))
   );
-  // Subtle gentle room-wide convection breathing of total GI (~1.2%)
+  float hearthIrrad = max(0.0, shH.x + dot(shH.yzw, N)) * uHearthFlicker;
+  irrad += vec3(1.0, 0.34, 0.055) * hearthIrrad;
+
   float breath = 1.0 + 0.012 * sin(uTime * 3.7) + 0.008 * cos(uTime * 8.3);
   return irrad * uGiIntensity * breath;
 }
@@ -135,7 +201,6 @@ vec3 evalHandheldVPL(vec3 worldPos, vec3 N, vec3 albedo, float metallic) {
   float invD = inversesqrt(d2 + 1e-4);
   vec3 L = toVpl * invD;
   float NoL = max(dot(N, L), 0.0);
-  // Cosine emission from the bounce surface normal (soft hemisphere wrap for wide bounce)
   float vplCos = max(dot(uVplNormal, -L), 0.08);
   float atten = 1.0 / (d2 + 0.42);
   vec3 irrad = uVplCol * (NoL * vplCos * atten);
@@ -149,6 +214,7 @@ vec3 evalHandheldVPL(vec3 worldPos, vec3 N, vec3 albedo, float metallic) {
 export function createManorSurfaceMaterial(sharedUniforms, opts) {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
+    side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: {
       ...sharedUniforms,
       uAlbedoMap: { value: opts.albedo },
@@ -255,6 +321,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
             directDiff, directSpec
           );
         }
+        evalStudyParlorLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, directDiff, directSpec);
 
         // Physical floor specular streak prominence + AO contact shadowing
         vec3 directTotal = directDiff * (0.35 + 0.65 * ao) + directSpec * floorSpecBoost * (0.35 + 0.65 * ao);
@@ -395,6 +462,7 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
             directDiff, directSpec
           );
         }
+        evalStudyParlorLights(vWorldPos, N, V, baseColor, rough, metallic, F0, directDiff, directSpec);
 
         // Fire-reactive sculpted rim sheen: grazing edges of scalloped bobeches & scrolled arms
         // catch razor-sharp molten copper-gold reflections from adjacent flames (matching image_6.png!)
@@ -902,15 +970,20 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
         float maxDist = min(length(rayVec), 14.0);
         vec3 rayDir = rayVec / max(length(rayVec), 1e-4);
 
-        vec3 volCenters[5];
+        vec3 volCenters[8];
         volCenters[0] = vec3(-0.82, 2.45, -5.80);
         volCenters[1] = vec3(-0.50, 1.55, -5.60);
         volCenters[2] = vec3(-0.12, 0.88, -5.35);
         volCenters[3] = vec3( 0.42, 0.48, -5.12);
         volCenters[4] = vec3(-0.78, 0.22, -4.75);
+        // Zone B (Hearth Fire + Victorian 6-Arm Chandelier) & Zone C (Beaded Pendant)
+        volCenters[5] = vec3( 5.98, 0.55, -10.85);
+        volCenters[6] = vec3( 6.95, 2.86, -8.15);
+        volCenters[7] = vec3( 8.25, 2.22, -2.35);
 
-        float weights[5];
+        float weights[8];
         weights[0] = 0.55; weights[1] = 0.95; weights[2] = 1.40; weights[3] = 0.95; weights[4] = 0.65;
+        weights[5] = 0.85; weights[6] = 0.65; weights[7] = 0.55;
 
         const int STEPS = 20;
         float stepLen = maxDist / float(STEPS);
@@ -924,11 +997,13 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
           vec3 p = uCameraPos + rayDir * t;
 
           float n = noise3(p * 0.75 + vec3(0.0, -uTime * 0.14, uTime * 0.05));
-          // Subtle localized dusty glow around chandelier — never fogs out dark corners!
+          // Subtle localized dusty glow around chandelier/hearth — never fogs out dark corners!
           float density = 0.0042 * (0.45 + 0.95 * n);
 
           vec3 scatter = vec3(0.0);
-          for (int k = 0; k < 5; k++) {
+          for (int k = 0; k < 8; k++) {
+            // Gate across dividing wall at x=3.92 so Zone A/B halos never bleed through solid wall
+            if ((p.x - 3.92) * (volCenters[k].x - 3.92) < 0.0) continue;
             vec3 toL = volCenters[k] - p;
             float d2 = dot(toL, toL);
             vec3 L = toL * inversesqrt(d2 + 1e-4);
@@ -1217,3 +1292,120 @@ export function createAgxCompositeMaterial() {
     `,
   });
 }
+
+// =============================================================================
+// 9. ZONE B & C EMISSIVE SHADERS: ANIMATED HEARTH FIRE, WARM BULBS & AMBER GLASS
+// =============================================================================
+export function createHearthFireMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      out vec2 vUv;
+      out vec3 vLocalPos;
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        vec3 p = position;
+        float h = clamp(p.y + 0.5, 0.0, 1.0);
+        // Turbulent rising convection dance on hearth flame tongues
+        p.x += sin(uTime * 9.5 + p.y * 8.0 + modelMatrix[3].x * 11.0) * 0.14 * h * h;
+        p.z += cos(uTime * 11.2 + p.y * 7.0 + modelMatrix[3].z * 9.0) * 0.10 * h * h;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      in vec2 vUv;
+      in vec3 vLocalPos;
+      out vec4 fragColor;
+      void main() {
+        float h = clamp(vLocalPos.y + 0.5, 0.0, 1.0);
+        float turb = 0.55 + 0.45 * sin(vLocalPos.x * 16.0 + uTime * 11.0 + vLocalPos.z * 12.0) * cos(h * 10.0 - uTime * 15.0);
+        float alpha = smoothstep(0.0, 0.14, h) * (1.0 - pow(h, 1.25)) * turb;
+        // Planckian hearth fire: incandescent gold-white base -> fiery amber-orange -> crimson tips
+        vec3 core = vec3(1.0, 0.86, 0.42) * 14.0;
+        vec3 mid  = vec3(1.0, 0.36, 0.05) * 9.5;
+        vec3 tip  = vec3(0.88, 0.14, 0.01) * 3.8;
+        vec3 col = mix(core, mid, smoothstep(0.08, 0.52, h));
+        col = mix(col, tip, smoothstep(0.52, 0.96, h));
+        fragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  });
+}
+
+export function createWarmEmitterMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      out vec3 vNormal;
+      out vec3 vViewDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      in vec3 vNormal;
+      in vec3 vViewDir;
+      out vec4 fragColor;
+      void main() {
+        float fres = pow(max(dot(normalize(vNormal), normalize(vViewDir)), 0.0), 1.4);
+        float pulse = 1.0 + 0.04 * sin(uTime * 8.5);
+        vec3 col = mix(vec3(1.0, 0.42, 0.08) * 4.5, vec3(1.0, 0.86, 0.52) * 14.0, fres) * pulse;
+        fragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+export function createAmberGlassMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      out vec2 vUv;
+      out vec3 vNormal;
+      out vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      in vec2 vUv;
+      in vec3 vNormal;
+      in vec3 vViewDir;
+      out vec4 fragColor;
+      void main() {
+        float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float grad = smoothstep(0.0, 0.85, 1.0 - vUv.y);
+        vec3 col = mix(vec3(0.85, 0.34, 0.07) * 1.8, vec3(1.0, 0.68, 0.24) * 4.2, grad) * (0.75 + 0.45 * rim);
+        fragColor = vec4(col, 0.88);
+      }
+    `,
+  });
+}
+

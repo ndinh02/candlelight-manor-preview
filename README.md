@@ -1,18 +1,26 @@
-# Candlelight Manor — Grand Chamber (Phase 2)
+# Candlelight Manor — Zones A, B & C (Phase 3)
 
 **Live Interactive WebGL2 Preview:** [https://ndinh02.github.io/candlelight-manor-preview/](https://ndinh02.github.io/candlelight-manor-preview/)
 
-A real-time browser photorealism vertical slice built without Blender: **Three.js** core plumbing + **native C++20 4-bounce diffuse GI baker** + **custom GLSL WebGL2** shaders (Cook-Torrance GGX BRDF, Baroque Ormolu metalwork, Beer-Lambert melted beeswax SSS, blackbody candle fire, two-pass screen-space refractive cut lead crystal, raymarched volumetric dust, Dual-Kawase bloom + 6-point crystal star glare + AgX filmic tone mapping).
+A real-time multi-room browser photorealism engine built without Blender: **Three.js** core plumbing + **native C++20 4-bounce multi-room diffuse GI baker** (with a dedicated **2-channel split dynamic hearth fire GI volume**) + **custom GLSL WebGL2** shaders (Cook-Torrance GGX BRDF, analytical doorway portal visibility, Baroque Ormolu metalwork, Beer-Lambert melted beeswax SSS, blackbody candle & hearth fire, two-pass screen-space refractive cut lead crystal, zone-gated raymarched volumetric dust, Dual-Kawase bloom + 6-point crystal star glare + AgX filmic tone mapping).
 
-Zero sunlight and zero sky light — illuminated exclusively by the 108 candles of the collapsed monumental baroque crystal chandelier and an interactive handheld chamberstick candle with a live 1-bounce dynamic VPL.
+Zero sunlight and zero sky light — illuminated exclusively by:
+- **Zone A (Grand Baroque Frescoed Hall):** 108 candles of the collapsed monumental baroque crystal chandelier
+- **Zone B (Dark Mahogany Library Study):** Victorian 6-arm antique brass chandelier, roaring Tudor limestone fireplace hearth (with real-time 4-bounce dynamic GI modulation), and downward brass banker lamp
+- **Zone C (Walnut-Paneled Parlor Alcove):** Beaded fringed amber-glass pendant lamp and parlor side-table candle
+- **Interactive Handheld Chamberstick Candle** with a live multi-room 1-bounce dynamic VPL
 
 ---
 
 ## Preview Captures
 
-| Wide Hall (C++20 4-Bounce GI) | Melted Wax, Fire & Ormolu Rims | Two-Pass Refractive Cut Crystals |
+| Zone A · Grand Baroque Hall | Zone B · Library Study & Hearth | Zone C · Parlor Alcove & Portrait |
 |---|---|---|
-| ![Wide Hall](candlelight_test_01/audit_v3/v3_01_wide_hall.png) | ![Candle & Ormolu Macro](candlelight_test_01/audit_v3/v3_02_macro_candles_ormolu.png) | ![Crystal Macro](candlelight_test_01/audit_v3/v3_03_macro_crystals.png) |
+| ![Wide Hall](candlelight_test_01/audit_phase3/p3_01_zone_a_hall.png) | ![Library Study](candlelight_test_01/audit_phase3/p3_02_zone_b_study.png) | ![Parlor Alcove](candlelight_test_01/audit_phase3/p3_03_zone_c_parlor.png) |
+
+| Doorway Portal (Hall → Study) | Melted Wax, Fire & Ormolu Rims | Two-Pass Refractive Cut Crystals |
+|---|---|---|
+| ![Doorway Portal](candlelight_test_01/audit_phase3/p3_04_doorway_portal.png) | ![Candle & Ormolu Macro](candlelight_test_01/audit_v3/v3_02_macro_candles_ormolu.png) | ![Crystal Macro](candlelight_test_01/audit_v3/v3_03_macro_crystals.png) |
 
 ---
 
@@ -20,10 +28,10 @@ Zero sunlight and zero sky light — illuminated exclusively by the 108 candles 
 
 | Input | Action |
 |---|---|
-| `WASD` + `Q`/`E` | First-person walk + elevation (`Shift` to sprint) |
+| `WASD` + `Q`/`E` | First-person walk across all 3 connected rooms (Hall ↔ Study ↔ Parlor) + elevation (`Shift` to sprint) |
 | Mouse Drag / Double-Click | Look around / toggle Pointer Lock |
-| `1` – `5` | Cinematic viewpoints (Hall Wide, Floor Streaks, Candles & Ormolu Macro, Transparent Crystal Macro, Vaulted Ceiling GI) |
-| `G` | Toggle native C++20 4-bounce diffuse GI ON / OFF |
+| `1` – `8` | Cinematic viewpoints (1–5 Grand Hall & Macros, `6` Library Study & Hearth, `7` Parlor Alcove & Portrait, `8` Doorway Portal) |
+| `G` | Toggle native C++20 4-bounce multi-room diffuse GI ON / OFF |
 | `V` | Cycle 9-mode Render-Pass Inspector (Final AgX HDR, Direct Fire, C++ GI Only, Handheld VPL, Albedo, Normals, Roughness/AO, Caustics/Refraction, Volumetrics) |
 | `F` | Toggle Interactive Handheld Brass Chamberstick Candle + live 1-bounce dynamic VPL |
 | `[` / `]` | Adjust photographic Exposure EV |
@@ -31,10 +39,10 @@ Zero sunlight and zero sky light — illuminated exclusively by the 108 candles 
 
 ---
 
-## Local Run & Re-Baking C++20 GI
+## Local Run & Re-Baking C++20 Multi-Room GI
 
 ```bash
-# Re-generate shared scene layout & re-bake C++20 4-bounce SH GI (~1s)
+# Re-generate shared 3-zone scene layout & re-bake C++20 4-bounce static + split hearth GI (~5s)
 python3 candlelight_test_01/tools/generate_scene_spec.py
 g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o candlelight_test_01/engine/cpp_gi/gi_baker
 ./candlelight_test_01/engine/cpp_gi/gi_baker
@@ -43,3 +51,4 @@ g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o ca
 node candlelight_test_01/engine/server.mjs
 # Open http://localhost:4173/engine/index.html
 ```
+

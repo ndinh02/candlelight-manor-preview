@@ -1,8 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildGrandChamber } from './roomBuilder.js';
 import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
+import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import {
   NUM_SPEC_CANDLES,
+  NUM_STUDY_LIGHTS,
   createManorSurfaceMaterial,
   createOrmoluMetalMaterial,
   createMeltedBeeswaxMaterial,
@@ -14,6 +16,9 @@ import {
   createBloomExtractMaterial,
   createKawaseBlurMaterial,
   createAgxCompositeMaterial,
+  createHearthFireMaterial,
+  createWarmEmitterMaterial,
+  createAmberGlassMaterial,
 } from './shaders.js';
 
 const PASS_NAMES = [
@@ -59,6 +64,24 @@ const VIEWPOINTS = [
     look: new THREE.Vector3(-0.25, 3.65, -6.20),
     fov: 54,
   },
+  {
+    name: '6 · Library Study & Hearth (Zone B)',
+    pos: new THREE.Vector3(8.15, 1.56, -5.40),
+    look: new THREE.Vector3(6.40, 1.38, -9.85),
+    fov: 56,
+  },
+  {
+    name: '7 · Parlor Alcove & Portrait (Zone C)',
+    pos: new THREE.Vector3(6.45, 1.44, -4.55),
+    look: new THREE.Vector3(6.85, 1.38, -0.45),
+    fov: 52,
+  },
+  {
+    name: '8 · Doorway Portal (Hall → Study)',
+    pos: new THREE.Vector3(1.55, 1.48, -8.35),
+    look: new THREE.Vector3(5.85, 1.18, -9.85),
+    fov: 50,
+  },
 ];
 
 async function loadFloatBin(url) {
@@ -92,13 +115,13 @@ function make2DFloatTexture(data, w, h) {
   return tex;
 }
 
-function loadTextureSet(loader, maxAniso, name) {
-  const load = (path, repeat = true) => {
+function loadTextureSet(loader, maxAniso, name, repeat = true) {
+  const load = (path) => {
     const t = loader.load(path);
     t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     t.anisotropy = maxAniso;
-    t.colorSpace = THREE.NoColorSpace; // Shaders handle exact linear conversion
+    t.colorSpace = THREE.NoColorSpace;
     return t;
   };
   return {
@@ -112,15 +135,19 @@ function loadTextureSet(loader, maxAniso, name) {
 
 // Compute Planckian fire blackbody color matching the C++20 GI baker 1:1
 function kelvinToFireColor(kelvin) {
-  const t = Math.max(0, Math.min(1, (kelvin - 1750) / 550));
-  return new THREE.Vector3(1.0, 0.34 + 0.16 * t, 0.055 + 0.065 * t);
+  const t = Math.max(0, Math.min(1, (kelvin - 1750) / 650));
+  return new THREE.Vector3(1.0, 0.34 + 0.20 * t, 0.055 + 0.085 * t);
 }
 
-// Live 1-bounce dynamic VPL solver: raycasts handheld candle against the Grand Chamber walls/floor/ceiling
-// to find the primary bounce point, surface normal, and surface-tinted indirect VPL flux every frame!
+// Live 1-bounce dynamic VPL solver across all 3 connected rooms (Zone A, Zone B, Zone C)
 function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
-  const W = 3.80, L = -11.40, H = 4.60;
-  // Cast primary ray forward-slightly-downward from the held candle to bounce off whatever wall/floor user approaches
+  const inEastWing = handPos.x >= 3.92;
+  const xMin = inEastWing ? 4.04 : -3.80;
+  const xMax = inEastWing ? (handPos.z <= -5.20 ? 9.84 : 9.24) : 3.80;
+  const zMin = -11.40;
+  const zMax = 0.00;
+  const yMax = inEastWing ? 3.68 : 4.60;
+
   const dirs = [
     camDir.clone().normalize(),
     new THREE.Vector3(camDir.x, -0.55, camDir.z).normalize(),
@@ -131,29 +158,30 @@ function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
   ];
 
   let bestT = 1e9;
-  let bestPos = new THREE.Vector3(0, 0.5, -3);
+  let bestPos = handPos.clone().addScaledVector(camDir, 1.0);
   let bestN = new THREE.Vector3(0, 1, 0);
-  let bestAlb = new THREE.Vector3(0.50, 0.41, 0.29);
+  let bestAlb = new THREE.Vector3(0.42, 0.32, 0.22);
+
+  const wallAlb = inEastWing ? [0.28, 0.18, 0.11] : [0.54, 0.44, 0.30];
+  const planes = [
+    { axis: 'x', val: xMin, n: [1, 0, 0], alb: wallAlb },
+    { axis: 'x', val: xMax, n: [-1, 0, 0], alb: wallAlb },
+    { axis: 'z', val: zMin, n: [0, 0, 1], alb: wallAlb },
+    { axis: 'z', val: zMax, n: [0, 0, -1], alb: wallAlb },
+    { axis: 'y', val: 0,    n: [0, 1, 0], alb: [0.34, 0.24, 0.16] },
+    { axis: 'y', val: yMax, n: [0, -1, 0], alb: wallAlb },
+  ];
 
   for (let i = 0; i < dirs.length; i++) {
     const d = dirs[i];
-    // Weight the camera-facing direction slightly higher so pointing the candle at a fresco wall lights it vividly
     const weight = i === 0 ? 0.68 : (i === 1 ? 0.85 : 1.0);
-    const planes = [
-      { axis: 'x', val: -W, n: [1, 0, 0], alb: [0.54, 0.44, 0.30] },
-      { axis: 'x', val:  W, n: [-1, 0, 0], alb: [0.54, 0.44, 0.30] },
-      { axis: 'z', val:  L, n: [0, 0, 1], alb: [0.50, 0.41, 0.28] },
-      { axis: 'z', val:  0, n: [0, 0, -1], alb: [0.50, 0.41, 0.28] },
-      { axis: 'y', val:  0, n: [0, 1, 0], alb: [0.34, 0.27, 0.19] },
-      { axis: 'y', val:  H, n: [0, -1, 0], alb: [0.46, 0.37, 0.26] },
-    ];
     for (const pl of planes) {
       const denom = d[pl.axis];
       if (Math.abs(denom) < 1e-4) continue;
       const t = (pl.val - handPos[pl.axis]) / denom;
       if (t > 0.12 && t * weight < bestT) {
         const hit = handPos.clone().addScaledVector(d, t);
-        if (hit.x >= -W - 0.05 && hit.x <= W + 0.05 && hit.z >= L - 0.05 && hit.z <= 0.05 && hit.y >= -0.05 && hit.y <= 5.9) {
+        if (hit.x >= xMin - 0.05 && hit.x <= xMax + 0.05 && hit.z >= zMin - 0.05 && hit.z <= zMax + 0.05 && hit.y >= -0.05 && hit.y <= 5.9) {
           bestT = t * weight;
           bestPos.copy(hit).addScaledVector(new THREE.Vector3(...pl.n), 0.08);
           bestN.set(...pl.n);
@@ -194,12 +222,13 @@ async function init() {
   const hasColorFloat = !!gl.getExtension('EXT_color_buffer_float');
   console.log('[Engine] WebGL2 extensions:', { hasFloatLinear, hasColorFloat });
 
-  setStatus('Loading Shared Scene Spec & C++20 4-Bounce SH GI Volumes...');
-  const [spec, shRData, shGData, shBData, floorMapData] = await Promise.all([
+  setStatus('Loading Shared Scene Spec & C++20 4-Bounce Multi-Room GI Volumes...');
+  const [spec, shRData, shGData, shBData, shHearthData, floorMapData] = await Promise.all([
     fetch('./data/scene_spec.json').then((r) => r.json()),
     loadFloatBin('./data/gi_sh_r.bin'),
     loadFloatBin('./data/gi_sh_g.bin'),
     loadFloatBin('./data/gi_sh_b.bin'),
+    loadFloatBin('./data/gi_hearth_sh.bin'),
     loadFloatBin('./data/floor_caustic_ao.bin'),
   ]);
 
@@ -207,8 +236,9 @@ async function init() {
   const giShR = make3DTexture(shRData, nx, ny, nz);
   const giShG = make3DTexture(shGData, nx, ny, nz);
   const giShB = make3DTexture(shBData, nx, ny, nz);
+  const giHearth = make3DTexture(shHearthData, nx, ny, nz);
   if (!hasFloatLinear) {
-    for (const t of [giShR, giShG, giShB]) {
+    for (const t of [giShR, giShG, giShB, giHearth]) {
       t.minFilter = THREE.NearestFilter;
       t.magFilter = THREE.NearestFilter;
     }
@@ -219,7 +249,7 @@ async function init() {
     floorCausticAo.magFilter = THREE.NearestFilter;
   }
 
-  setStatus('Loading Banana Pro PBR Texture Sets...');
+  setStatus('Loading Banana Pro PBR Texture Sets (Zones A, B & C)...');
   const loadMgr = new THREE.LoadingManager();
   let resolveTextures;
   const texturesReady = new Promise((res) => { resolveTextures = res; });
@@ -234,15 +264,48 @@ async function init() {
   const texBeeswax = loadTextureSet(texLoader, maxAniso, 'melted_beeswax_texture');
   const texWalnut = loadTextureSet(texLoader, maxAniso, 'dark_walnut_boiserie');
   const texHardwood = loadTextureSet(texLoader, maxAniso, 'aged_hardwood_planks');
+  const texBooks = loadTextureSet(texLoader, maxAniso, 'antique_bookshelf_spines');
+  const texRug = loadTextureSet(texLoader, maxAniso, 'persian_rug_crimson');
+  const texBrass = loadTextureSet(texLoader, maxAniso, 'patinated_antique_brass');
+  const texPortrait = loadTextureSet(texLoader, maxAniso, 'parlor_oil_portrait', false);
   await texturesReady;
 
-  // Representative 32 chandelier candles (base values + per-candle flicker phase)
+  // Representative 32 Zone A chandelier candles (base values + per-candle flicker phase)
   const repCandles = spec.chandelier.representative_candle_indices.map((idx) => spec.chandelier.candles[idx]);
-  // Calibrated nocturnal fire photometry: rich glowing chandelier core + steep inverse-square falloff into dark corners!
   const repScale = (spec.chandelier.candles.length / NUM_SPEC_CANDLES) * 0.115;
   const candlePosArr = repCandles.map((c) => new THREE.Vector3(...c.flame_pos));
   const candleBaseColArr = repCandles.map((c) => kelvinToFireColor(c.kelvin).multiplyScalar(c.power * repScale));
   const candleColArr = candleBaseColArr.map((v) => v.clone());
+
+  // Zone B & Zone C Direct Emitters (11 total: 6 study chandelier + 3 hearth + 1 parlor pendant + 1 parlor candle)
+  const studyLightDefs = [
+    ...spec.zone_b_lights.chandelier_candles.map((c) => ({
+      pos: c.flame_pos, kelvin: c.kelvin, power: c.power * 0.55, phase: c.phase, kind: 'study_ch',
+    })),
+    ...spec.zone_b_lights.hearth_emitters.map((h) => ({
+      pos: h.pos, kelvin: h.kelvin, power: h.power * 0.85, phase: h.phase, kind: 'hearth',
+    })),
+    {
+      pos: spec.zone_c_lights.pendant_lamp.pos,
+      kelvin: spec.zone_c_lights.pendant_lamp.kelvin,
+      power: spec.zone_c_lights.pendant_lamp.power * 0.88,
+      phase: spec.zone_c_lights.pendant_lamp.phase,
+      kind: 'pendant',
+    },
+    {
+      pos: spec.zone_c_lights.accent_lamp.pos,
+      kelvin: spec.zone_c_lights.accent_lamp.kelvin,
+      power: spec.zone_c_lights.accent_lamp.power * 0.72,
+      phase: spec.zone_c_lights.accent_lamp.phase,
+      kind: 'parlor_candle',
+    },
+  ];
+  const studyPosArr = studyLightDefs.map((l) => new THREE.Vector3(...l.pos));
+  const studyBaseColArr = studyLightDefs.map((l) => kelvinToFireColor(l.kelvin).multiplyScalar(l.power));
+  const studyColArr = studyBaseColArr.map((v) => v.clone());
+  const bankerDef = spec.zone_b_lights.banker_lamp;
+  const bankerPos = new THREE.Vector3(...bankerDef.pos);
+  const bankerCol = kelvinToFireColor(bankerDef.kelvin).multiplyScalar(bankerDef.power * 0.95);
 
   const sharedUniforms = {
     uTime: { value: 0 },
@@ -252,6 +315,10 @@ async function init() {
     uCameraPos: { value: new THREE.Vector3() },
     uCandlePos: { value: candlePosArr },
     uCandleCol: { value: candleColArr },
+    uStudyLightsPos: { value: studyPosArr },
+    uStudyLightsCol: { value: studyColArr },
+    uBankerPos: { value: bankerPos },
+    uBankerCol: { value: bankerCol },
     uHandEnabled: { value: 0.0 },
     uHandPos: { value: new THREE.Vector3() },
     uHandCol: { value: new THREE.Vector3(1.0, 0.38, 0.08) },
@@ -261,6 +328,8 @@ async function init() {
     uGiShR: { value: giShR },
     uGiShG: { value: giShG },
     uGiShB: { value: giShB },
+    uGiHearth: { value: giHearth },
+    uHearthFlicker: { value: 1.0 },
     uGiMin: { value: new THREE.Vector3(...spec.gi_grid.min) },
     uGiMax: { value: new THREE.Vector3(...spec.gi_grid.max) },
   };
@@ -293,7 +362,7 @@ async function init() {
   const bloomC = new THREE.WebGLRenderTarget(Math.max(1, rtW >> 3), Math.max(1, rtH >> 3), { ...rtOpts, depthBuffer: false });
 
   // =========================================================================
-  // MATERIALS (Calibrated linear antique reflectances matching IMG_2034.JPG!)
+  // MATERIALS (Calibrated linear antique reflectances across Zones A, B & C)
   // =========================================================================
   const materials = {
     diamondFloor: createManorSurfaceMaterial(sharedUniforms, {
@@ -305,7 +374,7 @@ async function init() {
       isFloor: true,
       normalStrength: 1.45,
       roughScale: 0.78,
-      tint: 0x5c4f42, // Smoked weathered stone so vertical candle specular streaks POP!
+      tint: 0x5c4f42,
       uvScale: [3.6, 5.4],
     }),
     frescoWall: createManorSurfaceMaterial(sharedUniforms, {
@@ -335,8 +404,8 @@ async function init() {
     darkWood: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
       normalStrength: 1.1,
-      roughScale: 0.88,
-      tint: 0x2c1e15,
+      roughScale: 0.72,
+      tint: 0x3b2618,
     }),
     darkVoid: createManorSurfaceMaterial(sharedUniforms, {
       ...texRubble,
@@ -350,6 +419,88 @@ async function init() {
       roughScale: 1.0,
       tint: 0x584839,
     }),
+    // Zone B & Zone C PBR Materials
+    walnutBoiserie: createManorSurfaceMaterial(sharedUniforms, {
+      ...texWalnut,
+      normalStrength: 1.35,
+      roughScale: 0.75,
+      tint: 0x6e4a32,
+    }),
+    hardwoodFloor: createManorSurfaceMaterial(sharedUniforms, {
+      ...texHardwood,
+      normalStrength: 1.25,
+      roughScale: 0.62,
+      tint: 0x6b472d,
+    }),
+    bookSpines: createManorSurfaceMaterial(sharedUniforms, {
+      ...texBooks,
+      normalStrength: 1.4,
+      roughScale: 0.85,
+      tint: 0x8a6d52,
+    }),
+    persianRug: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRug,
+      normalStrength: 1.15,
+      roughScale: 1.0,
+      tint: 0x9c6e62,
+    }),
+    oilPortrait: createManorSurfaceMaterial(sharedUniforms, {
+      ...texPortrait,
+      normalStrength: 0.7,
+      roughScale: 0.65,
+      tint: 0xd8c8b4,
+    }),
+    limestone: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.75,
+      roughScale: 0.88,
+      tint: 0xc2ae94,
+    }),
+    greenLeather: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.30,
+      roughScale: 0.46,
+      tint: 0x24422a,
+    }),
+    espressoLeather: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.32,
+      roughScale: 0.32,
+      tint: 0x24160e,
+    }),
+    damaskFabric: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRug,
+      normalStrength: 0.9,
+      roughScale: 0.92,
+      tint: 0x7c5936,
+    }),
+    parchment: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.18,
+      roughScale: 0.88,
+      tint: 0xe2d0ae,
+    }),
+    porcelain: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.08,
+      roughScale: 0.12,
+      tint: 0xe4ddd0,
+    }),
+    palmFrond: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.35,
+      roughScale: 0.58,
+      tint: 0x2d4a22,
+      doubleSided: true,
+    }),
+    velvetDrape: createManorSurfaceMaterial(sharedUniforms, {
+      ...texRubble,
+      normalStrength: 0.25,
+      roughScale: 0.94,
+      tint: 0x9e7c5c,
+    }),
+    antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
+    darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBrass, true),
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     ormoluMetal: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     wroughtIron: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, true),
@@ -357,13 +508,16 @@ async function init() {
     charredWick: createCharredWickMaterial(sharedUniforms),
     candleFlame: createCandleFlameMaterial(sharedUniforms),
     refractCrystal: createRefractCrystalMaterial(sharedUniforms, refractionRT.texture),
+    hearthFire: createHearthFireMaterial(sharedUniforms),
+    warmEmitter: createWarmEmitterMaterial(sharedUniforms),
+    amberGlass: createAmberGlassMaterial(sharedUniforms),
   };
   materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
 
   // =========================================================================
   // BUILD SCENES (Opaque, Flames, Transparent Crystals, Dust Motes)
   // =========================================================================
-  setStatus('Synthesizing Grand Chamber & Sculpted Chandelier Geometry...');
+  setStatus('Synthesizing Grand Chamber, Library Study & Parlor Alcove...');
   const opaqueScene = new THREE.Scene();
   const flameScene = new THREE.Scene();
   const crystalScene = new THREE.Scene();
@@ -375,6 +529,10 @@ async function init() {
   opaqueScene.add(opaqueGroup);
   flameScene.add(flameGroup);
   crystalScene.add(crystalGroup);
+
+  const studyParlor = buildStudyAndParlor(spec, materials);
+  opaqueScene.add(studyParlor.opaqueGroup);
+  flameScene.add(studyParlor.flameGroup);
 
   // Interactive Handheld Candle / Chamberstick
   const handheld = buildHandheldCandle(materials);
@@ -512,7 +670,7 @@ async function init() {
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
-    if (k >= '1' && k <= '5') applyViewpoint(Number(k) - 1);
+    if (k >= '1' && k <= '8') applyViewpoint(Number(k) - 1);
     else if (k === 'g') { giEnabled = !giEnabled; sharedUniforms.uGiEnabled.value = giEnabled ? 1.0 : 0.0; updateHUD(); }
     else if (k === 'v') { debugPass = (debugPass + 1) % PASS_NAMES.length; sharedUniforms.uDebugPass.value = debugPass; compositeMat.uniforms.uDebugPass.value = debugPass; updateHUD(); }
     else if (k === 'f') { handheldOn = !handheldOn; sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0; handheld.root.visible = handheldOn; handheld.flameHolder.visible = handheldOn; updateHUD(); }
@@ -646,10 +804,17 @@ async function init() {
     if (keys.has('e')) camera.position.y += speed * 0.7 * dt;
     if (keys.has('q')) camera.position.y -= speed * 0.7 * dt;
 
-    // Keep player smoothly inside Grand Chamber interior
-    camera.position.x = Math.max(-3.45, Math.min(3.45, camera.position.x));
-    camera.position.y = Math.max(0.28, Math.min(4.85, camera.position.y));
-    camera.position.z = Math.max(-10.85, Math.min(-0.30, camera.position.z));
+    // Keep player smoothly inside connected 3-zone manor interior (Zone A Hall <-> Zone B Study <-> Zone C Parlor)
+    camera.position.z = Math.max(-10.85, Math.min(-0.32, camera.position.z));
+    const inDoorAB = (camera.position.z >= -9.62 && camera.position.z <= -8.78 && camera.position.y <= 2.38);
+    if (!inDoorAB) {
+      if (camera.position.x > 3.45 && camera.position.x < 3.92) camera.position.x = 3.45;
+      else if (camera.position.x >= 3.92 && camera.position.x < 4.35) camera.position.x = 4.35;
+    }
+    const maxX = camera.position.z <= -5.20 ? 9.25 : 8.80;
+    camera.position.x = Math.max(-3.45, Math.min(maxX, camera.position.x));
+    const maxY = camera.position.x < 3.92 ? 4.85 : (camera.position.z <= -5.20 ? 3.35 : 3.28);
+    camera.position.y = Math.max(0.28, Math.min(maxY, camera.position.y));
 
     camera.rotation.order = 'YXZ';
     camera.rotation.y = yaw;
@@ -660,11 +825,25 @@ async function init() {
     sharedUniforms.uCameraPos.value.copy(camera.position);
     compositeMat.uniforms.uTime.value = t;
 
-    // Animate per-candle organic convection flicker on all 32 representative fire emitters
+    // Animate per-candle organic convection flicker on all 32 Zone A fire emitters
     for (let i = 0; i < NUM_SPEC_CANDLES; i++) {
       const ph = repCandles[i].phase;
       const fl = 1.0 + 0.065 * Math.sin(t * 6.2 + ph) + 0.038 * Math.sin(t * 14.8 + ph * 2.1);
       candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl);
+    }
+
+    // Animate Zone B & Zone C lights + live 4-bounce dynamic hearth fire GI channel!
+    const hearthWave = 1.0 + 0.14 * Math.sin(t * 8.4 + 0.7) + 0.09 * Math.sin(t * 17.3 + 2.1) + 0.05 * Math.cos(t * 25.1);
+    sharedUniforms.uHearthFlicker.value = hearthWave;
+    for (let i = 0; i < NUM_STUDY_LIGHTS; i++) {
+      const def = studyLightDefs[i];
+      let fl = 1.0;
+      if (def.kind === 'hearth') {
+        fl = 1.0 + 0.16 * Math.sin(t * 9.2 + def.phase) + 0.11 * Math.sin(t * 19.6 + def.phase * 1.9);
+      } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
+        fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
+      }
+      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl);
     }
 
     // Update Interactive Handheld Candle & Live 1-Bounce Dynamic VPL

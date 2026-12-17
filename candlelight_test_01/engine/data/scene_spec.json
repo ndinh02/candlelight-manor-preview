@@ -10,19 +10,52 @@
     "z_min": -11.4,
     "z_max": 0.0
   },
+  "zones": {
+    "zone_a": {
+      "name": "Grand Baroque Frescoed Hall",
+      "x_min": -3.8,
+      "x_max": 3.8,
+      "z_min": -11.4,
+      "z_max": 0.0,
+      "y_max": 5.85
+    },
+    "zone_b": {
+      "name": "Dark Mahogany Library Study",
+      "x_min": 4.04,
+      "x_max": 9.84,
+      "z_min": -11.4,
+      "z_max": -5.2,
+      "y_max": 3.7
+    },
+    "zone_c": {
+      "name": "Walnut-Paneled Parlor Alcove",
+      "x_min": 4.04,
+      "x_max": 9.24,
+      "z_min": -5.2,
+      "z_max": 0.0,
+      "y_max": 3.65
+    },
+    "doorway_ab": {
+      "x_wall": 3.92,
+      "z_min": -9.8,
+      "z_max": -8.6,
+      "y_min": 0.0,
+      "y_max": 2.58
+    }
+  },
   "gi_grid": {
-    "nx": 20,
+    "nx": 34,
     "ny": 16,
     "nz": 28,
     "min": [
-      -3.65,
+      -3.7,
       0.12,
-      -11.25
+      -11.3
     ],
     "max": [
-      3.65,
+      9.74,
       5.65,
-      -0.15
+      -0.1
     ]
   },
   "chandelier": {
@@ -7335,5 +7368,150 @@
       101,
       104
     ]
+  },
+  "zone_b_lights": {
+    "chandelier_center": [
+      6.95,
+      2.86,
+      -8.15
+    ],
+    "chandelier_candles": [
+      {
+        "id": 0,
+        "flame_pos": [
+          7.3445,
+          2.86,
+          -8.006
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 0.7
+      },
+      {
+        "id": 1,
+        "flame_pos": [
+          7.0225,
+          2.86,
+          -7.7363
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 1.83
+      },
+      {
+        "id": 2,
+        "flame_pos": [
+          6.628,
+          2.86,
+          -7.8803
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 2.96
+      },
+      {
+        "id": 3,
+        "flame_pos": [
+          6.5555,
+          2.86,
+          -8.294
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 4.09
+      },
+      {
+        "id": 4,
+        "flame_pos": [
+          6.8775,
+          2.86,
+          -8.5637
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 5.22
+      },
+      {
+        "id": 5,
+        "flame_pos": [
+          7.272,
+          2.86,
+          -8.4197
+        ],
+        "kelvin": 2320.0,
+        "power": 1.35,
+        "phase": 6.35
+      }
+    ],
+    "hearth_emitters": [
+      {
+        "pos": [
+          5.78,
+          0.38,
+          -11.08
+        ],
+        "kelvin": 1860.0,
+        "power": 3.4,
+        "phase": 0.4
+      },
+      {
+        "pos": [
+          5.98,
+          0.48,
+          -11.04
+        ],
+        "kelvin": 1940.0,
+        "power": 4.2,
+        "phase": 1.9
+      },
+      {
+        "pos": [
+          6.16,
+          0.36,
+          -11.08
+        ],
+        "kelvin": 1840.0,
+        "power": 3.1,
+        "phase": 3.6
+      }
+    ],
+    "banker_lamp": {
+      "pos": [
+        7.72,
+        1.12,
+        -8.4
+      ],
+      "dir": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "kelvin": 2380.0,
+      "power": 2.4,
+      "cone_cos_inner": 0.62,
+      "cone_cos_outer": 0.12
+    }
+  },
+  "zone_c_lights": {
+    "pendant_lamp": {
+      "pos": [
+        8.25,
+        2.22,
+        -2.35
+      ],
+      "kelvin": 2280.0,
+      "power": 3.8,
+      "phase": 2.1
+    },
+    "accent_lamp": {
+      "pos": [
+        5.25,
+        0.92,
+        -1.85
+      ],
+      "kelvin": 2050.0,
+      "power": 1.65,
+      "phase": 4.4
+    }
   }
 }

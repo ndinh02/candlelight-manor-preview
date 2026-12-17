@@ -282,6 +282,75 @@ def build_chandelier():
     }
 
 
+def build_zone_b_lights():
+    """
+    Zone B — Dark Mahogany Library Study (X in [4.04, 9.84], Z in [-11.40, -5.20], Y in [0, 3.70])
+    Matches ref_02_manor_library_study.png:
+      - OBJ_02: Victorian 6-arm antique brass chandelier centered over desk
+      - OBJ_05: Tudor limestone fireplace hearth on North wall (X=5.95, Z=-11.12)
+      - OBJ_04: Spun antique brass dome banker lamp on right corner of writing desk
+    """
+    ch_center = [6.95, 2.86, -8.15]
+    ch_radius = 0.42
+    study_candles = []
+    for i in range(6):
+        ang = (i / 6.0) * math.tau + 0.35
+        fx = ch_center[0] + math.cos(ang) * ch_radius
+        fz = ch_center[2] + math.sin(ang) * ch_radius
+        study_candles.append({
+            "id": i,
+            "flame_pos": [round(fx, 4), round(ch_center[1], 4), round(fz, 4)],
+            "kelvin": 2320.0,
+            "power": 1.35,
+            "phase": round(i * 1.13 + 0.7, 3),
+        })
+
+    hearth_emitters = [
+        {"pos": [5.78, 0.38, -11.08], "kelvin": 1860.0, "power": 3.4, "phase": 0.4},
+        {"pos": [5.98, 0.48, -11.04], "kelvin": 1940.0, "power": 4.2, "phase": 1.9},
+        {"pos": [6.16, 0.36, -11.08], "kelvin": 1840.0, "power": 3.1, "phase": 3.6},
+    ]
+
+    banker_lamp = {
+        "pos": [7.72, 1.12, -8.40],
+        "dir": [0.0, -1.0, 0.0],
+        "kelvin": 2380.0,
+        "power": 2.4,
+        "cone_cos_inner": 0.62,
+        "cone_cos_outer": 0.12,
+    }
+
+    return {
+        "chandelier_center": ch_center,
+        "chandelier_candles": study_candles,
+        "hearth_emitters": hearth_emitters,
+        "banker_lamp": banker_lamp,
+    }
+
+
+def build_zone_c_lights():
+    """
+    Zone C — Walnut-Paneled Parlor Alcove (X in [4.04, 9.24], Z in [-5.20, 0.00], Y in [0, 3.65])
+    Matches ref_03_manor_parlor_corner.png:
+      - OBJ_12: Beaded fringed vintage hanging pendant lamp near velvet drapery & portrait
+      - Plus an intimate parlor table candle accent on the left side table
+    """
+    return {
+        "pendant_lamp": {
+            "pos": [8.25, 2.22, -2.35],
+            "kelvin": 2280.0,
+            "power": 3.8,
+            "phase": 2.1,
+        },
+        "accent_lamp": {
+            "pos": [5.25, 0.92, -1.85],
+            "kelvin": 2050.0,
+            "power": 1.65,
+            "phase": 4.4,
+        },
+    }
+
+
 def main():
     spec = {
         "room": {
@@ -295,24 +364,52 @@ def main():
             "z_min": -11.40,
             "z_max": 0.00,
         },
+        "zones": {
+            "zone_a": {
+                "name": "Grand Baroque Frescoed Hall",
+                "x_min": -3.80, "x_max": 3.80,
+                "z_min": -11.40, "z_max": 0.00,
+                "y_max": 5.85,
+            },
+            "zone_b": {
+                "name": "Dark Mahogany Library Study",
+                "x_min": 4.04, "x_max": 9.84,
+                "z_min": -11.40, "z_max": -5.20,
+                "y_max": 3.70,
+            },
+            "zone_c": {
+                "name": "Walnut-Paneled Parlor Alcove",
+                "x_min": 4.04, "x_max": 9.24,
+                "z_min": -5.20, "z_max": 0.00,
+                "y_max": 3.65,
+            },
+            "doorway_ab": {
+                "x_wall": 3.92,
+                "z_min": -9.80, "z_max": -8.60,
+                "y_min": 0.00, "y_max": 2.58,
+            },
+        },
         "gi_grid": {
-            "nx": 20,
+            "nx": 34,
             "ny": 16,
             "nz": 28,
-            "min": [-3.65, 0.12, -11.25],
-            "max": [3.65, 5.65, -0.15],
+            "min": [-3.70, 0.12, -11.30],
+            "max": [9.74, 5.65, -0.10],
         },
         "chandelier": build_chandelier(),
+        "zone_b_lights": build_zone_b_lights(),
+        "zone_c_lights": build_zone_c_lights(),
     }
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(spec, indent=2))
     print(
-        f"Generated {OUT_PATH}: {len(spec['chandelier']['candles'])} candles, "
-        f"{len(spec['chandelier']['arms'])} scrolled arms, "
-        f"{len(spec['chandelier']['rings'])} corona tiers."
+        f"Generated {OUT_PATH}: {len(spec['chandelier']['candles'])} Zone A candles, "
+        f"{len(spec['zone_b_lights']['chandelier_candles'])} Zone B chandelier bulbs, "
+        f"{len(spec['zone_b_lights']['hearth_emitters'])} hearth emitters, banker lamp, and Zone C pendant."
     )
 
 
 if __name__ == "__main__":
     main()
+

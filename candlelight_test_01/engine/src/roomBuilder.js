@@ -181,8 +181,29 @@ export function buildGrandChamber(materials) {
   };
   // West Wall (X = -3.80, facing +X)
   makeWall(L, H, 3.0, 1.0, [-W, H * 0.5, -L * 0.5], Math.PI / 2);
-  // East Wall (X = +3.80, facing -X)
-  makeWall(L, H, 3.0, 1.0, [W, H * 0.5, -L * 0.5], -Math.PI / 2);
+  // East Wall (X = +3.80, facing -X) — split around open walk-through doorway at Z in [-9.80, -8.60], Y in [0, 2.58]
+  const makeEastWallPanel = (zStart, zEnd, yStart, yEnd) => {
+    const pw = Math.abs(zEnd - zStart);
+    const ph = yEnd - yStart;
+    const g = new THREE.PlaneGeometry(pw, ph, Math.max(4, Math.round(pw * 2)), Math.max(4, Math.round(ph * 2)));
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const uLoc = uv.getX(i);
+      const vLoc = uv.getY(i);
+      // Continuous UV matching full L=11.40, repeatX=3.0, H=4.60
+      const zWorld = zEnd + uLoc * pw; // plane faces -X, so +localX maps toward +Z
+      const uFull = ((zWorld + L) / L) * 3.0;
+      const vFull = (yStart + vLoc * ph) / H;
+      uv.setXY(i, uFull, vFull);
+    }
+    const m = new THREE.Mesh(g, materials.frescoWall);
+    m.position.set(W, (yStart + yEnd) * 0.5, (zStart + zEnd) * 0.5);
+    m.rotation.y = -Math.PI / 2;
+    group.add(m);
+  };
+  makeEastWallPanel(0.0, -8.60, 0.0, H);         // South of doorway
+  makeEastWallPanel(-9.80, -L, 0.0, H);          // North of doorway
+  makeEastWallPanel(-8.60, -9.80, 2.58, H);      // Transom above doorway
   // North Wall (Z = -11.40, facing +Z)
   makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
   // South Wall (Z = 0, facing -Z)
@@ -271,20 +292,36 @@ export function buildGrandChamber(materials) {
     }
   }
 
-  // 6. SIDE DARK RECESSED DOORWAYS (Left & Right rear bay, Z = -9.20, matching IMG_2034.JPG)
-  for (const side of [-1, 1]) {
-    const xW = side * W;
+  // 6. SIDE DOORWAYS: West is dark recessed (IMG_2034), East is OPEN walk-through portal to Zone B Library Study!
+  {
+    const xW = -W;
     const voidBox = new THREE.Mesh(makeBox(0.12, 2.58, 1.18, 0.5, 0.5), materials.darkVoid);
-    voidBox.position.set(xW - side * 0.04, 1.29, -9.20);
+    voidBox.position.set(xW + 0.04, 1.29, -9.20);
     group.add(voidBox);
     for (const dz of [-0.65, 0.65]) {
       const jamb = new THREE.Mesh(makeBox(0.22, 2.74, 0.14, 0.5, 0.5), materials.darkWood);
-      jamb.position.set(xW - side * 0.10, 1.37, -9.20 + dz);
+      jamb.position.set(xW + 0.10, 1.37, -9.20 + dz);
       group.add(jamb);
     }
     const lintel = new THREE.Mesh(makeBox(0.24, 0.18, 1.46, 0.5, 0.5), materials.darkWood);
-    lintel.position.set(xW - side * 0.11, 2.68, -9.20);
+    lintel.position.set(xW + 0.11, 2.68, -9.20);
     group.add(lintel);
+  }
+  // East Open Portal Architrave & Deep Mahogany Reveal (X = 3.74..4.10, Z = -9.80..-8.60, Y = 0..2.58)
+  {
+    const revealW = 0.36;
+    const xMid = W + 0.12;
+    for (const dz of [-0.66, 0.66]) {
+      const jamb = new THREE.Mesh(makeBox(revealW, 2.74, 0.14, 0.5, 0.5), materials.darkWood);
+      jamb.position.set(xMid, 1.37, -9.20 + dz);
+      group.add(jamb);
+    }
+    const lintel = new THREE.Mesh(makeBox(revealW + 0.04, 0.18, 1.48, 0.5, 0.5), materials.darkWood);
+    lintel.position.set(xMid, 2.66, -9.20);
+    group.add(lintel);
+    const threshold = new THREE.Mesh(makeBox(0.28, 0.02, 1.24, 0.5, 0.5), materials.darkWood);
+    threshold.position.set(xMid, 0.01, -9.20);
+    group.add(threshold);
   }
 
   // 7. BOARDED SIDE HEARTH RECESSES + GILDED BAROQUE URNS IN FRONT BAYS (matching IMG_2034.JPG)
