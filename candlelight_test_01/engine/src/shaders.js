@@ -368,7 +368,41 @@ vec4 studioResolve(vec3 direct, vec3 albedo, float rough, float metallic, vec3 F
 // =============================================================================
 // 1. GRAND CHAMBER ARCHITECTURAL SURFACE SHADER (Floor + Caustics + Rubble + Frescoes + Vault)
 // =============================================================================
+// Hidden numerals in the portrait (opts.reveal, see portraitMask.js / portraitClue.js). Only the hand light is
+// changed, and only by a torch beam that skims the surface; every other light, the examine view and the
+// candle and lantern see the plain canvas. The CPU copy of `rv` lives in portraitClue.js: keep them in step.
+const REVEAL_DECL = /* glsl */ `
+      uniform sampler2D uRevealMap;
+      uniform vec2 uRevealTexel;
+`;
+const REVEAL_BODY = /* glsl */ `
+        vec3 hN = N;
+        vec3 hAlb = albedo;
+        float hRough = rough;
+        if (uHandEnabled > 0.5 && uHandSpot > 0.5) {
+          vec3 Lr = uHandPos - vWorldPos;
+          float dr = length(Lr);
+          Lr /= max(dr, 1e-4);
+          float graze = max(dot(Lr, normalize(vWorldNormal)), 0.0);
+          float rake = (1.0 - smoothstep(0.36, 0.60, graze)) * smoothstep(0.02, 0.08, graze);
+          float beamR = smoothstep(0.885, 0.975, dot(-Lr, uHandDir));
+          float rv = rake * beamR * (1.0 - smoothstep(1.7, 2.4, dr));
+          if (rv > 0.001) {
+            vec2 e = uRevealTexel * 1.6;
+            float gx = texture(uRevealMap, vUv + vec2(e.x, 0.0)).g - texture(uRevealMap, vUv - vec2(e.x, 0.0)).g;
+            float gy = texture(uRevealMap, vUv + vec2(0.0, e.y)).g - texture(uRevealMap, vUv - vec2(0.0, e.y)).g;
+            float glaze = texture(uRevealMap, vUv).r;
+            vec2 slope = vec2(gx, gy) * 4.6 * rv;
+            hN = perturbNormal(vWorldPos, N, uv, vec3(0.5 - 0.5 * slope.x, 0.5 - 0.5 * slope.y, 1.0), 1.0);
+            // A darker, warmer, glossier glaze where the paint was laid over.
+            hAlb = albedo * mix(vec3(1.0), vec3(0.50, 0.37, 0.24), glaze * rv * 0.85);
+            hRough = mix(rough, rough * 0.45, glaze * rv);
+          }
+        }
+`;
+
 export function createManorSurfaceMaterial(sharedUniforms, opts) {
+  const RV = !!opts.reveal;
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
@@ -389,6 +423,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uMetallic: { value: opts.metallic ?? 0.0 },
       uSheen: { value: opts.sheen ?? 0.0 },
       uUvScale: { value: new THREE.Vector2(...(opts.uvScale ?? [1, 1])) },
+      ...(RV ? { uRevealMap: { value: opts.reveal }, uRevealTexel: { value: new THREE.Vector2(1 / opts.reveal.image.width, 1 / opts.reveal.image.height) } } : {}),
     },
     vertexShader: /* glsl */ `
       out vec3 vWorldPos;
@@ -424,6 +459,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uniform float uMetallic;
       uniform float uSheen;
       uniform vec2 uUvScale;
+      ${RV ? REVEAL_DECL : ''}
 
       in vec3 vWorldPos;
       in vec3 vWorldNormal;
@@ -521,11 +557,12 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 handDiff = vec3(0.0);
         vec3 handSpec = vec3(0.0);
         float handShad = 1.0;
+        ${RV ? REVEAL_BODY : ''}
         if (uHandEnabled > 0.5) {
           float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
-            vWorldPos, N, V, albedo, rough, uMetallic, F0,
+            vWorldPos, ${RV ? 'hN' : 'N'}, V, ${RV ? 'hAlb' : 'albedo'}, ${RV ? 'hRough' : 'rough'}, uMetallic, F0,
             uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.020,
             handDiff, handSpec
           );
