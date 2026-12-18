@@ -264,6 +264,7 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
     dialOpen = true;
     dialPanel.classList.add('on');
     msg.textContent = '';
+    sel = 0;
     paintWheels();
     // So Tab walks the panel's buttons, not the page behind it. After a beat: a panel that is still fading in cannot take focus.
     setTimeout(() => { if (dialOpen) dialPanel.focus({ preventScroll: true }); }, 60);
@@ -313,7 +314,7 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
     if (digit) {
       e.preventDefault();
       setDigit(sel, Number(digit[2]));
-      if (sel < 3) select(sel + 1);
+      select(sel < 3 ? sel + 1 : 0); // after the fourth wheel, wrap: a second typed code starts again at wheel 1
     } else if (e.code === 'ArrowLeft') { e.preventDefault(); select(sel - 1); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); select(sel + 1); }
     else if (e.code === 'ArrowUp') { e.preventDefault(); turn(sel, 1); }
