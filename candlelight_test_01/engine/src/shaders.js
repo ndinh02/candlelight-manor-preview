@@ -35,6 +35,14 @@ uniform vec3 uBankerCol;
 uniform float uHandEnabled;
 uniform vec3 uHandPos;
 uniform vec3 uHandCol;
+uniform float uHandSpot;
+uniform vec3 uHandDir;
+// 1 for the candle (lights all directions); a soft-edged beam for the torch.
+float handCone(vec3 p) {
+  if (uHandSpot < 0.5) return 1.0;
+  float c = dot(normalize(p - uHandPos), uHandDir);
+  return smoothstep(0.885, 0.975, c) + 0.012;
+}
 uniform vec3 uVplPos;
 uniform vec3 uVplNormal;
 uniform vec3 uVplCol;
@@ -331,12 +339,70 @@ vec3 evalHandheldVPL(vec3 worldPos, vec3 N, vec3 albedo, float metallic) {
   vec3 irrad = uVplCol * (NoL * vplCos * atten);
   return (1.0 - metallic) * (albedo / PI) * irrad;
 }
+
+// Examine view: the object's own material, lit by a fixed three-light studio instead of the room's fire.
+// uStudio is 0 everywhere else, so the room renders exactly as before.
+uniform float uStudio;
+void evalStudioLights(
+  vec3 p, vec3 N, vec3 V, vec3 albedo, float rough, float metallic, vec3 F0,
+  inout vec3 diff, inout vec3 spec
+) {
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(-2.6, 3.2, 3.6), vec3(1.00, 0.90, 0.76) * 72.0, 0.05, diff, spec);
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(3.8, 0.6, 2.8), vec3(0.62, 0.72, 1.00) * 24.0, 0.05, diff, spec);
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(0.8, 2.2, -3.6), vec3(1.00, 0.82, 0.60) * 34.0, 0.05, diff, spec);
+}
+vec4 studioResolve(vec3 direct, vec3 albedo, float rough, float metallic, vec3 F0, vec3 N, vec3 V, float ao) {
+  vec3 R = reflect(-V, N);
+  float sky = R.y * 0.5 + 0.5;
+  vec3 env = mix(vec3(0.030, 0.026, 0.022), vec3(0.62, 0.54, 0.44), sky * sky);
+  vec3 F = F_Schlick(max(dot(N, V), 0.0), F0);
+  vec3 kD = (1.0 - F) * (1.0 - metallic);
+  vec3 amb = kD * albedo * mix(vec3(0.050, 0.045, 0.040), vec3(0.26, 0.23, 0.20), N.y * 0.5 + 0.5) * ao;
+  vec3 refl = F * env * (1.0 - rough * 0.65) * ao * 0.9;
+  vec3 c = direct * (0.4 + 0.6 * ao) + amb + refl;
+  c = c / (1.0 + c * 0.30);
+  return vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+}
 `;
 
 // =============================================================================
 // 1. GRAND CHAMBER ARCHITECTURAL SURFACE SHADER (Floor + Caustics + Rubble + Frescoes + Vault)
 // =============================================================================
+// Hidden numerals in the portrait (opts.reveal, see portraitMask.js / portraitClue.js). Only the hand light is
+// changed, and only by a torch beam that skims the surface; every other light, the examine view and the
+// candle and lantern see the plain canvas. The CPU copy of `rv` lives in portraitClue.js: keep them in step.
+const REVEAL_DECL = /* glsl */ `
+      uniform sampler2D uRevealMap;
+      uniform vec2 uRevealTexel;
+`;
+const REVEAL_BODY = /* glsl */ `
+        vec3 hN = N;
+        vec3 hAlb = albedo;
+        float hRough = rough;
+        if (uHandEnabled > 0.5 && uHandSpot > 0.5) {
+          vec3 Lr = uHandPos - vWorldPos;
+          float dr = length(Lr);
+          Lr /= max(dr, 1e-4);
+          float graze = max(dot(Lr, normalize(vWorldNormal)), 0.0);
+          float rake = (1.0 - smoothstep(0.36, 0.60, graze)) * smoothstep(0.02, 0.08, graze);
+          float beamR = smoothstep(0.885, 0.975, dot(-Lr, uHandDir));
+          float rv = rake * beamR * (1.0 - smoothstep(1.7, 2.4, dr));
+          if (rv > 0.001) {
+            vec2 e = uRevealTexel * 1.6;
+            float gx = texture(uRevealMap, vUv + vec2(e.x, 0.0)).g - texture(uRevealMap, vUv - vec2(e.x, 0.0)).g;
+            float gy = texture(uRevealMap, vUv + vec2(0.0, e.y)).g - texture(uRevealMap, vUv - vec2(0.0, e.y)).g;
+            float glaze = texture(uRevealMap, vUv).r;
+            vec2 slope = vec2(gx, gy) * 4.6 * rv;
+            hN = perturbNormal(vWorldPos, N, uv, vec3(0.5 - 0.5 * slope.x, 0.5 - 0.5 * slope.y, 1.0), 1.0);
+            // A darker, warmer, glossier glaze where the paint was laid over.
+            hAlb = albedo * mix(vec3(1.0), vec3(0.50, 0.37, 0.24), glaze * rv * 0.85);
+            hRough = mix(rough, rough * 0.45, glaze * rv);
+          }
+        }
+`;
+
 export function createManorSurfaceMaterial(sharedUniforms, opts) {
+  const RV = !!opts.reveal;
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
@@ -357,6 +423,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uMetallic: { value: opts.metallic ?? 0.0 },
       uSheen: { value: opts.sheen ?? 0.0 },
       uUvScale: { value: new THREE.Vector2(...(opts.uvScale ?? [1, 1])) },
+      ...(RV ? { uRevealMap: { value: opts.reveal }, uRevealTexel: { value: new THREE.Vector2(1 / opts.reveal.image.width, 1 / opts.reveal.image.height) } } : {}),
     },
     vertexShader: /* glsl */ `
       out vec3 vWorldPos;
@@ -392,6 +459,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
       uniform float uMetallic;
       uniform float uSheen;
       uniform vec2 uUvScale;
+      ${RV ? REVEAL_DECL : ''}
 
       in vec3 vWorldPos;
       in vec3 vWorldNormal;
@@ -438,6 +506,13 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 V = normalize(uCameraPos - vWorldPos);
         vec3 F0 = mix(vec3(uIsFloor > 0.5 ? 0.058 : 0.040), albedo, uMetallic);
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, sd, ss);
+          fragColor = studioResolve(sd + ss, albedo, rough, uMetallic, F0, N, V, ao);
+          return;
+        }
+
         // 1. Direct Firelight + Specular Reflection Streaks from 32 Representative Chandelier Candles
         vec3 chDiff = vec3(0.0);
         vec3 chSpec = vec3(0.0);
@@ -482,12 +557,13 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 handDiff = vec3(0.0);
         vec3 handSpec = vec3(0.0);
         float handShad = 1.0;
+        ${RV ? REVEAL_BODY : ''}
         if (uHandEnabled > 0.5) {
           float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
-            vWorldPos, N, V, albedo, rough, uMetallic, F0,
-            uHandPos, uHandCol * handShad, 0.020,
+            vWorldPos, ${RV ? 'hN' : 'N'}, V, ${RV ? 'hAlb' : 'albedo'}, ${RV ? 'hRough' : 'rough'}, uMetallic, F0,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.020,
             handDiff, handSpec
           );
         }
@@ -595,6 +671,13 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
 
         vec3 F0 = mix(vec3(0.04), baseColor, metallic);
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, baseColor, rough, metallic, F0, sd, ss);
+          fragColor = studioResolve(sd + ss * 1.15, baseColor, rough, metallic, F0, N, V, ao);
+          return;
+        }
+
         // Direct firelight reflections from all 32 representative flames
         vec3 chDiff = vec3(0.0);
         vec3 chSpec = vec3(0.0);
@@ -633,7 +716,7 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, baseColor, rough, metallic, F0,
-            uHandPos, uHandCol * handShad, 0.014,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.014,
             handDiff, handSpec
           );
         }
@@ -751,6 +834,13 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
         float thinRimBoost = 0.72 + 0.45 * (1.0 - NoV) + 0.30 * (1.0 - dripH);
         vec3 ownFlameSSS = sssTrans * vec3(3.4, 1.85, 0.46) * thinRimBoost * flicker;
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, albedo, rough, 0.0, F0, sd, ss);
+          fragColor = studioResolve(sd + ss + ownFlameSSS * 0.6, albedo, rough, 0.0, F0, N, V, ao);
+          return;
+        }
+
         // Direct lighting from surrounding chandelier candles + handheld candle
         vec3 chDiff = vec3(0.0), chSpec = vec3(0.0);
         for (int i = 0; i < NUM_CANDLES; i++) {
@@ -774,7 +864,7 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, 0.0, F0,
-            uHandPos, uHandCol * handShad, 0.015,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.015,
             directDiff, directSpec
           );
         }
@@ -821,12 +911,14 @@ export function createCharredWickMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       in float vH;
+      uniform float uStudio;
       out vec4 fragColor;
       void main() {
         vec3 soot = vec3(0.015, 0.012, 0.010);
         // Glowing charred ember tip right at top of curved cotton wick (matching image_5.png!)
         float ember = smoothstep(0.68, 1.0, vH);
         vec3 col = mix(soot, vec3(3.6, 0.42, 0.03), ember * ember);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
         fragColor = vec4(col, 1.0);
       }
     `,
@@ -837,7 +929,7 @@ export function createCharredWickMaterial(sharedUniforms) {
 // 5. VOLUMETRIC BLACKBODY CANDLE FIRE SHADER (Blue Collar -> Deep Orange -> Incandescent Core)
 // =============================================================================
 export function createCandleFlameMaterial(sharedUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: false,
@@ -895,6 +987,7 @@ export function createCandleFlameMaterial(sharedUniforms) {
       in float vPower;
       in float vFlicker;
 
+      uniform float uStudio;
       out vec4 fragColor;
 
       void main() {
@@ -929,7 +1022,71 @@ export function createCandleFlameMaterial(sharedUniforms) {
         fire *= vPower * vFlicker;
 
         float alpha = clamp((blueZone * 0.80 + orangeEnv + tipMask * 0.65) * radial, 0.0, 1.0);
+        if (uStudio > 0.5) {
+          // Examine view and bag icons: the HDR fire is tone mapped like every other studio shader.
+          // Blending is (SRC_ALPHA, ONE), so output sqrt(alpha) and light / sqrt(alpha): the target then
+          // receives premultiplied light C and coverage alpha, which the icon readback un-premultiplies.
+          vec3 lit = pow(fire / (1.0 + fire * 0.30), vec3(1.0 / 2.2)) * alpha;
+          float a = sqrt(alpha);
+          fragColor = vec4(lit / max(a, 1e-4), a);
+          return;
+        }
         fragColor = vec4(fire * alpha, alpha);
+      }
+    `,
+  });
+  // Read by the examiner: soft halo behind the flame, standing in for the room's bloom pass.
+  mat.userData.examineGlow = { color: [1.0, 0.55, 0.16], radius: 3.6, intensity: 1.15 };
+  return mat;
+}
+
+/**
+ * Camera-facing additive halo used only by the examine view and bag icons, where the room's screen-space
+ * bloom does not run. One quad per emitter, a child of the emitter mesh, so it follows its transform and
+ * scale. Drawn on top without depth test, like bloom. Output is premultiplied light plus coverage alpha.
+ */
+export function createExamineGlowMaterial(color, size, intensity) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.OneFactor,
+    uniforms: {
+      uColor: { value: new THREE.Vector3(...color) },
+      uSize: { value: size },
+      uIntensity: { value: intensity },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uSize;
+      out vec2 vP;
+      void main() {
+        vec4 vp = viewMatrix * vec4(modelMatrix[3].xyz, 1.0);
+        vp.xy += position.xy * uSize * length(modelMatrix[0].xyz);
+        vP = position.xy;
+        gl_Position = projectionMatrix * vp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      in vec2 vP;
+      out vec4 fragColor;
+      void main() {
+        float d = length(vP);
+        if (d >= 1.0) discard;
+        float g = (exp(-d * d * 10.0) * 0.55 + exp(-d * 4.8) * 0.45) * (1.0 - smoothstep(0.55, 1.0, d));
+        // A hot centre drifts toward cream, the wide halo stays orange.
+        vec3 l = mix(uColor, vec3(1.0, 0.86, 0.6), exp(-d * d * 22.0) * 0.5) * g * uIntensity;
+        l += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0 * step(0.002, g);
+        l = max(l, vec3(0.0));
+        fragColor = vec4(l, clamp(max(l.r, max(l.g, l.b)), 0.0, 1.0));
       }
     `,
   });
@@ -1044,7 +1201,7 @@ export function createRefractCrystalMaterial(sharedUniforms, refractionTex) {
           vec3 L = Lvec * inversesqrt(d2 + 1e-4);
           vec3 H = normalize(V + L);
           float spec = D_GGX(max(dot(N, H), 0.0), 0.032) * 0.28;
-          directSparkle += uHandCol / (d2 + 0.020) * spec * max(dot(N, L), 0.0);
+          directSparkle += uHandCol * handCone(vWorldPos) / (d2 + 0.020) * spec * max(dot(N, L), 0.0);
         }
 
         vec3 envRefl = sampleMultiBounceGI(vWorldPos, reflect(-V, N)) * 0.42;
@@ -1096,6 +1253,8 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
       uniform float uHandEnabled;
       uniform vec3 uHandPos;
       uniform vec3 uHandCol;
+      uniform float uHandSpot;
+      uniform vec3 uHandDir;
 
       in vec2 vUv;
       out vec4 fragColor;
@@ -1181,7 +1340,8 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
             float d2h = dot(toH, toH);
             if (d2h > 0.015) {
               vec3 Lh = toH * inversesqrt(d2h);
-              scatter += uHandCol * (0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
+              float beam = uHandSpot < 0.5 ? 1.0 : smoothstep(0.885, 0.975, dot(-Lh, uHandDir));
+              scatter += uHandCol * (beam * 0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
             }
           }
 
@@ -1206,15 +1366,19 @@ export function createDustMotesMaterial(sharedUniforms) {
       uniform float uTime;
       out float vGlow;
       void main() {
-        vec3 p = position;
-        p.x += sin(uTime * 0.35 + aSeed * 19.0) * 0.18;
-        p.y += mod(uTime * 0.045 * (0.6 + fract(aSeed * 7.3)) + aSeed * 5.0, 4.2) - 2.1;
-        p.z += cos(uTime * 0.28 + aSeed * 13.0) * 0.18;
-        p.y = clamp(p.y, 0.12, 4.8);
+        // Dust settles: each mote falls straight down, slowly (1 to 3.5 cm/s), and nothing moves it sideways. Any
+        // to-and-fro term, however small, reads as swinging. At the end of its path it has faded out and is reborn higher up.
+        float speed = 0.010 + 0.025 * fract(aSeed * 3.7);          // metres per second
+        const float PATH = 2.6;                                    // metres fallen before a mote is recycled
+        float u = fract((uTime * speed + aSeed * PATH * 11.0) / PATH);
+        vec3 p = position - vec3(0.0, (u - 0.5) * PATH, 0.0);
+        float life = sin(3.14159265 * u);
+        life *= life;                                              // fades in and out over its whole path
+        life *= smoothstep(0.12, 0.55, p.y) * (1.0 - smoothstep(4.2, 4.8, p.y)); // and thins out at floor and ceiling
 
         // Dust motes brighten dramatically near the collapsed chandelier fire core!
         float d2 = dot(p - vec3(-0.1, 1.05, -5.3), p - vec3(-0.1, 1.05, -5.3));
-        vGlow = (1.0 / (d2 * 0.45 + 0.35)) * (0.45 + 0.55 * sin(uTime * 2.5 + aSeed * 43.0));
+        vGlow = (1.0 / (d2 * 0.45 + 0.35)) * 0.78 * life;
 
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = clamp((14.0 + 16.0 * fract(aSeed * 3.1)) / max(0.5, -mv.z), 1.5, 5.5);
@@ -1554,7 +1718,7 @@ export function createHearthFireMaterial(sharedUniforms) {
 }
 
 export function createWarmEmitterMaterial(sharedUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: false,
@@ -1573,6 +1737,7 @@ export function createWarmEmitterMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uStudio;
       in vec3 vNormal;
       in vec3 vViewDir;
       out vec4 fragColor;
@@ -1580,10 +1745,14 @@ export function createWarmEmitterMaterial(sharedUniforms) {
         float fres = pow(max(dot(normalize(vNormal), normalize(vViewDir)), 0.0), 1.4);
         float pulse = 1.0 + 0.04 * sin(uTime * 8.5);
         vec3 col = mix(vec3(1.0, 0.42, 0.08) * 4.5, vec3(1.0, 0.86, 0.52) * 14.0, fres) * pulse;
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
         fragColor = vec4(col, 1.0);
       }
     `,
   });
+  // Read by the examiner: it adds a soft halo behind this emitter (see createExamineGlowMaterial).
+  mat.userData.examineGlow = { color: [1.0, 0.62, 0.25], radius: 8.0, intensity: 1.4 };
+  return mat;
 }
 
 export function createAmberGlassMaterial(sharedUniforms) {

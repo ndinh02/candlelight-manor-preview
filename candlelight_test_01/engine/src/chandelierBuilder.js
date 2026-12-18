@@ -752,5 +752,9 @@ export function buildHandheldCandle(materials) {
   flameMesh.scale.set(1.05, 1.12, 1.05);
   flameHolder.add(flameMesh);
 
+  // The flame lives in its own scene (HDR flame pass), so the examine view and bag icon need it named here.
+  // Non-enumerable: Object3D.clone() JSON-copies userData. flameHolder shares root's transform every frame.
+  Object.defineProperty(root.userData, 'examineExtras', { value: [flameHolder] });
+
   return { root, flameHolder, localFlameOffset: new THREE.Vector3(0, 0.246, 0) };
 }

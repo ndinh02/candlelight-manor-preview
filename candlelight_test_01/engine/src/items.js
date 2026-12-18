@@ -1,0 +1,373 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { createManorSurfaceMaterial } from './shaders.js';
+import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
+import { ITEM, CLUE, announceClue } from './puzzleConfig.js';
+import { buildPick } from './pickModel.js';
+
+const clueSeen = new Set();
+function clueOnce(id, title, text) {
+  if (clueSeen.has(id)) return;
+  clueSeen.add(id);
+  announceClue(id, title, text);
+}
+
+/**
+ * Props the player can pick up. All geometry is built here from primitives; each build function
+ * returns a Group standing on y = 0, centred on x/z.
+ */
+
+function mesh(geo, mat, pos = [0, 0, 0], rot = [0, 0, 0]) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos);
+  m.rotation.set(...rot);
+  return m;
+}
+
+function flatTexture(r, g, b) {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+function buildWatchFaceMaterial(sharedUniforms) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e9dfc6';
+  g.fillRect(0, 0, 256, 256);
+  g.translate(128, 128);
+  g.strokeStyle = g.fillStyle = '#2a1c10';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(0, 0, 118, 0, Math.PI * 2);
+  g.stroke();
+  const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+  g.font = '600 23px Georgia, serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  numerals.forEach((n, i) => {
+    const a = (i / 12) * Math.PI * 2;
+    g.fillText(n, Math.sin(a) * 94, -Math.cos(a) * 94);
+  });
+  const hand = (turn, length, width) => {
+    g.save();
+    g.rotate(turn * Math.PI * 2);
+    g.lineWidth = width;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(0, 14);
+    g.lineTo(0, -length);
+    g.stroke();
+    g.restore();
+  };
+  hand((11 + 47 / 60) / 12, 56, 7);
+  hand(47 / 60, 80, 4);
+  g.beginPath();
+  g.arc(0, 0, 8, 0, Math.PI * 2);
+  g.fill();
+
+  const albedo = new THREE.CanvasTexture(c);
+  albedo.colorSpace = THREE.NoColorSpace;
+  const mat = createManorSurfaceMaterial(sharedUniforms, {
+    albedo,
+    normal: flatTexture(128, 128, 255),
+    roughness: flatTexture(150, 150, 150),
+    ao: flatTexture(255, 255, 255),
+    normalStrength: 0,
+  });
+  return mat;
+}
+
+function buildKey(m) {
+  const g = new THREE.Group();
+  const flat = [Math.PI / 2, 0, 0];
+  g.add(mesh(new THREE.TorusGeometry(0.019, 0.0048, 10, 32), m.ormoluMetal, [-0.058, 0.0052, 0], flat));
+  g.add(mesh(new THREE.TorusGeometry(0.009, 0.003, 8, 24), m.ormoluMetal, [-0.058, 0.0052, 0], flat));
+  const along = [0, 0, Math.PI / 2];
+  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.096, 16), m.ormoluMetal, [0.009, 0.0052, 0], along));
+  g.add(mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.007, 16), m.ormoluMetal, [-0.033, 0.0072, 0], along));
+  g.add(mesh(new THREE.BoxGeometry(0.009, 0.006, 0.026), m.ormoluMetal, [0.050, 0.0045, 0.015]));
+  g.add(mesh(new THREE.BoxGeometry(0.009, 0.006, 0.018), m.ormoluMetal, [0.034, 0.0045, 0.011]));
+  return g;
+}
+
+function buildLetter(m) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(0.19, 0.005, 0.125), m.parchment, [0, 0.0025, 0]));
+  // Envelope flap: a shallow triangle folded down onto the front.
+  const flap = new THREE.Shape();
+  flap.moveTo(-0.095, -0.0625);
+  flap.lineTo(0.095, -0.0625);
+  flap.lineTo(0, 0.012);
+  flap.closePath();
+  const flapGeo = new THREE.ExtrudeGeometry(flap, { depth: 0.0018, bevelEnabled: false });
+  flapGeo.rotateX(Math.PI / 2);
+  g.add(mesh(flapGeo, m.parchment, [0, 0.0068, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.006, 28), m.oxbloodLeather, [0, 0.0095, 0.008]));
+  g.add(mesh(new THREE.TorusGeometry(0.011, 0.0018, 6, 28), m.oxbloodLeather, [0, 0.0126, 0.008], [Math.PI / 2, 0, 0]));
+  return g;
+}
+
+function buildWatch(m, faceMat) {
+  const g = new THREE.Group();
+  const caseProfile = [
+    [0, 0], [0.020, 0], [0.028, 0.003], [0.031, 0.008], [0.030, 0.013], [0.027, 0.016], [0.0255, 0.0135], [0, 0.0135],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(caseProfile, 48), m.ormoluMetal));
+  const face = new THREE.CircleGeometry(0.0255, 48);
+  face.rotateX(-Math.PI / 2);
+  g.add(mesh(face, faceMat, [0, 0.0142, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.010, 14), m.ormoluMetal, [0, 0.008, -0.035], [Math.PI / 2, 0, 0]));
+  g.add(mesh(new THREE.TorusGeometry(0.010, 0.0022, 8, 24), m.ormoluMetal, [0, 0.008, -0.048], [Math.PI / 2, 0, 0]));
+  const chain = new THREE.TorusGeometry(0.0062, 0.0016, 6, 16);
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    g.add(mesh(chain, m.ormoluMetal,
+      [Math.sin(t * 2.6) * 0.038, 0.004, -0.060 - t * 0.066],
+      [i % 2 ? 0.25 : Math.PI / 2, Math.cos(t * 2.6) * 0.7, i % 2 ? Math.PI / 2 : 0]));
+  }
+  return g;
+}
+
+/** Brass torch. Points along +X when lying down. */
+export function buildFlashlight(m) {
+  const g = new THREE.Group();
+  const profile = [
+    [0, 0], [0.017, 0], [0.020, 0.006], [0.020, 0.026], [0.0175, 0.031], [0.0175, 0.136],
+    [0.020, 0.142], [0.031, 0.168], [0.033, 0.192], [0.033, 0.204], [0.029, 0.206], [0.029, 0.196], [0, 0.196],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const body = new THREE.LatheGeometry(profile, 40);
+  body.rotateZ(-Math.PI / 2);
+  body.translate(-0.103, 0.033, 0);
+  g.add(mesh(body, m.antiqueBrass));
+  const grip = new THREE.TorusGeometry(0.0182, 0.0022, 6, 28);
+  grip.rotateY(Math.PI / 2);
+  for (let i = 0; i < 9; i++) g.add(mesh(grip, m.wroughtIron, [-0.062 + i * 0.0105, 0.033, 0]));
+  g.add(mesh(new THREE.BoxGeometry(0.022, 0.006, 0.010), m.wroughtIron, [0.035, 0.052, 0]));
+  const lens = new THREE.CircleGeometry(0.029, 32);
+  lens.rotateY(Math.PI / 2);
+  g.add(mesh(lens, m.porcelain, [0.0945, 0.033, 0]));
+  return g;
+}
+
+/**
+ * Lantern glass: nearly clear, with a pale rim sheen. When `lit` (or while the examine view draws, uStudio)
+ * the flame inside warms the glass. Uses the room's own shared uniforms, so nothing new reaches the shaders.
+ */
+function createLanternGlassMaterial(sharedUniforms, lit) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms, uLit: { value: lit ? 1 : 0 } },
+    vertexShader: /* glsl */ `
+      out vec3 vNormal;
+      out vec3 vViewDir;
+      out float vH;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        vH = clamp((position.y - 0.062) / 0.145, 0.0, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uStudio;
+      uniform float uLit;
+      in vec3 vNormal;
+      in vec3 vViewDir;
+      in float vH;
+      out vec4 fragColor;
+      void main() {
+        float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float lit = max(uLit, uStudio);
+        // Cold glass: a faint cool sheen at grazing angles. Lit glass: warm, brightest around the flame.
+        vec3 col = vec3(0.30, 0.34, 0.33) * (0.10 + 0.9 * pow(rim, 3.0));
+        float near = exp(-pow((vH - 0.20) * 3.2, 2.0));
+        col += lit * vec3(1.0, 0.52, 0.16) * (0.18 + 0.55 * near + 0.35 * rim);
+        float a = 0.05 + 0.50 * pow(rim, 3.0) + lit * (0.10 + 0.20 * near);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
+        fragColor = vec4(col, clamp(a, 0.0, 0.85));
+      }
+    `,
+  });
+}
+
+/**
+ * Steady lamp flame: soft-edged, blue at the root, orange, then a cream core. Additive. Its own small
+ * shader (not the candle's, which needs per-flame vertex attributes and has no examine branch).
+ */
+function createLanternFlameMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      out float vH;
+      out float vViewDot;
+      void main() {
+        float h = uv.y;
+        vec3 p = position;
+        p.y *= 1.0 + 0.03 * sin(uTime * 4.1) + 0.02 * sin(uTime * 9.7);
+        p.x += 0.0008 * sin(uTime * 3.3 + 1.0) * h;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vec3 wn = normalize(mat3(modelMatrix) * normal);
+        vViewDot = abs(dot(wn, normalize(cameraPosition - wp.xyz)));
+        vH = h;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uStudio;
+      in float vH;
+      in float vViewDot;
+      out vec4 fragColor;
+      void main() {
+        float radial = pow(clamp(vViewDot, 0.0, 1.0), 0.8);
+        float core = smoothstep(0.35, 0.95, vViewDot);
+        float blue = (1.0 - smoothstep(0.05, 0.22, vH));
+        float orange = smoothstep(0.04, 0.2, vH) * (1.0 - smoothstep(0.8, 1.0, vH));
+        float cream = smoothstep(0.2, 0.45, vH) * (1.0 - smoothstep(0.62, 0.9, vH)) * core * core;
+        vec3 col = vec3(0.2, 0.4, 3.2) * blue * 0.7
+                 + vec3(6.5, 2.0, 0.12) * orange * radial
+                 + vec3(11.0, 6.5, 1.6) * cream;
+        float a = clamp(orange * radial * 0.85 + blue * 0.5, 0.0, 1.0);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
+        fragColor = vec4(col, a);
+      }
+    `,
+  });
+}
+
+/**
+ * Brass hurricane oil lantern, standing on y = 0 and about 0.29 m tall. `lit` makes a version for the hand:
+ * flame on, warm glass. The placed one is cold; its flame is hidden in the room and the examine view
+ * (which shows every part) lights it, so the close-up and the bag icon show the lantern burning.
+ * `flameY` is the height of the flame's centre, where the held light sits.
+ */
+export const LANTERN_FLAME_Y = 0.112;
+export function buildLantern(m, sharedUniforms, lit = false) {
+  const g = new THREE.Group();
+  const lathe = (pts, mat, seg = 36) =>
+    new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
+
+  // Oil font: flat foot, round belly, shoulder carrying the glass seat.
+  g.add(lathe([
+    [0, 0], [0.056, 0], [0.060, 0.004], [0.060, 0.010], [0.056, 0.017], [0.057, 0.030], [0.054, 0.042],
+    [0.046, 0.051], [0.044, 0.056], [0.044, 0.064], [0.039, 0.066], [0.033, 0.062], [0.0, 0.060],
+  ], m.antiqueBrass));
+  // Filler cap on the shoulder and the wick-winder knob.
+  g.add(mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), m.antiqueBrass, [0.036, 0.0525, 0.0], [0, 0, 0.5]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.005, 14), m.antiqueBrass, [-0.058, 0.032, 0], [0, 0, Math.PI / 2]));
+  // Burner and wick.
+  g.add(mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.016, 20), m.ormoluMetal, [0, 0.070, 0]));
+  g.add(mesh(new THREE.BoxGeometry(0.016, 0.012, 0.0025), m.wroughtIron, [0, 0.082, 0]));
+
+  // Glass: bulb below, straight chimney above.
+  const glass = lathe([
+    [0.033, 0.062], [0.038, 0.072], [0.044, 0.088], [0.047, 0.105], [0.043, 0.125], [0.033, 0.145],
+    [0.027, 0.165], [0.026, 0.190], [0.028, 0.209],
+  ], createLanternGlassMaterial(sharedUniforms, lit), 40);
+  glass.renderOrder = 1;
+  g.add(glass);
+
+  // Four tapered brass ribs from the font to the cap.
+  const bottom = new THREE.Vector3(), top = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 4 + (k * Math.PI) / 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    bottom.set(c * 0.056, 0.058, s * 0.056);
+    top.set(c * 0.038, 0.214, s * 0.038);
+    d.subVectors(top, bottom);
+    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, d.length(), 8), m.antiqueBrass);
+    rib.position.copy(bottom).addScaledVector(d, 0.5);
+    rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    g.add(rib);
+  }
+
+  // Cap with a vent chimney, and the bail handle.
+  g.add(lathe([
+    [0.030, 0.208], [0.041, 0.210], [0.041, 0.217], [0.036, 0.222], [0.028, 0.234], [0.018, 0.246],
+    [0.013, 0.250], [0.013, 0.258], [0.019, 0.262], [0.0, 0.262],
+  ], m.antiqueBrass));
+  const bail = mesh(new THREE.TorusGeometry(0.040, 0.0034, 6, 28, Math.PI), m.wroughtIron, [0, 0.222, 0]);
+  bail.scale.y = 1.5;
+  g.add(bail);
+  for (const sx of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.0062, 8, 6), m.antiqueBrass, [sx * 0.040, 0.222, 0]));
+
+  // Flame. Additive, so it is drawn after the glass.
+  const flame = new THREE.Mesh(buildSlenderFlameGeometry(), createLanternFlameMaterial(sharedUniforms));
+  flame.position.set(0, 0.090, 0);
+  flame.scale.set(1.15, 1.0, 1.15);
+  flame.renderOrder = 2;
+  flame.visible = lit;
+  g.add(flame);
+  return g;
+}
+
+export function buildItems(materials, sharedUniforms, candleSource) {
+  const faceMat = buildWatchFaceMaterial(sharedUniforms);
+  const defs = [
+    {
+      id: 'candle', name: 'Chamberstick', equip: 'candle', startInBag: true,
+      text: 'A brass chamberstick with a beeswax candle. Warm light in every direction, and it throws real shadows.',
+      object: candleSource, view: { yaw: 0.4, pitch: 0.25 },
+    },
+    {
+      id: 'flashlight', name: 'Brass torch', equip: 'flashlight',
+      text: 'A heavy brass torch with a knurled grip. A narrow beam that reaches much further than a candle.',
+      object: buildFlashlight(materials), place: { pos: [7.20, 0.787, -7.93], rotY: 0.55 },
+      view: { yaw: -0.7, pitch: 0.35 },
+    },
+    {
+      id: 'lantern', name: 'Oil lantern', equip: 'lantern',
+      text: 'A brass hurricane lantern with a glass globe and a wrought handle. A steady, yellow light that reaches across a room and barely flickers.',
+      object: buildLantern(materials, sharedUniforms), place: { pos: [6.55, 0.786, -8.52], rotY: -0.4 },
+      view: { yaw: 0.6, pitch: 0.22 },
+    },
+    {
+      // No `place`: the key is the brass box's reward (puzzle.js sets its place when the lid opens).
+      id: ITEM.key, name: 'Brass key',
+      text: 'A small key with a double bow. The teeth are worn bright, so it was used often.',
+      object: buildKey(materials),
+      view: { yaw: 0.2, pitch: 1.0 },
+    },
+    {
+      id: 'letter', name: 'Sealed letter',
+      text: 'Heavy paper, closed with red wax. Someone has already lifted the seal once and pressed it back down.',
+      read: 'To whoever the house shuts in next,\n\nI stood where you stand, and I got out. Take heart: the way opens.\n\nThe night it shut, the chandelier came down in the hall. I left it where it fell. Three times I sent for men to clear it, and three times they would not come back a second day.\n\nThe house will not be forced. It wants to be read.\n\nMy mason signed all he cut, but never where a visitor would look. One bust he left faceless, leaning toward the fire as if to listen. Ask it where he signed.\n\nMy wife, in the gilt frame, keeps a secret in her paint. She gives it to no light that meets her squarely, only to one that comes at her sideways, as the evening used to cross that wall.\n\nThe watch on the mantel stopped the hour the door shut. Leave it be. It is the only honest clock in the house.\n\nGo gently.\n\u2014 the last to leave',
+      onRead: () => clueOnce(CLUE.letter, 'What the last one left', 'Someone who got out says the house wants to be read, not forced. They point to a faceless bust leaning toward the fire, whose mason signed where no visitor looks, and to the lady in the gilt frame, who gives her secret only to a light that comes at her sideways.'),
+      object: buildLetter(materials), place: { pos: [5.25, 0.668, -2.05], rotY: 0.3 },
+      view: { yaw: 0.25, pitch: 1.05 },
+    },
+    {
+      id: 'watch', name: 'Pocket watch',
+      text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
+      onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel stopped the hour the door shut. The letter calls it the only honest clock in the house.'),
+      object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
+      view: { yaw: 0, pitch: 1.25 },
+    },
+    {
+      // Given through the manor:give event (the bust), never lying around.
+      id: ITEM.pick, name: 'Brass pick',
+      text: 'A slim brass pick with a ring handle and a hooked tip. Made for a small, plain lock.',
+      object: buildPick(materials), view: { yaw: 0.3, pitch: 1.0 },
+    },
+  ];
+  for (const def of defs) {
+    if (!def.place) continue;
+    def.object.position.set(...def.place.pos);
+    def.object.rotation.y = def.place.rotY;
+    // Non-enumerable: Object3D.clone() JSON-serialises userData, and def points back at the object.
+    Object.defineProperty(def.object.userData, 'examine', { value: def });
+  }
+  return defs;
+}
