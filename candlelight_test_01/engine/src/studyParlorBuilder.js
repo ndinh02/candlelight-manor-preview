@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { buildLeaningBust } from './bustClue.js';
 
 /**
  * Phase 3 (Polished) Procedural 3D Builder for:
@@ -97,7 +98,7 @@ function makeCabrioleLeg(height = 0.42, radius = 0.026) {
 // =============================================================================
 // OBJ_07: DEEP 3D RECESSED MAHOGANY BOOKCASE WITH DRAWERS & VINTAGE CURIOSITIES
 // =============================================================================
-function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materials) {
+function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materials, leaningBust = null) {
   const g = new THREE.Group();
   g.position.set(...pos);
   g.rotation.y = rotY;
@@ -245,6 +246,24 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
         }
       }
     }
+  }
+
+  if (leaningBust) {
+    // The puzzle's leaning bust takes the place of whatever stood in its slot. Placed after the shelf loop and
+    // without drawing from rand(), so every other item on every shelf is exactly where it was.
+    const sy = baseH + leaningBust.shelf * shelfSpace + 0.018;
+    const sx = -length * 0.5 + (leaningBust.bay + 0.5) * bayW + leaningBust.dx;
+    g.updateMatrixWorld(true);
+    const inv = g.matrixWorld.clone().invert();
+    const bb = new THREE.Box3();
+    for (const child of [...g.children]) {
+      bb.setFromObject(child).applyMatrix4(inv);
+      if (bb.min.y > sy - 0.005 && bb.min.y < sy + 0.05 && bb.min.x < sx + 0.15 && bb.max.x > sx - 0.15) g.remove(child);
+    }
+    const { lean, shim } = buildLeaningBust(materials, bustGeo);
+    lean.position.set(sx - 0.065, sy, 0.02);
+    shim.position.add(new THREE.Vector3(sx - 0.065, sy, 0.02));
+    g.add(shim, lean);
   }
 
   parent.add(g);
@@ -1016,7 +1035,7 @@ export function buildStudyAndParlor(spec, materials) {
 
   // Deep 3D Recessed Mahogany Bookcases (OBJ_07)
   buildBookcaseRun(opaqueGroup, 5.70, 3.54, 0.36, 4, [BX1 - 0.18, 0, -8.30], -Math.PI / 2, materials);
-  buildBookcaseRun(opaqueGroup, 2.32, 3.54, 0.36, 2, [8.30, 0, BZ0 + 0.18], 0, materials);
+  buildBookcaseRun(opaqueGroup, 2.32, 3.54, 0.36, 2, [8.30, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
   buildBookcaseRun(opaqueGroup, 2.85, 3.54, 0.36, 2, [BX0 + 0.18, 0, -6.95], Math.PI / 2, materials);
 
   // Tudor Carved Limestone Fireplace + Static Ember Bed + Hearth Fire (OBJ_05)
