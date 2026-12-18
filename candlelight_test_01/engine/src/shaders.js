@@ -35,6 +35,14 @@ uniform vec3 uBankerCol;
 uniform float uHandEnabled;
 uniform vec3 uHandPos;
 uniform vec3 uHandCol;
+uniform float uHandSpot;
+uniform vec3 uHandDir;
+// 1 for the candle (lights all directions); a soft-edged beam for the torch.
+float handCone(vec3 p) {
+  if (uHandSpot < 0.5) return 1.0;
+  float c = dot(normalize(p - uHandPos), uHandDir);
+  return smoothstep(0.885, 0.975, c) + 0.012;
+}
 uniform vec3 uVplPos;
 uniform vec3 uVplNormal;
 uniform vec3 uVplCol;
@@ -331,6 +339,30 @@ vec3 evalHandheldVPL(vec3 worldPos, vec3 N, vec3 albedo, float metallic) {
   vec3 irrad = uVplCol * (NoL * vplCos * atten);
   return (1.0 - metallic) * (albedo / PI) * irrad;
 }
+
+// Examine view: the object's own material, lit by a fixed three-light studio instead of the room's fire.
+// uStudio is 0 everywhere else, so the room renders exactly as before.
+uniform float uStudio;
+void evalStudioLights(
+  vec3 p, vec3 N, vec3 V, vec3 albedo, float rough, float metallic, vec3 F0,
+  inout vec3 diff, inout vec3 spec
+) {
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(-2.6, 3.2, 3.6), vec3(1.00, 0.90, 0.76) * 72.0, 0.05, diff, spec);
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(3.8, 0.6, 2.8), vec3(0.62, 0.72, 1.00) * 24.0, 0.05, diff, spec);
+  evalPointBRDF(p, N, V, albedo, rough, metallic, F0, vec3(0.8, 2.2, -3.6), vec3(1.00, 0.82, 0.60) * 34.0, 0.05, diff, spec);
+}
+vec4 studioResolve(vec3 direct, vec3 albedo, float rough, float metallic, vec3 F0, vec3 N, vec3 V, float ao) {
+  vec3 R = reflect(-V, N);
+  float sky = R.y * 0.5 + 0.5;
+  vec3 env = mix(vec3(0.030, 0.026, 0.022), vec3(0.62, 0.54, 0.44), sky * sky);
+  vec3 F = F_Schlick(max(dot(N, V), 0.0), F0);
+  vec3 kD = (1.0 - F) * (1.0 - metallic);
+  vec3 amb = kD * albedo * mix(vec3(0.050, 0.045, 0.040), vec3(0.26, 0.23, 0.20), N.y * 0.5 + 0.5) * ao;
+  vec3 refl = F * env * (1.0 - rough * 0.65) * ao * 0.9;
+  vec3 c = direct * (0.4 + 0.6 * ao) + amb + refl;
+  c = c / (1.0 + c * 0.30);
+  return vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+}
 `;
 
 // =============================================================================
@@ -438,6 +470,13 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
         vec3 V = normalize(uCameraPos - vWorldPos);
         vec3 F0 = mix(vec3(uIsFloor > 0.5 ? 0.058 : 0.040), albedo, uMetallic);
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, sd, ss);
+          fragColor = studioResolve(sd + ss, albedo, rough, uMetallic, F0, N, V, ao);
+          return;
+        }
+
         // 1. Direct Firelight + Specular Reflection Streaks from 32 Representative Chandelier Candles
         vec3 chDiff = vec3(0.0);
         vec3 chSpec = vec3(0.0);
@@ -487,7 +526,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, uMetallic, F0,
-            uHandPos, uHandCol * handShad, 0.020,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.020,
             handDiff, handSpec
           );
         }
@@ -595,6 +634,13 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
 
         vec3 F0 = mix(vec3(0.04), baseColor, metallic);
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, baseColor, rough, metallic, F0, sd, ss);
+          fragColor = studioResolve(sd + ss * 1.15, baseColor, rough, metallic, F0, N, V, ao);
+          return;
+        }
+
         // Direct firelight reflections from all 32 representative flames
         vec3 chDiff = vec3(0.0);
         vec3 chSpec = vec3(0.0);
@@ -633,7 +679,7 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, baseColor, rough, metallic, F0,
-            uHandPos, uHandCol * handShad, 0.014,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.014,
             handDiff, handSpec
           );
         }
@@ -751,6 +797,13 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
         float thinRimBoost = 0.72 + 0.45 * (1.0 - NoV) + 0.30 * (1.0 - dripH);
         vec3 ownFlameSSS = sssTrans * vec3(3.4, 1.85, 0.46) * thinRimBoost * flicker;
 
+        if (uStudio > 0.5) {
+          vec3 sd = vec3(0.0), ss = vec3(0.0);
+          evalStudioLights(vWorldPos, N, V, albedo, rough, 0.0, F0, sd, ss);
+          fragColor = studioResolve(sd + ss + ownFlameSSS * 0.6, albedo, rough, 0.0, F0, N, V, ao);
+          return;
+        }
+
         // Direct lighting from surrounding chandelier candles + handheld candle
         vec3 chDiff = vec3(0.0), chSpec = vec3(0.0);
         for (int i = 0; i < NUM_CANDLES; i++) {
@@ -774,7 +827,7 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
           handShad = mix(0.05, 1.0, hSpotPcf);
           evalPointBRDF(
             vWorldPos, N, V, albedo, rough, 0.0, F0,
-            uHandPos, uHandCol * handShad, 0.015,
+            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.015,
             directDiff, directSpec
           );
         }
@@ -821,12 +874,14 @@ export function createCharredWickMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       in float vH;
+      uniform float uStudio;
       out vec4 fragColor;
       void main() {
         vec3 soot = vec3(0.015, 0.012, 0.010);
         // Glowing charred ember tip right at top of curved cotton wick (matching image_5.png!)
         float ember = smoothstep(0.68, 1.0, vH);
         vec3 col = mix(soot, vec3(3.6, 0.42, 0.03), ember * ember);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
         fragColor = vec4(col, 1.0);
       }
     `,
@@ -1044,7 +1099,7 @@ export function createRefractCrystalMaterial(sharedUniforms, refractionTex) {
           vec3 L = Lvec * inversesqrt(d2 + 1e-4);
           vec3 H = normalize(V + L);
           float spec = D_GGX(max(dot(N, H), 0.0), 0.032) * 0.28;
-          directSparkle += uHandCol / (d2 + 0.020) * spec * max(dot(N, L), 0.0);
+          directSparkle += uHandCol * handCone(vWorldPos) / (d2 + 0.020) * spec * max(dot(N, L), 0.0);
         }
 
         vec3 envRefl = sampleMultiBounceGI(vWorldPos, reflect(-V, N)) * 0.42;
@@ -1096,6 +1151,8 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
       uniform float uHandEnabled;
       uniform vec3 uHandPos;
       uniform vec3 uHandCol;
+      uniform float uHandSpot;
+      uniform vec3 uHandDir;
 
       in vec2 vUv;
       out vec4 fragColor;
@@ -1181,7 +1238,8 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
             float d2h = dot(toH, toH);
             if (d2h > 0.015) {
               vec3 Lh = toH * inversesqrt(d2h);
-              scatter += uHandCol * (0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
+              float beam = uHandSpot < 0.5 ? 1.0 : smoothstep(0.885, 0.975, dot(-Lh, uHandDir));
+              scatter += uHandCol * (beam * 0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
             }
           }
 
@@ -1573,6 +1631,7 @@ export function createWarmEmitterMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uStudio;
       in vec3 vNormal;
       in vec3 vViewDir;
       out vec4 fragColor;
@@ -1580,6 +1639,7 @@ export function createWarmEmitterMaterial(sharedUniforms) {
         float fres = pow(max(dot(normalize(vNormal), normalize(vViewDir)), 0.0), 1.4);
         float pulse = 1.0 + 0.04 * sin(uTime * 8.5);
         vec3 col = mix(vec3(1.0, 0.42, 0.08) * 4.5, vec3(1.0, 0.86, 0.52) * 14.0, fres) * pulse;
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
         fragColor = vec4(col, 1.0);
       }
     `,

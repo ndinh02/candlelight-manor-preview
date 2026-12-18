@@ -5,6 +5,11 @@ import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import { buildContactShadows } from './contactShadows.js';
 import { buildWalkMap } from './walk.js';
 import { createPanel } from './panel.js';
+import { buildItems, buildFlashlight } from './items.js';
+import { createExaminer } from './examine.js';
+import { createInteraction } from './interact.js';
+import { createBag } from './bag.js';
+import { createSound } from './sound.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -363,6 +368,9 @@ async function init() {
     uHandEnabled: { value: 0.0 },
     uHandPos: { value: new THREE.Vector3() },
     uHandCol: { value: new THREE.Vector3(1.0, 0.38, 0.08) },
+    uStudio: { value: 0.0 },
+    uHandSpot: { value: 0.0 },
+    uHandDir: { value: new THREE.Vector3(0, 0, -1) },
     uVplPos: { value: new THREE.Vector3() },
     uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
     uVplCol: { value: new THREE.Vector3() },
@@ -687,7 +695,12 @@ async function init() {
   let yaw = 0;
   let pitch = 0;
   let activeViewpoint = 0;
-  let handheldOn = false;
+  let held = null;         // null | 'candle' | 'flashlight'
+  let lastHeld = 'candle'; // what F brings back
+  let heldTorch = null;
+  let interact = null;
+  let bag = null;
+  const sound = createSound();
   let giEnabled = true;
   let re4Mood = true;
   let postEnabled = true;
@@ -747,6 +760,7 @@ async function init() {
   }
 
   function applyViewpoint(idx) {
+    interact?.resetZoom();
     posed = true;
     activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
     const vp = VIEWPOINTS[activeViewpoint];
@@ -765,6 +779,7 @@ async function init() {
   let lastX = 0, lastY = 0;
 
   canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || interact?.isExamining() || bag?.isOpen()) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -772,16 +787,17 @@ async function init() {
   window.addEventListener('mouseup', () => { dragging = false; });
   window.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
-      yaw -= e.movementX * 0.0022;
-      pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0022));
+      yaw -= e.movementX * 0.0022 / camera.zoom;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0022 / camera.zoom));
     } else if (dragging) {
-      yaw -= (e.clientX - lastX) * 0.0035;
-      pitch = Math.max(-1.35, Math.min(1.35, pitch - (e.clientY - lastY) * 0.0035));
+      yaw -= (e.clientX - lastX) * 0.0035 / camera.zoom;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch - (e.clientY - lastY) * 0.0035 / camera.zoom));
       lastX = e.clientX;
       lastY = e.clientY;
     }
   });
   canvas.addEventListener('dblclick', () => {
+    if (interact?.isExamining() || bag?.isOpen() || interact?.isHovering()) return;
     canvas.requestPointerLock?.();
   });
 
@@ -789,12 +805,21 @@ async function init() {
     panel?.sync();
   }
 
-  function setHandheld(on) {
-    handheldOn = !!on;
-    sharedUniforms.uHandEnabled.value = handheldOn ? 1.0 : 0.0;
-    handheld.root.visible = handheldOn;
-    handheld.flameHolder.visible = handheldOn;
+  function setHeld(kind) {
+    if (kind && kind !== held) sound.play(`equip-${kind}`);
+    held = kind;
+    if (kind) lastHeld = kind;
+    sharedUniforms.uHandEnabled.value = held ? 1.0 : 0.0;
+    sharedUniforms.uHandSpot.value = held === 'flashlight' ? 1.0 : 0.0;
+    handheld.root.visible = held === 'candle';
+    handheld.flameHolder.visible = held === 'candle';
+    if (heldTorch) heldTorch.visible = held === 'flashlight';
+    bag?.refresh();
     updateHUD();
+  }
+
+  function setHandheld(on) {
+    setHeld(on ? 'candle' : (held === 'candle' ? null : held));
   }
 
   function setGI(on) {
@@ -820,6 +845,7 @@ async function init() {
     // macOS never sends keyup for keys that are held while Cmd is down.
     if (e.key === 'Meta') { keys.clear(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
+    if (interact?.handleKey(e) || bag?.handleKey(e)) { keys.clear(); return; }
     // Movement tracks physical keys (e.code) so WASD works on any layout; letter shortcuts use e.key.
     keys.add(e.code);
     const k = e.key.toLowerCase();
@@ -832,7 +858,7 @@ async function init() {
     else if (k === 'k') setShadows(!shadowsEnabled);
     else if (k === 'c') setContactShadows(!contactEnabled);
     else if (k === 'v') setDebugPass((debugPass + 1) % PASS_NAMES.length);
-    else if (k === 'f') setHandheld(!handheldOn);
+    else if (k === 'f') setHeld(held ? null : lastHeld);
     else if (k === ']') setExposure(Math.min(3.0, exposure + 0.12));
     else if (k === '[') setExposure(Math.max(0.3, exposure - 0.12));
     else if (k === 'h') panel?.toggle();
@@ -1056,10 +1082,42 @@ async function init() {
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
+  // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
+  const items = buildItems(materials, sharedUniforms, handheld.root);
+  for (const def of items) if (def.place) opaqueScene.add(def.object);
+  heldTorch = buildFlashlight(materials);
+  heldTorch.visible = false;
+  opaqueScene.add(heldTorch);
+
+  const examiner = createExaminer(renderer, sharedUniforms);
+  const hudRoot = document.getElementById('hud');
+  interact = createInteraction({
+    renderer, camera, canvas, scene: opaqueScene, opaqueHDR, hud: hudRoot, examiner, sound,
+    ignore: [handheld.root, heldTorch],
+    isBagOpen: () => !!bag?.isOpen(),
+    onTake: (def) => {
+      if (!bag.add(def)) return;
+      opaqueScene.remove(def.object);
+      interact.removeTarget(def.object);
+      sound.play('pickup');
+    },
+  });
+  const examinable = [];
+  opaqueScene.traverse((o) => { if (o.userData.examine) examinable.push(o); });
+  interact.setTargets(examinable);
+  bag = createBag({
+    hud: hudRoot, canvas, examiner, sound,
+    getEquipped: () => held,
+    equip: setHeld,
+    examine: interact.examine,
+    isBlocked: () => interact.isExamining(),
+  });
+  for (const def of items) if (def.startInBag) bag.add(def, false);
+
   const DEFAULTS = {
     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
     re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
-    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false,
+    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false, hints: true,
   };
   const setters = {
     exposure: setExposure,
@@ -1078,19 +1136,25 @@ async function init() {
     eyeHeight: (v) => { eyeHeight = v; },
     headBob: (v) => { headBob = !!v; },
     freeCam: (v) => { freeCam = !!v; posed = true; },
+    hints: (v) => interact.setHints(v),
+    soundOn: (v) => sound.setEnabled(v),
+    volume: (v) => sound.setVolume(v),
   };
   panel = createPanel(document.getElementById('hud'), {
     viewpoints: VIEWPOINTS.map((vp) => vp.name),
     passes: PASS_NAMES,
+    sound,
     get: () => ({
       exposure, flames: flameScale, gi: giEnabled, giIntensity: sharedUniforms.uGiIntensity.value,
-      handheld: handheldOn, handBrightness: handScale, re4: re4Mood, post: postEnabled, ao: aoEnabled,
+      handheld: held === 'candle', handBrightness: handScale,
+      hints: interact.getHints(), soundOn: sound.getEnabled(), volume: sound.getVolume(), re4: re4Mood, post: postEnabled, ao: aoEnabled,
       shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
       eyeHeight, headBob, freeCam, viewpoint: posed ? activeViewpoint : -1,
     }),
     set: (key, value) => { setters[key](value); updateHUD(); },
     goTo: applyViewpoint,
     reset: () => {
+      setHeld(null);
       for (const [key, value] of Object.entries(DEFAULTS)) {
         if (key === 'fov') walkFov = value; else setters[key](value);
       }
@@ -1101,6 +1165,13 @@ async function init() {
     x: camera.position.x, y: camera.position.y, z: camera.position.z, posed, freeCam,
   });
   window.__MANOR__.walkMap = walkMap;
+  window.__MANOR__.interact = () => ({ ...interact.state(), bag: bag.ids(), bagOpen: bag.isOpen(), held, sound: sound.state() });
+  window.__MANOR__.project = (x, y, z) => {
+    const p = new THREE.Vector3(x, y, z).project(camera);
+    return [(p.x + 1) * 0.5 * window.innerWidth, (1 - p.y) * 0.5 * window.innerHeight];
+  };
+  window.__MANOR__.examineAudit = () => interact.audit();
+  window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
 
@@ -1109,6 +1180,7 @@ async function init() {
   // =========================================================================
   let prevTime = performance.now();
   let walkCycle = 0;
+  let lastStep = 0;
   let fpsAccum = 0, fpsFrames = 0;
   const fpsEl = document.getElementById('hud-fps');
 
@@ -1142,6 +1214,7 @@ async function init() {
     if (keys.has('KeyS')) move.sub(forward);
     if (keys.has('KeyD')) move.add(right);
     if (keys.has('KeyA')) move.sub(right);
+    if (interact.isExamining() || bag.isOpen()) move.set(0, 0, 0);
     const moving = move.lengthSq() > 0;
     const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3.2 : 1.75;
     if (moving) move.normalize().multiplyScalar(speed);
@@ -1175,6 +1248,11 @@ async function init() {
         player.x = nx;
         player.z = nz;
         walkCycle += walked * 4.0;
+        const step = Math.floor(walkCycle / (Math.PI * 0.85));
+        if (step !== lastStep) {
+          lastStep = step;
+          if (walked > 0.002) sound.play('footstep');
+        }
 
         const settle = Math.exp(-dt * 8);
         player.offX *= settle;
@@ -1199,6 +1277,7 @@ async function init() {
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
     camera.updateMatrixWorld();
+    interact.update(dt, keys);
 
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);
@@ -1227,33 +1306,46 @@ async function init() {
     }
 
     // Update Interactive Handheld Candle & Live 1-Bounce Dynamic VPL
-    if (handheldOn) {
+    if (held) {
       const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
       const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
       const swayX = Math.sin(walkCycle) * 0.012 + Math.sin(t * 1.4) * 0.004;
       const swayY = Math.abs(Math.cos(walkCycle)) * 0.010 + Math.cos(t * 1.9) * 0.003;
 
+      // Zooming narrows the view, so the hand moves in with it and stays at the same spot on screen.
       const basePos = camera.position.clone()
         // Held well off the view axis: a flame next to the eye hides its own shadows behind the casters.
         .addScaledVector(camDir, 0.50)
-        .addScaledVector(camRight, 0.41 + swayX)
-        .addScaledVector(camUp, -0.31 + swayY);
+        .addScaledVector(camRight, (0.41 + swayX) / camera.zoom)
+        .addScaledVector(camUp, (-0.31 + swayY) / camera.zoom);
 
       handheld.root.position.copy(basePos);
       handheld.root.rotation.set(0, yaw - 0.35, 0); // Chamberstick always stays upright due to gravity!
       handheld.flameHolder.position.copy(basePos);
       handheld.flameHolder.rotation.set(0, yaw - 0.35, 0);
 
-      const hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
+      let hFlameWorld, handFlux;
+      if (held === 'flashlight') {
+        const aim = camera.position.clone().addScaledVector(camDir, 4.0).sub(basePos).normalize();
+        heldTorch.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), aim);
+        heldTorch.position.copy(basePos);
+        hFlameWorld = basePos.clone().addScaledVector(aim, 0.13);
+        sharedUniforms.uHandDir.value.copy(aim);
+        handFlux = new THREE.Vector3(1.0, 0.80, 0.52).multiplyScalar(11.0 * handScale);
+      } else {
+        hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
+        const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
+        handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
+      }
       handFlamePos.copy(hFlameWorld);
       handCamDir.copy(camDir);
-      const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
-      const handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
       sharedUniforms.uHandPos.value.copy(hFlameWorld);
       sharedUniforms.uHandCol.value.copy(handFlux);
 
-      const vpl = computeDynamicHandheldVPL(hFlameWorld, camDir, handFlux);
+      // A beam puts far less light into the room as a whole than a bare flame of the same peak brightness.
+      const bounceFlux = held === 'flashlight' ? handFlux.clone().multiplyScalar(0.28) : handFlux;
+      const vpl = computeDynamicHandheldVPL(hFlameWorld, camDir, bounceFlux);
       sharedUniforms.uVplPos.value.copy(vpl.pos);
       sharedUniforms.uVplNormal.value.copy(vpl.normal);
       sharedUniforms.uVplCol.value.copy(vpl.col);
@@ -1271,7 +1363,7 @@ async function init() {
       passTris += renderer.info.render.triangles;
     };
 
-    if (handheldOn && shadowsEnabled) {
+    if (held && shadowsEnabled) {
       handShadowCam.position.copy(handFlamePos);
       handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
       handShadowCam.lookAt(
@@ -1373,6 +1465,7 @@ async function init() {
     postMesh.material = compositeMat;
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam); accumInfo();
+    interact.render(dt);
 
     frameCalls = passCalls;
     frameTris = passTris;

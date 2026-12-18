@@ -18,6 +18,9 @@ const SECTIONS = [
     { key: 'headBob', label: 'Head bob' },
     { key: 'freeCam', label: 'Free camera (fly, no collision)' },
   ]],
+  ['Interaction', [
+    { key: 'hints', label: 'Glint on things you can examine' },
+  ]],
   ['Effects', [
     { key: 're4', label: 'Film grade', hotkey: 'R' },
     { key: 'post', label: 'Bloom, grain, vignette', hotkey: 'P' },
@@ -30,6 +33,8 @@ const SECTIONS = [
 const KEYS = [
   ['W A S D', 'Walk'], ['Shift', 'Walk faster'], ['Drag', 'Look around'],
   ['Double-click', 'Mouse look (Esc to leave)'], ['Q / E', 'Down / up, free camera only'],
+  ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Right mouse or Z', 'Hold to zoom'],
+  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'],
   ['1 – 8', 'Viewpoints'], ['H', 'Hide or show this panel'],
 ];
 
@@ -89,6 +94,14 @@ export function createPanel(root, api) {
   passSelect.addEventListener('change', () => { api.set('debugPass', Number(passSelect.value)); passSelect.blur(); });
   syncers.push((s) => { passSelect.value = s.debugPass; });
 
+  const soundNote = el('p', { class: 'cp-note' });
+  api.sound.ready.then(() => {
+    const n = api.sound.loadedCount();
+    soundNote.textContent = n
+      ? `${n} sound${n === 1 ? '' : 's'} connected.`
+      : 'No audio files yet. See engine/audio/README.md to add some.';
+  });
+
   const reset = el('button', { type: 'button', class: 'cp-reset', text: 'Reset everything' });
   reset.addEventListener('click', () => { api.reset(); release(reset); });
 
@@ -105,7 +118,11 @@ export function createPanel(root, api) {
     el('div', { class: 'cp-scroll' }, [
       section('Viewpoints', views),
       ...SECTIONS.map(([title, items]) => section(title, items.map(control))),
-      section('Sound', [el('p', { class: 'cp-note', text: 'No sounds in the project yet.' })], false),
+      section('Sound', [
+        control({ key: 'soundOn', label: 'Sound' }),
+        control({ key: 'volume', label: 'Volume', min: 0, max: 1, step: 0.05 }),
+        soundNote,
+      ], false),
       section('Developer', [el('label', { class: 'cp-select' }, [el('span', { text: 'Render pass (V)' }), passSelect])], false),
       section('Keys', KEYS.map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])), false),
       reset,

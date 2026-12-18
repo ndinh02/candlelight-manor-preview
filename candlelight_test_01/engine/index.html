@@ -122,6 +122,105 @@
     @media (prefers-reduced-motion: reduce) {
       .cp, .cp-open, .cp *, .cp *::after { transition: none !important; }
     }
+
+    /* Examine, hover and bag UI. Everything docks to an edge or follows the cursor. */
+    .ix-label {
+      position: absolute; left: 0; top: 0; display: flex; flex-direction: column; gap: 2px;
+      padding: 7px 10px; border-radius: 9px; pointer-events: none;
+      background: rgba(10, 7, 5, 0.86); border: 1px solid rgba(255, 205, 96, 0.5);
+      opacity: 0; visibility: hidden; transition: opacity 0.12s ease, visibility 0.12s ease;
+      white-space: nowrap;
+    }
+    .ix-label.on { opacity: 1; visibility: visible; }
+    .ix-label.far { border-color: rgba(235, 172, 92, 0.18); }
+    .ix-label strong { font: 600 12px Georgia, serif; color: #f6e2b8; letter-spacing: 0.03em; }
+    .ix-label span { font-size: 10.5px; color: #ffcd60; letter-spacing: 0.06em; }
+    .ix-label.far span { color: #9c8264; }
+    .ix-glint {
+      position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 236, 180, 0.95) 0 22%, rgba(255, 205, 96, 0.35) 45%, transparent 70%);
+      animation: ix-glint 2.6s ease-in-out infinite; pointer-events: none;
+    }
+    @keyframes ix-glint { 0%, 100% { opacity: 0.22; scale: 0.8; } 50% { opacity: 0.8; scale: 1.25; } }
+    .ix-zoom {
+      position: absolute; right: 14px; bottom: 14px; padding: 5px 9px; border-radius: 8px;
+      font-size: 11px; font-variant-numeric: tabular-nums; color: #dcc5a4; background: rgba(10, 7, 5, 0.72);
+      opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
+    }
+    .ix-zoom.on { opacity: 1; }
+    .ix-card, .bag-panel {
+      position: absolute; left: 12px; top: 12px; width: 288px; max-height: calc(100% - 24px); overflow-y: auto;
+      padding: 16px; border-radius: 12px; color: #dcc5a4;
+      background: rgba(10, 7, 5, 0.86); backdrop-filter: blur(12px);
+      border: 1px solid rgba(235, 172, 92, 0.22);
+      opacity: 0; visibility: hidden; transform: translateX(-12px); pointer-events: none;
+      transition: transform 0.22s ease, opacity 0.18s ease, visibility 0.22s ease;
+    }
+    .ix-card.on, .bag.open .bag-panel { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+    .ix-card h2, .bag-panel h2 {
+      font: 600 13px Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; color: #f6cf8e;
+    }
+    .ix-text { margin-top: 10px; font-size: 12.5px; line-height: 1.55; }
+    .ix-read {
+      margin-top: 12px; padding: 12px; border-radius: 8px; white-space: pre-line;
+      font: italic 13px/1.6 Georgia, serif; color: #2e2012; background: #e9dfc6;
+    }
+    .ix-hint { margin-top: 12px; font-size: 10.5px; color: #9c8264; }
+    .ix-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .ix-btn {
+      padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 11.5px;
+      background: transparent; color: #cbb290; border: 1px solid rgba(235, 172, 92, 0.25);
+    }
+    .ix-btn:hover { color: #fff2de; border-color: rgba(246, 198, 120, 0.6); }
+    .ix-btn.primary { background: rgba(204, 114, 34, 0.38); color: #ffebd0; border-color: rgba(255, 184, 96, 0.6); }
+    .bag-chip {
+      position: absolute; left: 12px; bottom: 12px; display: flex; gap: 9px; align-items: center;
+      padding: 8px 11px; border-radius: 10px; cursor: pointer; pointer-events: auto;
+      font: inherit; font-size: 12px; color: #dcc5a4;
+      background: rgba(10, 7, 5, 0.78); border: 1px solid rgba(235, 172, 92, 0.22);
+    }
+    .bag-chip:hover { color: #fff0d8; border-color: rgba(246, 198, 120, 0.55); }
+    .bag-chip kbd {
+      color: #f4c882; font-family: ui-monospace, monospace; font-size: 10px;
+      border: 1px solid rgba(235, 172, 92, 0.22); border-radius: 4px; padding: 0 4px;
+    }
+    .bag-toast {
+      position: absolute; left: 12px; bottom: 58px; padding: 8px 12px; border-radius: 10px;
+      font-size: 12px; color: #ffebd0; background: rgba(10, 7, 5, 0.86);
+      border: 1px solid rgba(255, 205, 96, 0.5); pointer-events: none;
+      opacity: 0; transition: opacity 0.25s ease;
+    }
+    .bag-toast.on { opacity: 1; }
+    .bag-panel header { display: flex; justify-content: space-between; align-items: center; }
+    .bag-close {
+      width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 20px; line-height: 1;
+      background: transparent; border: 1px solid transparent; color: #cbb290;
+    }
+    .bag-close:hover { color: #fff0d8; border-color: rgba(246, 198, 120, 0.55); }
+    .bag-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 12px; }
+    .bag-slot {
+      position: relative; aspect-ratio: 1; padding: 4px; border-radius: 9px; cursor: pointer;
+      background: rgba(255, 240, 210, 0.05); border: 1px solid rgba(235, 172, 92, 0.16);
+    }
+    .bag-slot:disabled { cursor: default; background: rgba(255, 240, 210, 0.02); border-color: rgba(235, 172, 92, 0.07); }
+    .bag-slot:not(:disabled):hover { border-color: rgba(246, 198, 120, 0.5); }
+    .bag-slot.selected { background: rgba(204, 114, 34, 0.22); border-color: rgba(255, 184, 96, 0.7); }
+    .bag-slot img { display: block; width: 100%; height: 100%; }
+    .bag-held {
+      position: absolute; left: 4px; right: 4px; bottom: 3px; padding: 1px 0; border-radius: 5px;
+      font: 600 8.5px/1.5 -apple-system, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+      color: #2e1a06; background: #ffcd60; text-align: center;
+    }
+    .bag-detail { margin-top: 14px; }
+    .bag-detail h3 { font: 600 13px Georgia, serif; color: #f6e2b8; }
+    .bag-detail p { margin-top: 6px; font-size: 12px; line-height: 1.5; }
+    .bag-empty { color: #9c8264; }
+    .ix :focus-visible, .bag :focus-visible { outline: 2px solid #f4c882; outline-offset: 1px; }
+    #hud.hidden .ix, #hud.hidden .bag { display: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .ix *, .bag * { transition: none !important; animation: none !important; }
+      .ix-glint { opacity: 0.6; }
+    }
   </style>
 </head>
 <body>

@@ -352,6 +352,10 @@ export function buildGrandChamber(materials) {
       const urn = new THREE.Mesh(urnGeo, materials.ormoluGold);
       urn.position.set(xW - side * 0.26, uz === -2.50 ? 1.411 : 1.441, uz);
       urn.scale.setScalar(uz === -2.50 ? 1.02 : 0.82);
+      urn.userData.examine = {
+        name: 'Gilded urn',
+        text: 'A baroque urn, gilt over bronze. It is heavier than it looks and does not appear to open.',
+      };
       group.add(urn);
     }
   }

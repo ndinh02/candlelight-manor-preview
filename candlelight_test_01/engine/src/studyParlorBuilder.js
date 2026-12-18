@@ -183,20 +183,30 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
           const kind = rand();
           if (kind < 0.34) {
             // Brass terrestrial globe on turned stand
+            const globeSet = new THREE.Group();
+            globeSet.userData.examine = {
+              name: 'Desk globe',
+              text: 'A parchment globe on a turned brass stand. The coastlines have faded to nothing.',
+            };
+            g.add(globeSet);
             const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.055, 0.09, 12), materials.antiqueBrass);
             stand.position.set(itemX, sy + 0.045, 0.02);
-            g.add(stand);
+            globeSet.add(stand);
             const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.008, 6, 18), materials.antiqueBrass);
             ring.position.set(itemX, sy + 0.18, 0.02);
             ring.rotation.y = rand() * Math.PI;
-            g.add(ring);
+            globeSet.add(ring);
             const globe = new THREE.Mesh(globeGeo, materials.parchment);
             globe.position.set(itemX, sy + 0.18, 0.02);
-            g.add(globe);
+            globeSet.add(globe);
           } else if (kind < 0.66) {
             // Classical cream limestone bust
             const bust = new THREE.Mesh(bustGeo, materials.carvedLimestone);
             bust.position.set(itemX, sy, 0.02);
+            bust.userData.examine = {
+              name: 'Limestone bust',
+              text: 'A small classical bust. Whoever it was meant to be, the face was never finished.',
+            };
             g.add(bust);
           } else {
             // Pair of vintage apothecary jars
@@ -442,27 +452,39 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   g.add(scrollRoll);
   const inkwell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.045, 8), materials.antiqueBrass);
   inkwell.position.set(-0.30, 0.808, 0.18);
+  inkwell.userData.examine = {
+    name: 'Brass inkwell',
+    text: 'An eight-sided brass inkwell. Dry for a long time.',
+  };
   g.add(inkwell);
 
   // OBJ_04: Spun Antique Brass Dome Banker Lamp
   const lx = 0.77, lz = -0.15;
+  const lamp = new THREE.Group();
+  lamp.userData.examine = {
+    name: "Banker's lamp", view: { yaw: 0.5, pitch: 0.15 },
+    text: 'A spun brass desk lamp. The shade is angled to light the writing surface and nothing else.',
+  };
+  g.add(lamp);
   const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.078, 0.03, 20), materials.antiqueBrass);
   lampBase.position.set(lx, 0.795, lz);
-  g.add(lampBase);
+  lamp.add(lampBase);
   const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.013, 0.36, 12), materials.antiqueBrass);
   lampStem.position.set(lx, 0.98, lz);
-  g.add(lampStem);
+  lamp.add(lampStem);
   const domePts = [
     new THREE.Vector2(0.00, 0.14), new THREE.Vector2(0.05, 0.135),
     new THREE.Vector2(0.11, 0.105), new THREE.Vector2(0.145, 0.045), new THREE.Vector2(0.15, 0.00),
   ];
   const lampDome = new THREE.Mesh(new THREE.LatheGeometry(domePts, 24), materials.antiqueBrass);
   lampDome.position.set(lx, 1.11, lz);
-  g.add(lampDome);
+  lamp.add(lampDome);
 
   const lampGlow = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), materials.warmEmitter);
   lampGlow.position.set(pos[0] + lx, pos[1] + 1.12, pos[2] + lz);
   flameParent.add(lampGlow);
+  // The bulb lives in the flame scene; examine brings it along. Non-enumerable: clone() JSON-copies userData.
+  Object.defineProperty(lamp.userData, 'examineExtras', { value: [lampGlow] });
 
   // OBJ_06: Sculpted Soft Damask Study Armchair (curved cabriole legs + plump cushions + scrolled arms)
   const ch = new THREE.Group();
@@ -517,6 +539,10 @@ function buildBronzeHareStatue(parent, pos, materials) {
   addBox(ped, 0.28, 0.025, 0.18, [0, 1.142, 0], materials.darkBronze, 1, 1);
 
   const hare = new THREE.Group();
+  hare.userData.examine = {
+    name: 'Bronze hare', view: { yaw: 1.2, pitch: 0.2 },
+    text: 'A leaping hare in dark bronze. The ears have been rubbed smooth, as if people touched them for luck on the way past.',
+  };
   hare.position.set(0, 1.155, 0);
   hare.rotation.y = 0.68;
 
@@ -670,6 +696,10 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   // OBJ_11: Gilded Baroque Portrait Frame + Oil Canvas on South Wall
   const pf = new THREE.Group();
   pf.position.set(6.65, 2.18, -0.07);
+  pf.userData.examine = {
+    name: 'Oil portrait', view: { yaw: Math.PI, pitch: 0 },
+    text: 'Oil on canvas in a gilded frame. There is no nameplate, and no screw holes where one would have been.',
+  };
   const canvasMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 1.26), materials.oilPortrait);
   canvasMesh.rotation.y = Math.PI;
   canvasMesh.position.z = -0.025;
@@ -742,9 +772,15 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
         new THREE.Vector2(0.074, 0.085), new THREE.Vector2(0.045, 0.125), new THREE.Vector2(0.048, 0.138),
         new THREE.Vector2(0.018, 0.155), new THREE.Vector2(0.00, 0.165),
       ];
+      const potSet = new THREE.Group();
+      potSet.userData.examine = {
+        name: 'Porcelain teapot', view: { yaw: 0.2, pitch: 0.3 },
+        text: 'Thin white porcelain. Set out with two cups, and neither has been used.',
+      };
+      tt.add(potSet);
       const teapot = new THREE.Mesh(new THREE.LatheGeometry(potPts, 20), materials.porcelain);
       teapot.position.set(-0.07, 0.668, -0.04);
-      tt.add(teapot);
+      potSet.add(teapot);
       const spout = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
           new THREE.Vector3(-0.01, 0.72, -0.04),
@@ -753,7 +789,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
         ]), 10, 0.009, 8, false),
         materials.porcelain
       );
-      tt.add(spout);
+      potSet.add(spout);
       const pHandle = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
           new THREE.Vector3(-0.13, 0.78, -0.04),
@@ -763,7 +799,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
         ]), 12, 0.007, 8, false),
         materials.porcelain
       );
-      tt.add(pHandle);
+      potSet.add(pHandle);
 
       // Pair of delicate lathe-turned porcelain teacups + handles + saucers
       const saucerPts = [
