@@ -290,6 +290,7 @@ export function createInteraction({
     if (def.activate && !extra.length && def.activate(def, root)) { seen.add(def); return; }
     document.exitPointerLock?.();
     seen.add(def);
+    def.onExamine?.(def);
     hovered = null;
     holdZoom = false;
     examiner.show(root, def.view);
@@ -302,6 +303,7 @@ export function createInteraction({
       actions.push(button('Read', () => {
         cardRead.hidden = !cardRead.hidden;
         cardRead.textContent = def.read;
+        def.onRead?.(def);
       }));
     }
     if (def.place && root === def.object && root.parent) {

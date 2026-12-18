@@ -12,6 +12,8 @@ import { createBag } from './bag.js';
 import { createSound } from './sound.js';
 import { buildDoor } from './puzzleProps.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
+import { makeRevealTexture } from './portraitMask.js';
+import { updatePortraitClue } from './portraitClue.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -519,6 +521,7 @@ async function init() {
     }),
     oilPortrait: createManorSurfaceMaterial(sharedUniforms, {
       ...texPortrait,
+      reveal: makeRevealTexture(), // numerals only the torch's raking beam shows
       normalStrength: 0.55,
       roughScale: 0.60,
       tint: 0xe2d2be,
@@ -1200,6 +1203,7 @@ async function init() {
   window.__MANOR__.puzzleState = () => puzzle.snapshot();
   window.__MANOR__.giveItem = (id) => puzzle.give(id);
   window.__MANOR__.puzzle = puzzle;
+  import('./portraitClue.js').then((m) => { window.__MANOR__.portraitClue = m.portraitClueState; window.__MANOR__.portraitReveal = m.revealAmount; });
   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
@@ -1389,6 +1393,7 @@ async function init() {
       sharedUniforms.uVplNormal.value.copy(vpl.normal);
       sharedUniforms.uVplCol.value.copy(vpl.col);
     }
+    updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt });
 
     // =========================================================================
     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH

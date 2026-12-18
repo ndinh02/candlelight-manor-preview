@@ -1,8 +1,15 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { createManorSurfaceMaterial } from './shaders.js';
 import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
-import { ITEM } from './puzzleConfig.js';
+import { ITEM, CLUE, announceClue } from './puzzleConfig.js';
 import { buildPick } from './pickModel.js';
+
+const clueSeen = new Set();
+function clueOnce(id, title, text) {
+  if (clueSeen.has(id)) return;
+  clueSeen.add(id);
+  announceClue(id, title, text);
+}
 
 /**
  * Props the player can pick up. All geometry is built here from primitives; each build function
@@ -336,13 +343,15 @@ export function buildItems(materials, sharedUniforms, candleSource) {
     {
       id: 'letter', name: 'Sealed letter',
       text: 'Heavy paper, closed with red wax. Someone has already lifted the seal once and pressed it back down.',
-      read: 'If you are reading this, the house is empty again.\n\nLeave the chandelier where it fell. I have tried to have it moved three times, and three times the men would not come back a second day.\n\nThe watch on the mantel is correct. Do not wind it.',
+      read: 'If you are reading this, the house is empty again.\n\nLeave the chandelier where it fell. I have tried to have it moved three times, and three times the men would not come back a second day.\n\nThe watch on the mantel is correct. Do not wind it.\n\nThe bust that bows to the fire I had left faceless. Its mason signed his work where only the work can see.\n\nAnd she, in the gilt frame, keeps a secret in her paint. She gives it to no light that meets her squarely, only to one that comes at her sideways, the way the evening used to.',
+      onRead: () => clueOnce(CLUE.letter, 'What the owner left', 'A worried hand asks you to leave the chandelier and the watch as they are. It speaks of a faceless bust that bows to the fire, signed where only the work can see, and of the sitter in the gilt frame, who gives her secret only to a light that comes at her sideways.'),
       object: buildLetter(materials), place: { pos: [5.25, 0.668, -2.05], rotY: 0.3 },
       view: { yaw: 0.25, pitch: 1.05 },
     },
     {
       id: 'watch', name: 'Pocket watch',
       text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
+      onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel has stopped short of midnight, and the letter swears it is still correct.'),
       object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
       view: { yaw: 0, pitch: 1.25 },
     },
