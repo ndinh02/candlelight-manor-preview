@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { createExamineGlowMaterial } from './shaders.js';
 
 /**
  * Isolated 3D view of a single object. The object is the room's own: the same geometry and the same
@@ -30,6 +31,29 @@ export function createExaminer(renderer, sharedUniforms) {
 
   let pairs = [];
 
+  // Soft halos for light emitters. The room gets these from its screen-space bloom, which examine lacks.
+  const glowQuad = new THREE.PlaneGeometry(2, 2);
+  let glowMats = [];
+  function addGlows(found) {
+    for (const [, copy] of found) {
+      const spec = copy.material.userData?.examineGlow;
+      if (!spec) continue;
+      const g = copy.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const mat = createExamineGlowMaterial(spec.color, g.boundingSphere.radius * spec.radius, spec.intensity);
+      const quad = new THREE.Mesh(glowQuad, mat);
+      quad.position.copy(g.boundingSphere.center);
+      quad.frustumCulled = false;
+      quad.renderOrder = 10;
+      copy.add(quad);
+      glowMats.push(mat);
+    }
+  }
+  function disposeGlows() {
+    for (const m of glowMats) m.dispose();
+    glowMats = [];
+  }
+
   /** Copy of `source` (shared geometry, shared materials), centred on the origin, scaled to a unit sphere. */
   function prepare(source, record = false) {
     // Parts that live elsewhere in the room but belong to this object (a lamp's glowing bulb).
@@ -58,6 +82,7 @@ export function createExaminer(renderer, sharedUniforms) {
     const box = new THREE.Box3().setFromObject(holder, true);
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     holder.position.sub(sphere.center);
+    addGlows(found);
     const wrap = new THREE.Group();
     wrap.add(holder);
     wrap.scale.setScalar(1 / Math.max(sphere.radius, 1e-3));
@@ -70,6 +95,7 @@ export function createExaminer(renderer, sharedUniforms) {
 
   function show(source, view = {}) {
     pivot.clear();
+    disposeGlows();
     pivot.add(prepare(source, true));
     yaw = view.yaw ?? 0.5;
     pitch = view.pitch ?? 0.28;
@@ -144,11 +170,22 @@ export function createExaminer(renderer, sharedUniforms) {
     renderer.setRenderTarget(null);
     renderer.setClearColor(prevColor, prevAlpha);
     target.dispose();
+    disposeGlows();
 
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     const img = ctx.createImageData(size, size);
+    // The target holds premultiplied light (flame and glow add light plus coverage); opaque pixels have alpha 1.
+    for (let k = 0; k < pixels.length; k += 4) {
+      const a = pixels[k + 3];
+      if (a > 0 && a < 255) {
+        const f = 255 / a;
+        pixels[k] = Math.min(255, pixels[k] * f);
+        pixels[k + 1] = Math.min(255, pixels[k + 1] * f);
+        pixels[k + 2] = Math.min(255, pixels[k + 2] * f);
+      }
+    }
     for (let y = 0; y < size; y++) {
       img.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
     }

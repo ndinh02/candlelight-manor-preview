@@ -892,7 +892,7 @@ export function createCharredWickMaterial(sharedUniforms) {
 // 5. VOLUMETRIC BLACKBODY CANDLE FIRE SHADER (Blue Collar -> Deep Orange -> Incandescent Core)
 // =============================================================================
 export function createCandleFlameMaterial(sharedUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: false,
@@ -950,6 +950,7 @@ export function createCandleFlameMaterial(sharedUniforms) {
       in float vPower;
       in float vFlicker;
 
+      uniform float uStudio;
       out vec4 fragColor;
 
       void main() {
@@ -984,7 +985,71 @@ export function createCandleFlameMaterial(sharedUniforms) {
         fire *= vPower * vFlicker;
 
         float alpha = clamp((blueZone * 0.80 + orangeEnv + tipMask * 0.65) * radial, 0.0, 1.0);
+        if (uStudio > 0.5) {
+          // Examine view and bag icons: the HDR fire is tone mapped like every other studio shader.
+          // Blending is (SRC_ALPHA, ONE), so output sqrt(alpha) and light / sqrt(alpha): the target then
+          // receives premultiplied light C and coverage alpha, which the icon readback un-premultiplies.
+          vec3 lit = pow(fire / (1.0 + fire * 0.30), vec3(1.0 / 2.2)) * alpha;
+          float a = sqrt(alpha);
+          fragColor = vec4(lit / max(a, 1e-4), a);
+          return;
+        }
         fragColor = vec4(fire * alpha, alpha);
+      }
+    `,
+  });
+  // Read by the examiner: soft halo behind the flame, standing in for the room's bloom pass.
+  mat.userData.examineGlow = { color: [1.0, 0.55, 0.16], radius: 3.6, intensity: 1.15 };
+  return mat;
+}
+
+/**
+ * Camera-facing additive halo used only by the examine view and bag icons, where the room's screen-space
+ * bloom does not run. One quad per emitter, a child of the emitter mesh, so it follows its transform and
+ * scale. Drawn on top without depth test, like bloom. Output is premultiplied light plus coverage alpha.
+ */
+export function createExamineGlowMaterial(color, size, intensity) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.OneFactor,
+    uniforms: {
+      uColor: { value: new THREE.Vector3(...color) },
+      uSize: { value: size },
+      uIntensity: { value: intensity },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uSize;
+      out vec2 vP;
+      void main() {
+        vec4 vp = viewMatrix * vec4(modelMatrix[3].xyz, 1.0);
+        vp.xy += position.xy * uSize * length(modelMatrix[0].xyz);
+        vP = position.xy;
+        gl_Position = projectionMatrix * vp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      in vec2 vP;
+      out vec4 fragColor;
+      void main() {
+        float d = length(vP);
+        if (d >= 1.0) discard;
+        float g = (exp(-d * d * 10.0) * 0.55 + exp(-d * 4.8) * 0.45) * (1.0 - smoothstep(0.55, 1.0, d));
+        // A hot centre drifts toward cream, the wide halo stays orange.
+        vec3 l = mix(uColor, vec3(1.0, 0.86, 0.6), exp(-d * d * 22.0) * 0.5) * g * uIntensity;
+        l += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0 * step(0.002, g);
+        l = max(l, vec3(0.0));
+        fragColor = vec4(l, clamp(max(l.r, max(l.g, l.b)), 0.0, 1.0));
       }
     `,
   });
@@ -1612,7 +1677,7 @@ export function createHearthFireMaterial(sharedUniforms) {
 }
 
 export function createWarmEmitterMaterial(sharedUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: false,
@@ -1644,6 +1709,9 @@ export function createWarmEmitterMaterial(sharedUniforms) {
       }
     `,
   });
+  // Read by the examiner: it adds a soft halo behind this emitter (see createExamineGlowMaterial).
+  mat.userData.examineGlow = { color: [1.0, 0.62, 0.25], radius: 8.0, intensity: 1.4 };
+  return mat;
 }
 
 export function createAmberGlassMaterial(sharedUniforms) {
