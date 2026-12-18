@@ -164,6 +164,7 @@
     .ix-read {
       margin-top: 12px; padding: 12px; border-radius: 8px; white-space: pre-line;
       font: italic 13px/1.6 Georgia, serif; color: #2e2012; background: #e9dfc6;
+      max-height: min(48vh, 360px); overflow-y: auto; /* a long letter scrolls inside the card, the buttons below stay in view */
     }
     .ix-note { margin-top: 12px; font-size: 12.5px; line-height: 1.5; font-style: italic; color: #f0d6a4; }
     .ix-hint { margin-top: 12px; font-size: 10.5px; color: #9c8264; }

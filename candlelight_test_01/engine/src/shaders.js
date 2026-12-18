@@ -1366,15 +1366,26 @@ export function createDustMotesMaterial(sharedUniforms) {
       uniform float uTime;
       out float vGlow;
       void main() {
-        vec3 p = position;
-        p.x += sin(uTime * 0.35 + aSeed * 19.0) * 0.18;
-        p.y += mod(uTime * 0.045 * (0.6 + fract(aSeed * 7.3)) + aSeed * 5.0, 4.2) - 2.1;
-        p.z += cos(uTime * 0.28 + aSeed * 13.0) * 0.18;
-        p.y = clamp(p.y, 0.12, 4.8);
+        // Dust does not swing to and fro. Each mote has its own slow heading, mostly sideways with a faint settling, and travels
+        // along it; at the end of its path it has faded out and is reborn elsewhere in the volume, so nothing ever turns around
+        // or pops. A very small, slow eddy wobble rides on top.
+        float s1 = fract(aSeed * 7.31), s2 = fract(aSeed * 13.17), s3 = fract(aSeed * 29.93);
+        vec3 heading = normalize(vec3(s1 - 0.5, (s2 - 0.5) * 0.45 - 0.12, s3 - 0.5) + vec3(0.0, 0.0, 1e-3));
+        float speed = 0.035 + 0.06 * fract(aSeed * 3.7);          // metres per second
+        const float PATH = 3.4;                                    // metres travelled before a mote is recycled
+        float u = fract((uTime * speed + aSeed * PATH * 11.0) / PATH);
+        vec3 p = position + heading * (u - 0.5) * PATH;
+        p += 0.035 * vec3(
+          sin(uTime * 0.23 + aSeed * 31.0) + 0.6 * sin(uTime * 0.51 + aSeed * 17.0),
+          sin(uTime * 0.19 + aSeed * 23.0) + 0.6 * sin(uTime * 0.43 + aSeed * 41.0),
+          sin(uTime * 0.27 + aSeed * 37.0) + 0.6 * sin(uTime * 0.47 + aSeed * 11.0));
+        float life = sin(3.14159265 * u);
+        life *= life;                                              // fades in and out over its whole path
+        life *= smoothstep(0.12, 0.55, p.y) * (1.0 - smoothstep(4.2, 4.8, p.y)); // and thins out at floor and ceiling
 
         // Dust motes brighten dramatically near the collapsed chandelier fire core!
         float d2 = dot(p - vec3(-0.1, 1.05, -5.3), p - vec3(-0.1, 1.05, -5.3));
-        vGlow = (1.0 / (d2 * 0.45 + 0.35)) * (0.45 + 0.55 * sin(uTime * 2.5 + aSeed * 43.0));
+        vGlow = (1.0 / (d2 * 0.45 + 0.35)) * (0.78 + 0.22 * sin(uTime * 0.9 + aSeed * 43.0)) * life;
 
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = clamp((14.0 + 16.0 * fract(aSeed * 3.1)) / max(0.5, -mv.z), 1.5, 5.5);

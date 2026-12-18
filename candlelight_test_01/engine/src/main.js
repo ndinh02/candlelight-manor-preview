@@ -1204,6 +1204,19 @@ async function init() {
   window.__MANOR__.giveItem = (id) => puzzle.give(id);
   window.__MANOR__.puzzle = puzzle;
   import('./portraitClue.js').then((m) => { window.__MANOR__.portraitClue = m.portraitClueState; window.__MANOR__.portraitReveal = m.revealAmount; });
+  // Test hook: the held object's bounds on screen, in normalised device coordinates (-1..1), or null when nothing is held.
+  window.__MANOR__.heldScreenBox = () => {
+    const obj = held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null;
+    if (!obj) return null;
+    camera.updateMatrixWorld(); obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    for (let i = 0; i < 8; i++) {
+      const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
+      lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.y); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.y);
+    }
+    return { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] };
+  };
   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
@@ -1348,11 +1361,24 @@ async function init() {
       const swayY = Math.abs(Math.cos(walkCycle)) * 0.010 + Math.cos(t * 1.9) * 0.003;
 
       // Zooming narrows the view, so the hand moves in with it and stays at the same spot on screen.
+      // The hand sits well off the view axis (a flame next to the eye hides its own shadows behind the casters), but never
+      // past a fixed share of the half-view: at a narrow field of view or a narrow window the old fixed offset
+      // (0.41 m right, 0.31 m down) fell outside the picture or under the control panel.
+      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / camera.zoom;
+      const halfW = halfH * camera.aspect;
+      // A narrow lens or a narrow window makes anything held look huge or cuts it off, so the hand backs off to keep the
+      // same share of the view (reference: 55 degrees at 16:9), up to 1.2 m.
+      const handDist = Math.min(1.2, 0.50 * Math.max(1, 0.52 / halfH, 0.92 / halfW));
+      // Anchored 44% of the half-width to the right, and 95% of the half-height down (the old 55% plus another 20% of the
+      // screen height): held items live in the lower right and are not in the middle of the picture. Their base touches the
+      // bottom edge, as a viewmodel does.
+      const HAND_NDC_X = 0.44, HAND_NDC_Y = 0.95;
+      const handRight = Math.min(0.41 / camera.zoom, HAND_NDC_X * halfW * handDist);
+      const handDown = HAND_NDC_Y * halfH * handDist;
       const basePos = camera.position.clone()
-        // Held well off the view axis: a flame next to the eye hides its own shadows behind the casters.
-        .addScaledVector(camDir, 0.50)
-        .addScaledVector(camRight, (0.41 + swayX) / camera.zoom)
-        .addScaledVector(camUp, (-0.31 + swayY) / camera.zoom);
+        .addScaledVector(camDir, handDist)
+        .addScaledVector(camRight, handRight + swayX / camera.zoom)
+        .addScaledVector(camUp, -handDown + swayY / camera.zoom);
 
       handheld.root.position.copy(basePos);
       handheld.root.rotation.set(0, yaw - 0.35, 0); // Chamberstick always stays upright due to gravity!

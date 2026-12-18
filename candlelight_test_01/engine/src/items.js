@@ -343,15 +343,15 @@ export function buildItems(materials, sharedUniforms, candleSource) {
     {
       id: 'letter', name: 'Sealed letter',
       text: 'Heavy paper, closed with red wax. Someone has already lifted the seal once and pressed it back down.',
-      read: 'If you are reading this, the house is empty again.\n\nLeave the chandelier where it fell. I have tried to have it moved three times, and three times the men would not come back a second day.\n\nThe watch on the mantel is correct. Do not wind it.\n\nThe bust that bows to the fire I had left faceless. Its mason signed his work where only the work can see.\n\nAnd she, in the gilt frame, keeps a secret in her paint. She gives it to no light that meets her squarely, only to one that comes at her sideways, the way the evening used to.',
-      onRead: () => clueOnce(CLUE.letter, 'What the owner left', 'A worried hand asks you to leave the chandelier and the watch as they are. It speaks of a faceless bust that bows to the fire, signed where only the work can see, and of the sitter in the gilt frame, who gives her secret only to a light that comes at her sideways.'),
+      read: 'To whoever the house shuts in next,\n\nI stood where you stand, and I got out. Take heart: the way opens.\n\nThe night it shut, the chandelier came down in the hall. I left it where it fell. Three times I sent for men to clear it, and three times they would not come back a second day.\n\nThe house will not be forced. It wants to be read.\n\nMy mason signed all he cut, but never where a visitor would look. One bust he left faceless, leaning toward the fire as if to listen. Ask it where he signed.\n\nMy wife, in the gilt frame, keeps a secret in her paint. She gives it to no light that meets her squarely, only to one that comes at her sideways, as the evening used to cross that wall.\n\nThe watch on the mantel stopped the hour the door shut. Leave it be. It is the only honest clock in the house.\n\nGo gently.\n\u2014 the last to leave',
+      onRead: () => clueOnce(CLUE.letter, 'What the last one left', 'Someone who got out says the house wants to be read, not forced. They point to a faceless bust leaning toward the fire, whose mason signed where no visitor looks, and to the lady in the gilt frame, who gives her secret only to a light that comes at her sideways.'),
       object: buildLetter(materials), place: { pos: [5.25, 0.668, -2.05], rotY: 0.3 },
       view: { yaw: 0.25, pitch: 1.05 },
     },
     {
       id: 'watch', name: 'Pocket watch',
       text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
-      onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel has stopped short of midnight, and the letter swears it is still correct.'),
+      onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel stopped the hour the door shut. The letter calls it the only honest clock in the house.'),
       object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
       view: { yaw: 0, pitch: 1.25 },
     },
