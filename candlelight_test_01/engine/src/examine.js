@@ -57,7 +57,9 @@ export function createExaminer(renderer, sharedUniforms) {
   /** Copy of `source` (shared geometry, shared materials), centred on the origin, scaled to a unit sphere. */
   function prepare(source, record = false) {
     // Parts that live elsewhere in the room but belong to this object (a lamp's glowing bulb).
-    const parts = [source, ...(source.userData.examineExtras ?? [])];
+    // An object may be shown through an off-scene `examineProxy` (same geometry and materials, posed upright).
+    const shown = source.userData.examineProxy ?? source;
+    const parts = [shown, ...(source.userData.examineExtras ?? [])];
     const holder = new THREE.Group();
     const originals = [];
     for (const part of parts) {
@@ -91,14 +93,27 @@ export function createExaminer(renderer, sharedUniforms) {
 
   let open = false;
   let fade = 0;
-  let yaw = 0, pitch = 0, dist = 5, distTarget = 5;
+  let dist = 5, distTarget = 5;
+  // Free trackball orientation: drags turn the object about the screen's own axes, so it can be turned over.
+  const orient = new THREE.Quaternion();
+  const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
+  const qStep = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  let rootCopy = null;
+  // Underside watch: an optional callback fired once each time the object's base faces the camera for a moment.
+  let undersideCb = null, undersideHeld = 0, undersideArmed = true;
 
   function show(source, view = {}) {
     pivot.clear();
     disposeGlows();
-    pivot.add(prepare(source, true));
-    yaw = view.yaw ?? 0.5;
-    pitch = view.pitch ?? 0.28;
+    const wrap = prepare(source, true);
+    pivot.add(wrap);
+    rootCopy = wrap.children[0].children[0];
+    // Same starting pose as the old yaw/pitch (Euler XYZ) view.
+    orient.setFromEuler(euler.set(view.pitch ?? 0.28, view.yaw ?? 0.5, 0, 'XYZ'));
+    undersideCb = null;
+    undersideHeld = 0;
+    undersideArmed = true;
     distTarget = 4.6;
     dist = 5.6;
     open = true;
@@ -106,11 +121,45 @@ export function createExaminer(renderer, sharedUniforms) {
 
   function hide() {
     open = false;
+    undersideCb = null;
   }
 
   function rotate(dx, dy) {
-    yaw += dx * 0.008;
-    pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.008));
+    qStep.setFromAxisAngle(AXIS_Y, dx * 0.008);
+    orient.premultiply(qStep);
+    qStep.setFromAxisAngle(AXIS_X, dy * 0.008);
+    orient.premultiply(qStep).normalize();
+  }
+
+  /** Call `fn` each time the object's underside has faced the camera for about 0.4 s. */
+  function watchUnderside(fn) {
+    undersideCb = fn;
+    undersideHeld = 0;
+    undersideArmed = true;
+  }
+
+  /** Hide the live close-up copy of an object (the room's original is untouched). */
+  function hideLive(obj) {
+    const meshes = new Set();
+    obj.traverse((o) => { if (o.isMesh) meshes.add(o); });
+    for (const [src, copy] of pairs) if (meshes.has(src)) copy.visible = false;
+  }
+
+  const downVec = new THREE.Vector3();
+  function trackUnderside(dt) {
+    if (!undersideCb || !rootCopy) return;
+    // The object's own down vector, in view space: toward the camera (+z) means the base is showing.
+    downVec.set(0, -1, 0).applyQuaternion(rootCopy.quaternion).applyQuaternion(orient);
+    if (downVec.z > 0.6) {
+      undersideHeld += dt;
+      if (undersideHeld >= 0.4 && undersideArmed) {
+        undersideArmed = false;
+        undersideCb();
+      }
+    } else {
+      undersideHeld = 0;
+      if (downVec.z < 0.3) undersideArmed = true;
+    }
   }
 
   function zoom(deltaY) {
@@ -143,7 +192,8 @@ export function createExaminer(renderer, sharedUniforms) {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     camera.position.set(0, 0, dist * Math.max(1, 1 / camera.aspect));
-    pivot.rotation.set(pitch, yaw, 0, 'XYZ');
+    pivot.quaternion.copy(orient);
+    trackUnderside(dt);
     renderer.clearDepth();
     drawStudio(scene, camera);
   }
@@ -208,5 +258,5 @@ export function createExaminer(renderer, sharedUniforms) {
     return stats;
   }
 
-  return { show, hide, rotate, zoom, render, icon, audit, isOpen: () => open };
+  return { show, hide, rotate, zoom, render, icon, audit, watchUnderside, hideLive, isOpen: () => open };
 }

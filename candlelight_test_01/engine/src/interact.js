@@ -133,9 +133,11 @@ export function createInteraction({
   const cardName = el('h2');
   const cardText = el('p', 'ix-text');
   const cardRead = el('p', 'ix-read');
+  const cardNote = el('p', 'ix-note');
+  cardNote.hidden = true;
   const cardActions = el('div', 'ix-actions');
   const cardHint = el('p', 'ix-hint', 'Drag to rotate · Scroll to zoom · Esc to close');
-  card.append(cardName, cardText, cardRead, cardActions, cardHint);
+  card.append(cardName, cardText, cardRead, cardNote, cardActions, cardHint);
   layer.append(glintLayer, label, zoomBadge, card);
   hud.append(layer);
 
@@ -290,8 +292,34 @@ export function createInteraction({
       actions.push(button('Take', () => { close(); onTake(def); }, true));
     }
     for (const a of extra) actions.push(button(a.text, () => { close(); a.run(); }, a.primary));
-    actions.push(button('Close', close));
+    const closeBtn = button('Close', close);
+    actions.push(closeBtn);
     cardActions.replaceChildren(...actions);
+    cardNote.textContent = '';
+    cardNote.hidden = true;
+    examiner.watchUnderside(null);
+    if (def.onUnderside) {
+      // Hook for objects with something on their underside. It may set a line on the card and add buttons
+      // that keep the card open; the hook decides what is new.
+      const dynamic = new Map();
+      const api = {
+        note(text) { cardNote.textContent = text; cardNote.hidden = !text; },
+        action(key, text, run, primary = false) {
+          dynamic.get(key)?.remove();
+          const b = button(text, run, primary);
+          dynamic.set(key, b);
+          cardActions.insertBefore(b, closeBtn);
+        },
+        removeAction(key) {
+          const b = dynamic.get(key);
+          if (b && document.activeElement === b) closeBtn.focus();
+          b?.remove();
+          dynamic.delete(key);
+        },
+        hide(obj) { examiner.hideLive(obj); },
+      };
+      examiner.watchUnderside(() => def.onUnderside(api));
+    }
     card.classList.add('on');
     sound.play('examine-open');
     refreshGlints();
