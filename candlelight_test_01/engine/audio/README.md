@@ -17,6 +17,7 @@ No code changes are needed. An event with no file is silent.
 | `bag-close` | The bag closes | under 1 s |
 | `equip-candle` | The candle comes into the hand | about 1 s (a match strike) |
 | `equip-flashlight` | The torch comes into the hand | under 0.5 s (a switch click) |
+| `equip-lantern` | The lantern comes into the hand | about 1 s (a match strike, or a wick-winder squeak) |
 
 Example `sounds.json`:
 
