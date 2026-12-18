@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { createManorSurfaceMaterial } from './shaders.js';
+import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
 
 /**
  * Props the player can pick up. All geometry is built here from primitives; each build function
@@ -140,6 +141,169 @@ export function buildFlashlight(m) {
   return g;
 }
 
+/**
+ * Lantern glass: nearly clear, with a pale rim sheen. When `lit` (or while the examine view draws, uStudio)
+ * the flame inside warms the glass. Uses the room's own shared uniforms, so nothing new reaches the shaders.
+ */
+function createLanternGlassMaterial(sharedUniforms, lit) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms, uLit: { value: lit ? 1 : 0 } },
+    vertexShader: /* glsl */ `
+      out vec3 vNormal;
+      out vec3 vViewDir;
+      out float vH;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        vH = clamp((position.y - 0.062) / 0.145, 0.0, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uStudio;
+      uniform float uLit;
+      in vec3 vNormal;
+      in vec3 vViewDir;
+      in float vH;
+      out vec4 fragColor;
+      void main() {
+        float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float lit = max(uLit, uStudio);
+        // Cold glass: a faint cool sheen at grazing angles. Lit glass: warm, brightest around the flame.
+        vec3 col = vec3(0.30, 0.34, 0.33) * (0.10 + 0.9 * pow(rim, 3.0));
+        float near = exp(-pow((vH - 0.20) * 3.2, 2.0));
+        col += lit * vec3(1.0, 0.52, 0.16) * (0.18 + 0.55 * near + 0.35 * rim);
+        float a = 0.05 + 0.50 * pow(rim, 3.0) + lit * (0.10 + 0.20 * near);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
+        fragColor = vec4(col, clamp(a, 0.0, 0.85));
+      }
+    `,
+  });
+}
+
+/**
+ * Steady lamp flame: soft-edged, blue at the root, orange, then a cream core. Additive. Its own small
+ * shader (not the candle's, which needs per-flame vertex attributes and has no examine branch).
+ */
+function createLanternFlameMaterial(sharedUniforms) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { ...sharedUniforms },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      out float vH;
+      out float vViewDot;
+      void main() {
+        float h = uv.y;
+        vec3 p = position;
+        p.y *= 1.0 + 0.03 * sin(uTime * 4.1) + 0.02 * sin(uTime * 9.7);
+        p.x += 0.0008 * sin(uTime * 3.3 + 1.0) * h;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vec3 wn = normalize(mat3(modelMatrix) * normal);
+        vViewDot = abs(dot(wn, normalize(cameraPosition - wp.xyz)));
+        vH = h;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uStudio;
+      in float vH;
+      in float vViewDot;
+      out vec4 fragColor;
+      void main() {
+        float radial = pow(clamp(vViewDot, 0.0, 1.0), 0.8);
+        float core = smoothstep(0.35, 0.95, vViewDot);
+        float blue = (1.0 - smoothstep(0.05, 0.22, vH));
+        float orange = smoothstep(0.04, 0.2, vH) * (1.0 - smoothstep(0.8, 1.0, vH));
+        float cream = smoothstep(0.2, 0.45, vH) * (1.0 - smoothstep(0.62, 0.9, vH)) * core * core;
+        vec3 col = vec3(0.2, 0.4, 3.2) * blue * 0.7
+                 + vec3(6.5, 2.0, 0.12) * orange * radial
+                 + vec3(11.0, 6.5, 1.6) * cream;
+        float a = clamp(orange * radial * 0.85 + blue * 0.5, 0.0, 1.0);
+        if (uStudio > 0.5) col = pow(col / (1.0 + col * 0.30), vec3(1.0 / 2.2));
+        fragColor = vec4(col, a);
+      }
+    `,
+  });
+}
+
+/**
+ * Brass hurricane oil lantern, standing on y = 0 and about 0.29 m tall. `lit` makes a version for the hand:
+ * flame on, warm glass. The placed one is cold; its flame is hidden in the room and the examine view
+ * (which shows every part) lights it, so the close-up and the bag icon show the lantern burning.
+ * `flameY` is the height of the flame's centre, where the held light sits.
+ */
+export const LANTERN_FLAME_Y = 0.112;
+export function buildLantern(m, sharedUniforms, lit = false) {
+  const g = new THREE.Group();
+  const lathe = (pts, mat, seg = 36) =>
+    new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
+
+  // Oil font: flat foot, round belly, shoulder carrying the glass seat.
+  g.add(lathe([
+    [0, 0], [0.056, 0], [0.060, 0.004], [0.060, 0.010], [0.056, 0.017], [0.057, 0.030], [0.054, 0.042],
+    [0.046, 0.051], [0.044, 0.056], [0.044, 0.064], [0.039, 0.066], [0.033, 0.062], [0.0, 0.060],
+  ], m.antiqueBrass));
+  // Filler cap on the shoulder and the wick-winder knob.
+  g.add(mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), m.antiqueBrass, [0.036, 0.0525, 0.0], [0, 0, 0.5]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.005, 14), m.antiqueBrass, [-0.058, 0.032, 0], [0, 0, Math.PI / 2]));
+  // Burner and wick.
+  g.add(mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.016, 20), m.ormoluMetal, [0, 0.070, 0]));
+  g.add(mesh(new THREE.BoxGeometry(0.016, 0.012, 0.0025), m.wroughtIron, [0, 0.082, 0]));
+
+  // Glass: bulb below, straight chimney above.
+  const glass = lathe([
+    [0.033, 0.062], [0.038, 0.072], [0.044, 0.088], [0.047, 0.105], [0.043, 0.125], [0.033, 0.145],
+    [0.027, 0.165], [0.026, 0.190], [0.028, 0.209],
+  ], createLanternGlassMaterial(sharedUniforms, lit), 40);
+  glass.renderOrder = 1;
+  g.add(glass);
+
+  // Four tapered brass ribs from the font to the cap.
+  const bottom = new THREE.Vector3(), top = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 4 + (k * Math.PI) / 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    bottom.set(c * 0.056, 0.058, s * 0.056);
+    top.set(c * 0.038, 0.214, s * 0.038);
+    d.subVectors(top, bottom);
+    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, d.length(), 8), m.antiqueBrass);
+    rib.position.copy(bottom).addScaledVector(d, 0.5);
+    rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    g.add(rib);
+  }
+
+  // Cap with a vent chimney, and the bail handle.
+  g.add(lathe([
+    [0.030, 0.208], [0.041, 0.210], [0.041, 0.217], [0.036, 0.222], [0.028, 0.234], [0.018, 0.246],
+    [0.013, 0.250], [0.013, 0.258], [0.019, 0.262], [0.0, 0.262],
+  ], m.antiqueBrass));
+  const bail = mesh(new THREE.TorusGeometry(0.040, 0.0034, 6, 28, Math.PI), m.wroughtIron, [0, 0.222, 0]);
+  bail.scale.y = 1.5;
+  g.add(bail);
+  for (const sx of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.0062, 8, 6), m.antiqueBrass, [sx * 0.040, 0.222, 0]));
+
+  // Flame. Additive, so it is drawn after the glass.
+  const flame = new THREE.Mesh(buildSlenderFlameGeometry(), createLanternFlameMaterial(sharedUniforms));
+  flame.position.set(0, 0.090, 0);
+  flame.scale.set(1.15, 1.0, 1.15);
+  flame.renderOrder = 2;
+  flame.visible = lit;
+  g.add(flame);
+  return g;
+}
+
 export function buildItems(materials, sharedUniforms, candleSource) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
   const defs = [
@@ -153,6 +317,12 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       text: 'A heavy brass torch with a knurled grip. A narrow beam that reaches much further than a candle.',
       object: buildFlashlight(materials), place: { pos: [7.20, 0.787, -7.93], rotY: 0.55 },
       view: { yaw: -0.7, pitch: 0.35 },
+    },
+    {
+      id: 'lantern', name: 'Oil lantern', equip: 'lantern',
+      text: 'A brass hurricane lantern with a glass globe and a wrought handle. A steady, yellow light that reaches across a room and barely flickers.',
+      object: buildLantern(materials, sharedUniforms), place: { pos: [6.55, 0.786, -8.52], rotY: -0.4 },
+      view: { yaw: 0.6, pitch: 0.22 },
     },
     {
       id: 'key', name: 'Brass key',

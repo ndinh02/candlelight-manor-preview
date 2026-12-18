@@ -5,7 +5,7 @@ import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import { buildContactShadows } from './contactShadows.js';
 import { buildWalkMap } from './walk.js';
 import { createPanel } from './panel.js';
-import { buildItems, buildFlashlight } from './items.js';
+import { buildItems, buildFlashlight, buildLantern, LANTERN_FLAME_Y } from './items.js';
 import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
@@ -695,9 +695,10 @@ async function init() {
   let yaw = 0;
   let pitch = 0;
   let activeViewpoint = 0;
-  let held = null;         // null | 'candle' | 'flashlight'
+  let held = null;         // null | 'candle' | 'flashlight' | 'lantern'
   let lastHeld = 'candle'; // what F brings back
   let heldTorch = null;
+  let heldLantern = null;
   let interact = null;
   let bag = null;
   const sound = createSound();
@@ -814,6 +815,7 @@ async function init() {
     handheld.root.visible = held === 'candle';
     handheld.flameHolder.visible = held === 'candle';
     if (heldTorch) heldTorch.visible = held === 'flashlight';
+    if (heldLantern) heldLantern.visible = held === 'lantern';
     bag?.refresh();
     updateHUD();
   }
@@ -912,6 +914,7 @@ async function init() {
     setShadows,
     setContactShadows,
     setHandheld,
+    setHeld,
     setExposure,
     toggleHUD: (show) => {
       document.getElementById('hud')?.classList.toggle('hidden', !show);
@@ -1088,12 +1091,15 @@ async function init() {
   heldTorch = buildFlashlight(materials);
   heldTorch.visible = false;
   opaqueScene.add(heldTorch);
+  heldLantern = buildLantern(materials, sharedUniforms, true);
+  heldLantern.visible = false;
+  opaqueScene.add(heldLantern);
 
   const examiner = createExaminer(renderer, sharedUniforms);
   const hudRoot = document.getElementById('hud');
   interact = createInteraction({
     renderer, camera, canvas, scene: opaqueScene, opaqueHDR, hud: hudRoot, examiner, sound,
-    ignore: [handheld.root, heldTorch],
+    ignore: [handheld.root, heldTorch, heldLantern],
     isBagOpen: () => !!bag?.isOpen(),
     onTake: (def) => {
       if (!bag.add(def)) return;
@@ -1333,6 +1339,15 @@ async function init() {
         hFlameWorld = basePos.clone().addScaledVector(aim, 0.13);
         sharedUniforms.uHandDir.value.copy(aim);
         handFlux = new THREE.Vector3(1.0, 0.80, 0.52).multiplyScalar(11.0 * handScale);
+      } else if (held === 'lantern') {
+        // Hangs from its bail: it sways a little with the walk, upright otherwise.
+        heldLantern.position.copy(basePos).y += 0.05;
+        heldLantern.rotation.set(Math.sin(t * 1.3) * 0.012 + swayY * 1.5, yaw - 0.35, swayX * 2.2, 'YXZ');
+        hFlameWorld = heldLantern.position.clone();
+        hFlameWorld.y += LANTERN_FLAME_Y;
+        // Steadier, more yellow and a little stronger than the candle.
+        const lFlicker = 1.0 + 0.022 * Math.sin(t * 3.1 + 0.6) + 0.012 * Math.sin(t * 8.3);
+        handFlux = new THREE.Vector3(1.0, 0.47, 0.12).multiplyScalar(4.5 * handScale * lFlicker);
       } else {
         hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
         const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
