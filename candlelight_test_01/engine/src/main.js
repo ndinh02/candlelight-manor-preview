@@ -10,6 +10,8 @@ import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
 import { createSound } from './sound.js';
+import { buildDoor } from './puzzleProps.js';
+import { createPuzzle, loadProgress } from './puzzle.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -701,6 +703,9 @@ async function init() {
   let heldLantern = null;
   let interact = null;
   let bag = null;
+  let puzzle = null;
+  // Anything that takes over the screen and keys: the bag, or the brass box's dial panel.
+  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal();
   const sound = createSound();
   let giEnabled = true;
   let re4Mood = true;
@@ -780,7 +785,7 @@ async function init() {
   let lastX = 0, lastY = 0;
 
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || interact?.isExamining() || bag?.isOpen()) return;
+    if (e.button !== 0 || interact?.isExamining() || uiOpen()) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -798,7 +803,7 @@ async function init() {
     }
   });
   canvas.addEventListener('dblclick', () => {
-    if (interact?.isExamining() || bag?.isOpen() || interact?.isHovering()) return;
+    if (interact?.isExamining() || uiOpen() || interact?.isHovering()) return;
     canvas.requestPointerLock?.();
   });
 
@@ -847,7 +852,7 @@ async function init() {
     // macOS never sends keyup for keys that are held while Cmd is down.
     if (e.key === 'Meta') { keys.clear(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
-    if (interact?.handleKey(e) || bag?.handleKey(e)) { keys.clear(); return; }
+    if (puzzle?.handleKey(e) || interact?.handleKey(e) || bag?.handleKey(e)) { keys.clear(); return; }
     // Movement tracks physical keys (e.code) so WASD works on any layout; letter shortcuts use e.key.
     keys.add(e.code);
     const k = e.key.toLowerCase();
@@ -1081,13 +1086,19 @@ async function init() {
     handheld.root.visible = prevHandVis;
   }
 
+  // The hall's locked door goes in before the walk map so it is solid. (The leaf is not rebuilt when it opens.)
+  const hallDoor = buildDoor(materials);
+  opaqueScene.add(hallDoor.group);
+
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
   const items = buildItems(materials, sharedUniforms, handheld.root);
-  for (const def of items) if (def.place) opaqueScene.add(def.object);
+  const progress = loadProgress();
+  // Things the player already took in an earlier visit are not placed again.
+  for (const def of items) if (def.place && !progress.bag.includes(def.id)) opaqueScene.add(def.object);
   heldTorch = buildFlashlight(materials);
   heldTorch.visible = false;
   opaqueScene.add(heldTorch);
@@ -1100,12 +1111,13 @@ async function init() {
   interact = createInteraction({
     renderer, camera, canvas, scene: opaqueScene, opaqueHDR, hud: hudRoot, examiner, sound,
     ignore: [handheld.root, heldTorch, heldLantern],
-    isBagOpen: () => !!bag?.isOpen(),
+    isBagOpen: uiOpen,
     onTake: (def) => {
       if (!bag.add(def)) return;
       opaqueScene.remove(def.object);
       interact.removeTarget(def.object);
       sound.play('pickup');
+      puzzle?.onTaken(def);
     },
   });
   const examinable = [];
@@ -1116,9 +1128,16 @@ async function init() {
     getEquipped: () => held,
     equip: setHeld,
     examine: interact.examine,
-    isBlocked: () => interact.isExamining(),
+    isBlocked: () => interact.isExamining() || !!puzzle?.isModal(),
+    canUse: (def) => !!puzzle?.hasUse(def.id),
+    onUse: (def) => puzzle.beginUse(def),
   });
   for (const def of items) if (def.startInBag) bag.add(def, false);
+  for (const id of progress.bag) {
+    const def = items.find((d) => d.id === id);
+    if (def && !def.startInBag) bag.add(def, false);
+  }
+  puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress });
 
   const DEFAULTS = {
     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
@@ -1159,6 +1178,7 @@ async function init() {
     }),
     set: (key, value) => { setters[key](value); updateHUD(); },
     goTo: applyViewpoint,
+    newGame: () => puzzle.newGame(),
     reset: () => {
       setHeld(null);
       for (const [key, value] of Object.entries(DEFAULTS)) {
@@ -1177,6 +1197,9 @@ async function init() {
     return [(p.x + 1) * 0.5 * window.innerWidth, (1 - p.y) * 0.5 * window.innerHeight];
   };
   window.__MANOR__.examineAudit = () => interact.audit();
+  window.__MANOR__.puzzleState = () => puzzle.snapshot();
+  window.__MANOR__.giveItem = (id) => puzzle.give(id);
+  window.__MANOR__.puzzle = puzzle;
   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
@@ -1220,7 +1243,7 @@ async function init() {
     if (keys.has('KeyS')) move.sub(forward);
     if (keys.has('KeyD')) move.add(right);
     if (keys.has('KeyA')) move.sub(right);
-    if (interact.isExamining() || bag.isOpen()) move.set(0, 0, 0);
+    if (interact.isExamining() || uiOpen()) move.set(0, 0, 0);
     const moving = move.lengthSq() > 0;
     const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3.2 : 1.75;
     if (moving) move.normalize().multiplyScalar(speed);
@@ -1283,6 +1306,7 @@ async function init() {
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
     camera.updateMatrixWorld();
+    puzzle.update(dt);
     interact.update(dt, keys);
 
     sharedUniforms.uTime.value = t;

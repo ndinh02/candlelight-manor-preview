@@ -105,6 +105,20 @@ export function createPanel(root, api) {
   const reset = el('button', { type: 'button', class: 'cp-reset', text: 'Reset everything' });
   reset.addEventListener('click', () => { api.reset(); release(reset); });
 
+  // New game: wipes saved puzzle progress. A second click within a few seconds confirms.
+  const newGame = el('button', { type: 'button', class: 'cp-newgame', text: 'New game' });
+  let armed = 0;
+  newGame.addEventListener('click', () => {
+    if (!armed) {
+      newGame.textContent = 'Click again to start over';
+      armed = setTimeout(() => { armed = 0; newGame.textContent = 'New game'; }, 4000);
+      release(newGame);
+      return;
+    }
+    clearTimeout(armed);
+    api.newGame();
+  });
+
   const close = el('button', { type: 'button', class: 'cp-close', 'aria-label': 'Hide controls', text: '›' });
   const open = el('button', { type: 'button', class: 'cp-open', 'aria-label': 'Show controls' }, [
     el('span', { text: '‹' }), el('span', { text: 'Controls' }),
@@ -126,6 +140,7 @@ export function createPanel(root, api) {
       section('Developer', [el('label', { class: 'cp-select' }, [el('span', { text: 'Render pass (V)' }), passSelect])], false),
       section('Keys', KEYS.map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])), false),
       reset,
+      newGame,
     ]),
   ]);
   root.append(panel, open);

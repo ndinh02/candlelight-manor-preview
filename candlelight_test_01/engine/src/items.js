@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { createManorSurfaceMaterial } from './shaders.js';
 import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
+import { ITEM } from './puzzleConfig.js';
+import { buildPick } from './pickModel.js';
 
 /**
  * Props the player can pick up. All geometry is built here from primitives; each build function
@@ -325,9 +327,10 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       view: { yaw: 0.6, pitch: 0.22 },
     },
     {
-      id: 'key', name: 'Brass key',
-      text: 'A small key with a double bow. The teeth are worn bright, so it was used often. Nothing here has a lock yet.',
-      object: buildKey(materials), place: { pos: [7.50, 0.787, -7.97], rotY: -0.7 },
+      // No `place`: the key is the brass box's reward (puzzle.js sets its place when the lid opens).
+      id: ITEM.key, name: 'Brass key',
+      text: 'A small key with a double bow. The teeth are worn bright, so it was used often.',
+      object: buildKey(materials),
       view: { yaw: 0.2, pitch: 1.0 },
     },
     {
@@ -342,6 +345,12 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
       object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
       view: { yaw: 0, pitch: 1.25 },
+    },
+    {
+      // Given through the manor:give event (the bust), never lying around.
+      id: ITEM.pick, name: 'Brass pick',
+      text: 'A slim brass pick with a ring handle and a hooked tip. Made for a small, plain lock.',
+      object: buildPick(materials), view: { yaw: 0.3, pitch: 1.0 },
     },
   ];
   for (const def of defs) {

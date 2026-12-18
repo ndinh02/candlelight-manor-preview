@@ -6,6 +6,7 @@
 export const SOUND_EVENTS = [
   'ambience', 'footstep', 'pickup', 'examine-open', 'examine-close',
   'bag-open', 'bag-close', 'equip-candle', 'equip-flashlight', 'equip-lantern',
+  'door-locked', 'pick-use', 'drawer-open', 'dial-click', 'box-wrong', 'box-open', 'key-turn', 'door-open', 'note-added',
 ];
 const LOOPS = new Set(['ambience']);
 const STORE = 'manor-sound';

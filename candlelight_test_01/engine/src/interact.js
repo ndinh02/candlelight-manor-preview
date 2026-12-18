@@ -150,6 +150,7 @@ export function createInteraction({
   let zoomTarget = 1;
   let sincePick = 1, sinceGlint = 1;
   let glints = [];
+  let useMode = null;      // { label, apply(hit), cancel() } while the player is using an item on the world
   const seen = new Set();
   const ray = new THREE.Raycaster();
   const occRay = new THREE.Raycaster();
@@ -163,6 +164,15 @@ export function createInteraction({
       const sphere = box.setFromObject(root, true).getBoundingSphere(new THREE.Sphere());
       return { root, def: root.userData.examine, sphere };
     });
+  }
+
+  /** Adds one more target at runtime (the puzzle's door, drawer and box). Call again to refresh its bounds. */
+  function addTarget(root) {
+    if (targets.some((t) => t.root === root)) removeTarget(root);
+    root.updateWorldMatrix(true, true);
+    const sphere = box.setFromObject(root, true).getBoundingSphere(new THREE.Sphere());
+    targets.push({ root, def: root.userData.examine, sphere });
+    sinceGlint = 1;
   }
 
   function removeTarget(root) {
@@ -247,13 +257,19 @@ export function createInteraction({
   }
 
   function updateLabel() {
-    const show = hovered && !examiner.isOpen() && !isBagOpen();
+    const modal = examiner.isOpen() || isBagOpen();
+    const show = !modal && (hovered || useMode);
     label.classList.toggle('on', !!show);
-    canvas.style.cursor = examiner.isOpen() ? 'grab' : show && hovered.inReach ? 'pointer' : '';
+    canvas.style.cursor = examiner.isOpen() ? 'grab' : show && hovered?.inReach ? 'pointer' : '';
     if (!show) return;
-    label.classList.toggle('far', !hovered.inReach);
-    labelName.textContent = hovered.def.name;
-    labelAction.textContent = hovered.inReach ? 'Examine · E' : 'Move closer';
+    label.classList.toggle('far', !!hovered && !hovered.inReach);
+    if (useMode) {
+      labelName.textContent = useMode.label(hovered);
+      labelAction.textContent = !hovered ? 'Esc to cancel' : hovered.inReach ? 'Click or E' : 'Move closer';
+    } else {
+      labelName.textContent = hovered.def.name;
+      labelAction.textContent = hovered.inReach ? `${hovered.def.verb ?? 'Examine'} · E` : 'Move closer';
+    }
     const locked = document.pointerLockElement === canvas;
     const x = locked ? window.innerWidth / 2 : mouseX;
     const y = locked ? window.innerHeight / 2 : mouseY;
@@ -270,6 +286,8 @@ export function createInteraction({
   }
 
   function examine(root, def, extra = []) {
+    // Puzzle props can take over the click (a locked door, a box with dials) and answer without a card.
+    if (def.activate && !extra.length && def.activate(def, root)) { seen.add(def); return; }
     document.exitPointerLock?.();
     seen.add(def);
     hovered = null;
@@ -328,6 +346,7 @@ export function createInteraction({
     press = null;
     if (!click || e.button !== 0 || e.target !== canvas || examiner.isOpen() || isBagOpen()) return;
     const hit = pick();
+    if (useMode) { if (hit?.inReach) useMode.apply(hit); return; }
     if (hit?.inReach) examine(hit.root, hit.def);
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -348,8 +367,10 @@ export function createInteraction({
       if (e.code === 'Escape' || (e.code === 'KeyE' && !e.repeat)) close();
       return e.code !== 'Tab';
     }
+    if (useMode && e.code === 'Escape') { useMode.cancel(); return true; }
     if (e.code === 'KeyE' && !e.repeat && !isBagOpen() && hovered?.inReach) {
-      examine(hovered.root, hovered.def);
+      if (useMode) useMode.apply(hovered);
+      else examine(hovered.root, hovered.def);
       return true;
     }
     return false;
@@ -357,6 +378,7 @@ export function createInteraction({
 
   function update(dt, keys) {
     const modal = examiner.isOpen() || isBagOpen();
+    if (modal && useMode) useMode.cancel();
     const want = modal ? 1 : Math.max(zoomTarget, holdZoom || keys.has('KeyZ') ? HOLD_ZOOM : 1);
     if (Math.abs(camera.zoom - want) > 0.0005) {
       camera.zoom += (want - camera.zoom) * (1 - Math.exp(-dt * 10));
@@ -389,7 +411,9 @@ export function createInteraction({
   }
 
   return {
-    setTargets, removeTarget, handleKey, update, render, examine, close,
+    setTargets, addTarget, removeTarget, handleKey,
+    setUseMode: (mode) => { useMode = mode; },
+    getHovered: () => hovered, update, render, examine, close,
     isExamining: examiner.isOpen,
     audit: () => examiner.audit(),
     isHovering: () => !!hovered?.inReach,

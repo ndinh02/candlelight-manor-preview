@@ -12,25 +12,36 @@ function el(tag, cls, text) {
   return node;
 }
 
-export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, examine, isBlocked }) {
+export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, examine, isBlocked, canUse, onUse }) {
   const items = [];
   let selected = null;
   let open = false;
+  let tab = 'items';     // 'items' | 'notes'
+  let notes = [];        // [{ id, title, text }], oldest first
+  let unseenNotes = false;
 
   const root = el('div', 'bag');
   const chip = el('button', 'bag-chip');
   chip.type = 'button';
-  const toast = el('div', 'bag-toast');
+  const toasts = el('div', 'bag-toasts');
+  toasts.setAttribute('role', 'status');
   const panel = el('aside', 'bag-panel');
   const header = el('header');
   const closeBtn = el('button', 'bag-close', '×');
   closeBtn.type = 'button';
   closeBtn.setAttribute('aria-label', 'Close bag');
-  header.append(el('h2', '', 'Bag'), closeBtn);
+  const tabs = el('div', 'bag-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabItems = el('button', 'bag-tab', 'Items');
+  const tabNotes = el('button', 'bag-tab', 'Notes');
+  for (const b of [tabItems, tabNotes]) { b.type = 'button'; b.setAttribute('role', 'tab'); }
+  tabs.append(tabItems, tabNotes);
+  header.append(el('h2', '', 'Bag'), tabs, closeBtn);
   const grid = el('div', 'bag-grid');
   const detail = el('div', 'bag-detail');
-  panel.append(header, grid, detail);
-  root.append(chip, toast, panel);
+  const notesView = el('div', 'bag-notes');
+  panel.append(header, grid, detail, notesView);
+  root.append(chip, toasts, panel);
   hud.append(root);
 
   function button(text, onClick, primary = false) {
@@ -52,6 +63,9 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
       return;
     }
     const actions = el('div', 'ix-actions');
+    if (canUse?.(selected)) {
+      actions.append(button('Use', () => { const def = selected; setOpen(false); onUse(def); }, true));
+    }
     for (const a of actionsFor(selected)) {
       actions.append(button(a.text, () => { a.run(); setOpen(false); }, a.primary));
     }
@@ -63,7 +77,28 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     detail.replaceChildren(el('h3', '', selected.name), el('p', '', selected.text), actions);
   }
 
+  function renderNotes() {
+    const list = [...notes].reverse().map((n) => {
+      const card = el('article', 'bag-note');
+      card.append(el('h3', '', n.title), el('p', '', n.text));
+      return card;
+    });
+    notesView.replaceChildren(...(list.length ? list : [el('p', 'bag-empty', 'Nothing noted yet.')]));
+  }
+
+  function renderTabs() {
+    tabItems.setAttribute('aria-selected', String(tab === 'items'));
+    tabNotes.setAttribute('aria-selected', String(tab === 'notes'));
+    tabItems.classList.toggle('on', tab === 'items');
+    tabNotes.classList.toggle('on', tab === 'notes');
+    tabNotes.textContent = notes.length ? `Notes · ${notes.length}` : 'Notes';
+    grid.hidden = detail.hidden = tab !== 'items';
+    notesView.hidden = tab !== 'notes';
+  }
+
   function render() {
+    renderTabs();
+    renderNotes();
     const cells = [];
     for (let i = 0; i < SLOTS; i++) {
       const def = items[i];
@@ -93,7 +128,20 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     grid.replaceChildren(...cells);
     renderDetail();
     chip.replaceChildren(el('span', '', `Bag · ${items.length}`), el('kbd', '', 'Tab'));
+    if (unseenNotes) {
+      const dot = el('i', 'bag-dot');
+      dot.setAttribute('aria-label', 'New note');
+      chip.append(dot);
+    }
   }
+
+  function setTab(next) {
+    tab = next;
+    if (tab === 'notes') unseenNotes = false;
+    render();
+  }
+  tabItems.addEventListener('click', (e) => { setTab('items'); if (e.detail !== 0) tabItems.blur(); });
+  tabNotes.addEventListener('click', (e) => { setTab('notes'); if (e.detail !== 0) tabNotes.blur(); });
 
   function setOpen(on) {
     if (open === on || (on && isBlocked())) return;
@@ -102,6 +150,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     if (open) {
       document.exitPointerLock?.();
       if (!items.includes(selected)) selected = items[0] ?? null;
+      if (tab === 'notes') unseenNotes = false;
       render();
     } else if (panel.contains(document.activeElement)) {
       document.activeElement.blur();
@@ -109,19 +158,41 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     sound.play(open ? 'bag-open' : 'bag-close');
   }
 
-  let toastTimer = 0;
+  /** A short message docked bottom-left above the bag button. Several can stack. */
+  function showToast(text, ms = 2400) {
+    const t = el('div', 'bag-toast', text);
+    toasts.append(t);
+    while (toasts.children.length > 3) toasts.firstChild.remove();
+    requestAnimationFrame(() => t.classList.add('on'));
+    setTimeout(() => {
+      t.classList.remove('on');
+      setTimeout(() => t.remove(), 300);
+    }, ms);
+  }
+
   function add(def, announce = true) {
     if (items.includes(def) || items.length >= SLOTS) return false;
     items.push(def);
     selected = def;
     render();
-    if (announce) {
-      toast.textContent = `${def.name} added to bag`;
-      toast.classList.add('on');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove('on'), 2400);
-    }
+    if (announce) showToast(`${def.name} added to bag`);
     return true;
+  }
+
+  function remove(def) {
+    const i = items.indexOf(def);
+    if (i < 0) return false;
+    items.splice(i, 1);
+    if (selected === def) selected = items[0] ?? null;
+    render();
+    return true;
+  }
+
+  /** Replace the notes list. `fresh` marks a newly arrived note: a dot on the chip until the Notes tab is seen. */
+  function setNotes(list, fresh = false) {
+    notes = list.slice();
+    if (fresh && !(open && tab === 'notes')) unseenNotes = true;
+    render();
   }
 
   chip.addEventListener('click', () => { chip.blur(); setOpen(!open); });
@@ -147,8 +218,10 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
 
   render();
   return {
-    add, handleKey, setOpen, refresh: render,
+    add, remove, handleKey, setOpen, refresh: render, toast: showToast, setNotes,
     isOpen: () => open,
     ids: () => items.map((d) => d.id),
+    noteCount: () => notes.length,
+    hasUnseenNotes: () => unseenNotes,
   };
 }
