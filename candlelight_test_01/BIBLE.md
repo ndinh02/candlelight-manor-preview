@@ -4,7 +4,7 @@
 > **Genre:** Hyper-realistic first-person web browser survival-horror (inspired by *Resident Evil 4 Remake* & *Resident Evil Village*)  
 > **Setting:** **Palazzo Bellamore** (*Casa della Lepre*) — an abandoned 18th/19th-century European palazzo frozen at **11:47 PM**  
 > **Target:** Desktop WebGL2, **60 FPS** (`≤ 16.6 ms`), **`< 35 MB`** full download (`< 12 MB` Wing 1 boot), **1–4** active AI enemies  
-> **Status:** Complete design & engineering specification (`bible/01..04` verified against the live Wing 1 preview codebase)
+> **Status:** Complete design & engineering specification (`bible/01..05` + live WebGL2 lab verified against the preview codebase)
 
 ---
 
@@ -15,7 +15,9 @@
 | **[`01_world_story_and_puzzles.md`](./bible/01_world_story_and_puzzles.md)** | World, Story, Architecture & Puzzles | *The Frozen Hour* lore, Act I–III arc, opening wake-up beat, 9-room non-overlapping floorplan & 13 portals, acyclic Wing 1–3 puzzle graph, 7 world-reaction events, 6-material palette, Dual-Kelvin lighting rule, `flashlight` → **Bull's-eye lantern** restyle, diegetic/literary voice contract |
 | **[`02_gameplay_ai_and_feel.md`](./bible/02_gameplay_ai_and_feel.md)** | Movement, Combat, AI & Spatial Audio | RE-style speed matrix & asymmetric inertia, 180° quick-turn, phase-locked 4-axis figure-8 head bob, spring-damped viewmodel lag, 25-bone gloved-hand rig & 19th-century arsenal, 3 Gothic-fantasy AI archetypes, 7-state FSM, light/shutter/sound sensory model, hit zones & safe-room barrier, HRTF `PannerNode` + dual `ConvolverNode` audio |
 | **[`03_tech_and_asset_pipeline.md`](./bible/03_tech_and_asset_pipeline.md)** | Tech Stack, Shaders & Blender Pipeline | Lean npm stack (`vite`, `meshoptimizer`, `three-mesh-bvh`, `KTX2Loader`), hybrid `MeshPhysicalMaterial` + `onBeforeCompile` shader (`patchManorPhysicalMaterial`), L1-SH `RGBA16F` per-room GI chunks, portal culling, Room-Portal A* nav decision, Banana Pro 3 → Blender 4.x (`2–8 mm` bevels) → `gltf-transform` SOP, tier budgets & folder map |
-| **[`04_claude_code_prompts.md`](./bible/04_claude_code_prompts.md)** | Implementation Playbook (8 Prompts) | Copy-paste-ready Claude Code desktop prompts (1 branch/PR each) taking the repo from current Wing 1 preview through full 9-room campaign, AI enemies, and headless Blender/KTX2 validation scripts |
+| **[`04_claude_code_prompts.md`](./bible/04_claude_code_prompts.md)** | Implementation Playbook (9 Prompts) | Copy-paste-ready Claude Code desktop prompts (1 branch/PR each) taking the repo from current Wing 1 preview through full 9-room campaign, AI enemies, headless Blender/KTX2 validation scripts, and light-reactive metals / bullet dents |
+| **[`05_reactive_materials_and_ballistics.md`](./bible/05_reactive_materials_and_ballistics.md)** | Reactive Metals, PMREM & Bullet Dents | `shaders.js` gap audit, parallax-corrected room-local `RGBA16F` PMREM probes, multi-scatter GGX, anisotropy, thin-film iridescence, per-texel ORM patina, clearcoat/`Charlie` sheen/universal beeswax SSS, `512×512` impact atlas, `96`/`64` ring-buffered decal pool, 4-step POM + RNM + ricochet + `0.9 s` `2000K` cooling rim |
+| **[`engine/lab/material_bullet_lab.html`](./engine/lab/material_bullet_lab.html)** | Interactive WebGL2 Test Lab | Standalone live sandbox (`server.mjs`, `0` extra deps) validating PMREM ON/OFF, 6 beveled/curved material specimens, orbiting `2100K` candle / `2400K` bull's-eye lantern, and reactive POM/RNM bullet dents vs flat sticker mode |
 
 ---
 
@@ -97,7 +99,7 @@ Total envelope: **`X ∈ [-13.44, +9.84]` (`23.28 m W`) × `Z ∈ [-18.44, 0.00]
 | `.glb` Compression | `meshoptimizer` (`MeshoptDecoder`) + `@gltf-transform/cli` (`toktx`) | `~10–12 KB` | Beats Draco (`~250–350 KB` WASM); preserves MikkTSpace tangents & skinning |
 | Collision / Raycasts | `three-mesh-bvh` (`^0.8.x`) | `~30–38 KB` | Deterministic capsule slide, gunshots, enemy LOS; zero physics WASM |
 | Multi-Room Nav | **Custom Room-Portal A* + per-room 2D SDF** (`src/nav.js`, `walk.js` EDT) | `~3 KB` (`0 KB` dep) | Beats `yuka` (~75–100 KB) & `recast` (~400–600 KB) for 1–4 enemies |
-| Shader & Skinning | **Hybrid `MeshPhysicalMaterial` + `onBeforeCompile`** (`patchManorPhysicalMaterial`) | `0 KB` dep | Drops samplers `16/16` → `9–10` (`12` floor); native bone skinning & MikkTSpace `vTBN`; optical FX/post stay raw `ShaderMaterial` |
+| Shader & Skinning | **Hybrid `MeshPhysicalMaterial` + `onBeforeCompile`** (`patchManorPhysicalMaterial`) + `pmremBaker.js` + `decals.js` | `0 KB` dep | Drops samplers `16/16` → `10/16` std w/ PMREM (`14/16` floor, `8–9/16` decals); native bone skinning, MikkTSpace `vTBN`, multi-scatter GGX, anisotropy, iridescence, clearcoat, `Charlie` sheen |
 | Multi-Bounce GI | **C++20 L1-SH `RGBA16F` per-room chunks** (`gi_baker.cpp`) | `~1.8–2.3 MB` total data | Half-Float fixes `NearestFilter` fallback; ~50% smaller than legacy Float32 |
 | Audio | **Native Web Audio API** (`PannerNode` HRTF + dual `ConvolverNode` + LPF) | `0 KB` | Zero Howler/Tone overhead; `candlelight_test_01/audio/sounds.json` (`.webm`/`.m4a`/`.ogg`) |
 
@@ -135,3 +137,4 @@ Execute sequentially via **[`bible/04_claude_code_prompts.md`](./bible/04_claude
 6. **Prompt 6** (`feat/ai-portal-nav-wax-servant`) — `src/nav.js` (Room-Portal A* + per-room 2D SDF + BVH whiskers), `soundBus.js`, light/shutter sensory model, 7-state FSM, hit zones, safe-room backoff, `wax_servant`.
 7. **Prompt 7** (`feat/wing3-campaign-loop`) — Wing 3 (`zone_g`, `zone_h` 7000K, `zone_i`), 4 shortcuts, dual-relic Act III climax (`EVT_WINCH_TOLL`/`EVT_MIDNIGHT_UNBIND`), `vesper_stalker` + `wing_warden`, `CAMPAIGN_MODE = 'demo' | 'full'`.
 8. **Prompt 8** (`feat/blender-export-and-validate-tools`, *runnable anytime after P2*) — `tools/blender_export_batch.py`, `tools/compress_assets.sh`, `tools/validate_assets.mjs` (`dist/ < 35 MB`, `TANGENT` checks), `derive_pbr_maps.py --pack-orm`, `assets/README.md`.
+9. **Prompt 9** (`feat/reactive-metals-and-bullet-dents`, *min prereq P3; multi-room probes after P5*) — Parallax-corrected `RGBA16F` PMREM (`src/pmremBaker.js`), multi-scatter GGX, anisotropy, iridescence, per-texel ORM patina, clearcoat/`Charlie` sheen/universal beeswax SSS, and ring-buffered `96`/`64` POM/RNM bullet-dent pool (`src/decals.js`, `0.9 s` `2000K` rim, grazing ricochets; benchmarked in `engine/lab/material_bullet_lab.html`).

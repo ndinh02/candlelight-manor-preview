@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Candlelight Manor — Material &amp; Bullet-Dent Test Lab (WebGL2)</title>
+  <style>
+    :root {
+      --bg: #070503;
+      --panel-bg: rgba(14, 10, 7, 0.84);
+      --panel-border: rgba(214, 162, 88, 0.28);
+      --gold: #ecc07a;
+      --gold-dim: #b58d52;
+      --text: #eee0c9;
+      --muted: #9e8b72;
+      --accent: #d9822b;
+      --ok: #78c882;
+      --bad: #e06a5c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #viewport {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    #viewport.dragging { cursor: grabbing; }
+
+    /* Loading overlay */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: radial-gradient(circle at 50% 45%, #20130a 0%, #070402 74%);
+      transition: opacity 0.18s ease, visibility 0.18s ease;
+    }
+    #loading-overlay.done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .load-eyebrow {
+      font-size: 10px;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+    }
+    .load-title {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 22px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--gold);
+      text-align: center;
+    }
+    #loading-status {
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+
+    /* HUD layer */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    /* Corner title badge */
+    .title-badge {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      pointer-events: auto;
+      padding: 8px 12px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-left: 2px solid var(--gold);
+      border-radius: 3px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .title-badge h1 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .title-badge .subtitle {
+      margin-top: 2px;
+      font-size: 9.5px;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    /* Control panel */
+    .panel {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 226px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 4px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 224, 170, 0.08);
+      font-size: 10.5px;
+    }
+    .panel.collapsed .panel-body { display: none; }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(214, 162, 88, 0.18);
+      background: linear-gradient(180deg, rgba(214, 162, 88, 0.09), rgba(0, 0, 0, 0));
+    }
+    .panel-head span {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .panel-toggle {
+      background: none;
+      border: 1px solid rgba(214, 162, 88, 0.28);
+      color: var(--gold);
+      border-radius: 2px;
+      width: 20px;
+      height: 18px;
+      cursor: pointer;
+      font-size: 11px;
+      line-height: 1;
+    }
+    .panel-toggle:hover { background: rgba(214, 162, 88, 0.14); }
+
+    .panel-body {
+      padding: 7px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(214, 162, 88, 0.12);
+    }
+    .group:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+    }
+    .label-row .val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+      font-size: 10.5px;
+      letter-spacing: 0;
+    }
+
+    .seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 3px;
+      background: rgba(5, 3, 2, 0.72);
+      border: 1px solid rgba(214, 162, 88, 0.2);
+      border-radius: 3px;
+      padding: 2px;
+    }
+    .seg button, .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 5px 6px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .seg button:hover { color: var(--text); background: rgba(214, 162, 88, 0.08); }
+    .seg button.active {
+      background: linear-gradient(180deg, rgba(214, 158, 76, 0.34), rgba(140, 88, 28, 0.32));
+      border-color: rgba(236, 192, 122, 0.55);
+      color: #ffebd0;
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    .btn {
+      background: rgba(34, 23, 15, 0.85);
+      border: 1px solid rgba(214, 162, 88, 0.26);
+      color: var(--text);
+      padding: 6px 8px;
+      font-size: 10.5px;
+    }
+    .btn:hover {
+      background: rgba(68, 44, 24, 0.92);
+      border-color: rgba(236, 192, 122, 0.52);
+    }
+    .btn.primary {
+      background: linear-gradient(180deg, rgba(208, 122, 42, 0.42), rgba(132, 64, 18, 0.5));
+      border-color: rgba(236, 182, 102, 0.65);
+      color: #ffedd2;
+    }
+    .btn.primary:hover {
+      background: linear-gradient(180deg, rgba(226, 138, 52, 0.55), rgba(154, 78, 22, 0.62));
+    }
+    .btn.full { grid-column: 1 / -1; }
+    .btn.toggled {
+      background: rgba(196, 140, 62, 0.28);
+      border-color: var(--gold);
+      color: #fff0d6;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(214, 162, 88, 0.22);
+      outline: none;
+      margin: 4px 0 2px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ffe6b8, #be8338);
+      border: 1px solid #3c2208;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(236, 176, 86, 0.5);
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--text);
+      margin-top: 2px;
+    }
+
+    /* Telemetry table */
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .stat-cell {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 5px;
+      background: rgba(6, 4, 2, 0.55);
+      border: 1px solid rgba(214, 162, 88, 0.12);
+      border-radius: 2px;
+    }
+    .stat-cell b { color: var(--text); font-weight: 600; }
+    .stat-cell b.ok { color: var(--ok); }
+    .stat-cell b.bad { color: var(--bad); }
+
+    .last-hit {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      color: var(--gold);
+      background: rgba(6, 4, 2, 0.55);
+      border: 1px solid rgba(214, 162, 88, 0.12);
+      border-radius: 2px;
+      padding: 4px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Bottom control hint */
+    .hint-pill {
+      position: absolute;
+      bottom: 8px;
+      left: 39%;
+      transform: translateX(-50%);
+      padding: 4px 11px;
+      background: rgba(12, 8, 5, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(214, 162, 88, 0.22);
+      border-radius: 999px;
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      color: #d6c1a2;
+      white-space: nowrap;
+    }
+    .hint-pill kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9.5px;
+      color: var(--gold);
+      padding: 1px 4px;
+      border: 1px solid rgba(214, 162, 88, 0.35);
+      border-radius: 3px;
+      margin: 0 2px;
+    }
+
+    /* Muzzle flash pulse ring */
+    #reticle-ring {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      margin: -11px 0 0 -11px;
+      border: 1.5px solid rgba(255, 200, 118, 0.85);
+      border-radius: 50%;
+      opacity: 0;
+      transform: scale(0.4);
+      pointer-events: none;
+    }
+    #reticle-ring.pop {
+      animation: shotPop 0.26s ease-out forwards;
+    }
+    @keyframes shotPop {
+      0% { opacity: 0.95; transform: scale(0.45); }
+      100% { opacity: 0; transform: scale(1.85); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <div id="loading-overlay">
+    <div class="load-eyebrow">Palazzo Test Bench · WebGL2 GLSL3</div>
+    <div class="load-title">Material &amp; Ballistics Lab</div>
+    <div id="loading-status">Initializing WebGL2 renderer &amp; procedural atlases…</div>
+  </div>
+
+  <div id="hud">
+    <div class="title-badge">
+      <h1>Material &amp; Bullet-Dent Lab</h1>
+      <div class="subtitle">PMREM IBL · 4-Step POM · RNM · AgX · .455 Webley</div>
+    </div>
+
+    <aside class="panel" id="control-panel">
+      <div class="panel-head">
+        <span>Workbench Controls</span>
+        <button class="panel-toggle" id="btn-collapse" title="Collapse panel">−</button>
+      </div>
+      <div class="panel-body">
+
+        <div class="group">
+          <div class="label-row"><span>Room-Local Specular IBL</span><span class="val" id="pmrem-label">ON</span></div>
+          <div class="seg">
+            <button id="btn-pmrem-on" class="active">PMREM IBL: ON</button>
+            <button id="btn-pmrem-off">OFF</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Bullet Dent Shader</span><span class="val" id="dent-label">REACTIVE</span></div>
+          <div class="seg">
+            <button id="btn-dent-reactive" class="active">POM + PBR</button>
+            <button id="btn-dent-flat">Flat Sticker</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Active Lighting</span><span class="val" id="light-label">BOTH</span></div>
+          <div class="seg">
+            <button id="btn-light-both" class="active">Both</button>
+            <button id="btn-light-candle">2100K</button>
+            <button id="btn-light-bullseye">Bull's-Eye</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Raking Angle</span><span class="val" id="angle-val">−38°</span></div>
+          <input type="range" id="slider-angle" min="-75" max="75" step="0.5" value="-38" />
+          <div class="check-row">
+            <span>Auto-Sweep Lantern</span>
+            <button class="btn toggled" id="btn-sweep" style="padding:3px 9px;">Sweep: ON</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>AgX Exposure</span><span class="val" id="exposure-val">1.08</span></div>
+          <input type="range" id="slider-exposure" min="0.40" max="2.40" step="0.02" value="1.08" />
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Ballistics</span></div>
+          <div class="btn-grid">
+            <button class="btn primary" id="btn-volley">Fire Test Volley</button>
+            <button class="btn" id="btn-clear">Clear Dents</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Camera Presets</span></div>
+          <div class="btn-grid">
+            <button class="btn" id="btn-cam-metals">Close-Up Brass/Steel</button>
+            <button class="btn" id="btn-cam-stone">Stone / Wax</button>
+            <button class="btn full" id="btn-cam-overview">Overview Semicircle</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label-row"><span>Telemetry</span></div>
+          <div class="stats">
+            <div class="stat-cell"><span>FPS</span><b id="stat-fps">--</b></div>
+            <div class="stat-cell"><span>Decals</span><b id="stat-decals">0</b></div>
+            <div class="stat-cell"><span>WebGL Err</span><b id="stat-glerr" class="ok">0</b></div>
+            <div class="stat-cell"><span>JS Err</span><b id="stat-jserr" class="ok">0</b></div>
+          </div>
+          <div class="last-hit" id="stat-hit">Last Hit: — (click any specimen)</div>
+        </div>
+
+      </div>
+    </aside>
+
+    <div class="hint-pill">
+      <kbd>Click</kbd> specimen to fire .455 &nbsp;·&nbsp; <kbd>Drag</kbd> to orbit &nbsp;·&nbsp; <kbd>Scroll</kbd> to zoom &nbsp;·&nbsp; <kbd>R</kbd> reset view
+    </div>
+
+    <div id="reticle-ring"></div>
+  </div>
+
+  <script type="module" src="./lab.js"></script>
+</body>
+</html>
