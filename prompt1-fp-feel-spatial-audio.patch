@@ -1,0 +1,1985 @@
+From 5f0001e4177c42476baedb8ee821a52dcdabacd7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:57:47 +0000
+Subject: [PATCH] Overhaul first-person feel and add native 3D spatial audio
+
+Movement, camera and viewmodel (main.js, new feel.js, walk.js, interact.js, panel.js)
+- Stance speed matrix (walk / jog / crouch / ADS placeholder) with an elliptical
+  directional blend, asymmetric inertia, jog fatigue trim and crouch eye easing.
+- 180 degree quick-turn on Q or S+Space (0.34 s, cubic ease, roll bank, 0.6 s cooldown,
+  mouse yaw dropped during the turn, reduced-motion variant).
+- One stride phase drives the head bob axes, the heel-strike spring and the footsteps,
+  so camera and footstep sounds cannot drift apart. Bob, roll, impulse and breathing are
+  silenced by the Head bob toggle or prefers-reduced-motion; the phase keeps running.
+- Held candle, lantern and torch hang on per-tool damped springs; uHandPos / uHandDir come
+  from the spring-solved world transform. Rest framing is unchanged.
+- Gameplay Mode keeps plain letters for play (C, R, V, Q); dev toggles move to Alt chords,
+  and Inspector Mode (Alt+M or the panel) brings the old letters back. Keys legend follows.
+- walk.js: getFloorMaterial / getRoomAt (stone, wood, rug) on the walk map.
+- interact.js: setRmbBlocked(fn) so aim-down-sights can own the right mouse button.
+- No per-frame vector allocations in the frame loop; additive test hooks on __MANOR__
+  (getFeelState, setRenderEnabled, setTension, setAds, onAction, sound, heldObject).
+
+Audio (sound.js, audio/README.md)
+- Web Audio graph: master -> compressor, HRTF panner voices with occlusion filter, dual-slot
+  convolver reverb crossfaded per room (procedural velvet-noise IR when no file is given),
+  16-voice pool with priority stealing, player footsteps on a +-0.08 stereo pan.
+- All new event ids from the bible, with footstep and ambience fallbacks. sounds.json stays {}.
+- API: play(name, opts), setListener, setRoom, setTension, duckAmbience, state().
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016rnk5CQ2DX1WV7NqLUMyim
+---
+ candlelight_test_01/engine/audio/README.md |  42 +-
+ candlelight_test_01/engine/src/feel.js     | 108 +++
+ candlelight_test_01/engine/src/interact.js |   6 +-
+ candlelight_test_01/engine/src/main.js     | 725 +++++++++++++++------
+ candlelight_test_01/engine/src/panel.js    |  53 +-
+ candlelight_test_01/engine/src/sound.js    | 610 ++++++++++++++++-
+ candlelight_test_01/engine/src/walk.js     |  38 +-
+ 7 files changed, 1363 insertions(+), 219 deletions(-)
+ create mode 100644 candlelight_test_01/engine/src/feel.js
+
+diff --git a/candlelight_test_01/engine/audio/README.md b/candlelight_test_01/engine/audio/README.md
+index 73fc4b4..16b637e 100644
+--- a/candlelight_test_01/engine/audio/README.md
++++ b/candlelight_test_01/engine/audio/README.md
+@@ -9,7 +9,7 @@ No code changes are needed. An event with no file is silent.
+ | Event | When it plays | Good length |
+ |---|---|---|
+ | `ambience` | Loops the whole time: fire crackle, room tone, wind | 20-60 s, seamless loop |
+-| `footstep` | Every step while walking. Give several files and one is picked at random | 0.2-0.4 s each |
++| `footstep` | Every step while walking. Give several files and one is picked at random. Also the fallback for every surface-specific footstep below | 0.2-0.4 s each |
+ | `pickup` | An item goes into the bag | under 1 s |
+ | `examine-open` | The close-up view opens | under 1 s |
+ | `examine-close` | The close-up view closes | under 1 s |
+@@ -37,3 +37,43 @@ Example `sounds.json`:
+   "bag-open": "leather.mp3"
+ }
+ ```
++
++## More events
++
++Every event below is optional. `sounds.json` stays valid with none of them (an empty `{}` is fine, nothing 404s), and an event without a file is silent.
++
++| Group | Events |
++|---|---|
++| Footsteps by surface and stance | `footstep-stone`, `footstep-wood`, `footstep-rug`, the same with `-jog` and with `-crouch` (9 in all), `land-soft`, `crouch-cloth` |
++| Tools | `equip-bullseye_lantern` (the torch; `equip-flashlight` and this name stand in for each other), `shutter-open`, `shutter-close`, `oil-refill`, `lantern-creak`, `candle-extinguish` |
++| Weapons | `equip-revolver`, `revolver-fire`, `revolver-dry`, `revolver-open`, `revolver-shell`, `revolver-close`, `revolver-tail-hall`, `revolver-tail-study`, `equip-coach_gun`, `coach-fire`, `coach-break`, `coach-shell`, `coach-snap`, `equip-percussion`, `percussion-fire`, `percussion-reload`, `shove-whoosh`, `shove-hit`, `parry-clang`, `bullet-impact-stone`, `-wood`, `-flesh`, `-metal` |
++| Enemies | `enemy-wax-step`, `-groan`, `-attack`, `-stagger`, `-down`; `enemy-vesper-scrape`, `-whisper`, `-shriek`, `-blind`; `enemy-warden-step`, `-bell`, `-alert`, `-swing`, `-clang` |
++| Tension and the player | `heartbeat-slow`, `heartbeat-fast`, `player-breath-tense` (all three are loops), `player-hurt`, `player-heal`, `sting-spotted`, `sting-safe-room`, `door-slam-far` |
++| Room beds | `ambience-hall`, `ambience-study`, `ambience-parlor`, `ambience-safe-room` (loops; the bed of the room you are in plays, and the old `ambience` plays in any room without one) |
++
++Fallbacks, so a small pack still works:
++
++- `footstep-<surface>-jog` and `-crouch` use `footstep-<surface>`, then `footstep`. A plain `footstep` file used for a jog is played 25% louder and 6% slower; used for a crouch, half as loud and 8% faster.
++- `ambience-<room>` falls back to `ambience`.
++- `equip-flashlight` and `equip-bullseye_lantern` fall back to each other.
++
++Loops (the ambience beds, heartbeats and breath) should be seamless. A loop keeps running while it is faded out, so switching rooms never clicks.
++
++## How it sounds in the room
++
++Nothing here needs configuring. It works with no files at all, and the moment you add some.
++
++- **Where things are.** Anything played with a `pos` is positioned in 3D (HRTF, inverse distance, reference 1.6 m, rolloff 1.35, silent past 38 m; gunshots reach further). The listener follows the camera each frame.
++- **The player's own footsteps** are not positioned. They sit a hair left and right of centre with each foot (`panOffset` ±0.08) and keep their volume at any distance, but still feed the room reverb.
++- **Room reverb.** The room you stand in (`hall`, `study`, `parlor`; also `cloister`, `safe_room`, `atelier`, `rotunda`, `conservatory`, `reliquary`, and `zone_a`...`zone_i` for the same rooms) picks the tail. Changing room crossfades the old tail into the new over 0.85 s. With no impulse response files the tail is generated, one per room, the same every time. To use a recorded one, add a `reverbs` block (a mono or stereo file, 0.3-4 s):
++
++  ```json
++  { "reverbs": { "hall": "ir-hall.wav", "study": "ir-study.wav" } }
++  ```
++
++- **Walls and doors.** `occlusion` takes a name or a number from 0 to 4 (in-between numbers blend): `clear` 0 (18000 Hz, full level), `open` 1 (6500 Hz, 0.85), `ajar` 2 (3200 Hz, 0.68), `closed` 3 (650 Hz, 0.48), `wall` 4 (320 Hz, 0.30). A playing sound can be changed with `handle.setOcclusion(level)` and moved with `handle.setPosition([x, y, z])`.
++- **At most 16 sounds play at once.** When the limit is reached the oldest of the lowest-priority sounds is faded out in 5 ms. Gunshots, attacks and stings (priority 3) outrank enemy tells and doors (2), which outrank footsteps and debris (1). A new sound that is outranked by everything playing is dropped.
++- **Tension.** `setTension(t, hp)` (both 0 to 1) fades in `heartbeat-slow` from t 0.28, hands over to `heartbeat-fast` by t 0.95, brings in `player-breath-tense` at high tension or low health, and pulls the room ambience down up to 6 dB and darker. `duckAmbience(dB, seconds)` does a one-off dip.
++
++For code that plays sounds: `play(name, { pos, gain, pitch, rateJitter, roomId, occlusion, priority, panOffset, maxDist, refDist })`, `setListener(camera)`, `setRoom(id)`, `setTension(t, hp)`, `duckAmbience(dB, seconds)` and `state()` (`context`, `decoded`, `loops`, `levels`, `roomId`, `activeVoices`). `play(name)` with no options still works as before.
++
+diff --git a/candlelight_test_01/engine/src/feel.js b/candlelight_test_01/engine/src/feel.js
+new file mode 100644
+index 0000000..97a42f8
+--- /dev/null
++++ b/candlelight_test_01/engine/src/feel.js
+@@ -0,0 +1,108 @@
++/**
++ * First-person feel: the numbers and the small pure functions behind them (bible 02 §1.2–1.4).
++ * No three.js here, so everything can be run and checked on its own. main.js owns the state and calls these each frame.
++ */
++
++// Speeds in m/s for forward / strafe / backpedal, eye height in m, and the stride length `step` in m.
++// A full stride (left + right foot) is 2π of stride phase, so one footstep is π.
++export const STANCES = {
++  walk:      { key: 'walk',      fwd: 1.30, side: 1.04, back: 0.85, eye: 1.60, step: 0.66 },
++  jog:       { key: 'jog',       fwd: 2.55, side: 1.91, back: 0.85, eye: 1.56, step: 0.88 }, // backpedal is never a jog
++  crouch:    { key: 'crouch',    fwd: 0.85, side: 0.72, back: 0.64, eye: 1.02, step: 0.50 },
++  ads:       { key: 'ads',       fwd: 0.72, side: 0.62, back: 0.55, eye: 1.60, step: 0.48 }, // placeholder until weapons exist
++  crouchAds: { key: 'crouchAds', fwd: 0.52, side: 0.45, back: 0.40, eye: 1.02, step: 0.42 },
++};
++export const EYE_REF = 1.60; // stance eye heights are fractions of the player's eye-height setting, taken at this height
++
++export const JOG_TIRE_AFTER = 6.0;   // s of continuous jogging before the cap trims
++export const JOG_CAP_TIRED = 2.28;   // m/s
++export const JOG_TIRE_RAMP = 2.0;    // s to reach the trimmed cap
++export const JOG_RECOVER = 3.0;      // s of not jogging to get it all back
++
++/** Speed along the elliptical cap for a unit input (ix right, iz forward). A diagonal lands between the two axes. */
++export function targetSpeed(stance, ix, iz, scale = 1) {
++  return Math.hypot(ix * stance.side, iz * (iz >= 0 ? stance.fwd : stance.back)) * scale;
++}
++
++/**
++ * How fast the velocity chases the wanted one, in 1/s. Heavy off the mark, planted on release, hard on a reversal.
++ * (The caller applies it as `v += (target - v) * (1 - exp(-dt * k))`.)
++ */
++export function inertiaRate(vx, vz, tx, tz) {
++  const velLen = Math.hypot(vx, vz);
++  const tgtLen = Math.hypot(tx, tz);
++  if (tgtLen <= 0.01) return 12.5;                          // release
++  const align = velLen > 0.05 ? (vx * tx + vz * tz) / (velLen * tgtLen) : 1;
++  if (align < -0.25) return 16.0;                           // pivot / reversal
++  return tgtLen > velLen ? 8.5 : 11.0;                      // accelerate / stance step-down
++}
++export const EYE_RATE = 9.0;      // crouch and stand
++export const BOB_RATE = 10.0;     // bob envelope and amplitude set
++export const STRAFE_ROLL_RATE = 9.0;
++
++export function easeInOutCubic(u) {
++  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
++}
++
++export const QUICK_TURN = { duration: 0.34, reducedDuration: 0.12, cooldown: 0.60, roll: -0.0384, stepAt: 0.30, damp: 0.25, mousePitch: 0.4, horizon: 0.35 };
++
++// Head-bob amplitudes per stance family: vertical m, lateral m, roll rad, pitch rad. Aiming steadies it to 0.22x.
++export const BOB = {
++  walk:   { y: 0.022, x: 0.016, roll: 0.011, pitch: 0.0065 },
++  jog:    { y: 0.038, x: 0.026, roll: 0.020, pitch: 0.012 },
++  crouch: { y: 0.011, x: 0.009, roll: 0.006, pitch: 0.0035 },
++};
++export const BOB_ADS = 0.22;
++export const AMP_MAX = 1.35;
++
++/** The four unit-size bob curves at stride phase `phi`; heel strike is phi = k·π (y = -1 there). */
++export function bobCurves(phi, out = { y: 0, x: 0, roll: 0, pitch: 0 }) {
++  out.y = Math.pow(Math.abs(Math.sin(phi)), 0.72) * 2.0 - 1.0;
++  out.x = Math.cos(phi);
++  out.roll = Math.sin(phi);
++  out.pitch = -Math.pow(Math.max(0, Math.cos(phi * 2.0 - 0.24)), 2.0);
++  return out;
++}
++
++// Heel strike: a velocity kick (m/s) into a stiff damped spring on the eye height.
++export const HEEL = { omega: 18, zeta: 0.85, jog: -0.14, walk: -0.05, crouch: -0.02 };
++
++/** Semi-implicit Euler step of one damped spring toward 0 (pos, vel are written back into `st`). */
++export function stepHeelSpring(st, dt) {
++  const n = dt > 0.025 ? Math.ceil(dt / 0.0125) : 1;
++  const h = dt / n;
++  for (let i = 0; i < n; i++) {
++    st.vel += (-HEEL.omega * HEEL.omega * st.pos - 2 * HEEL.zeta * HEEL.omega * st.vel) * h;
++    st.pos += st.vel * h;
++  }
++}
++
++// Breathing: calm 0.22 Hz, 0.58 Hz at full tension.
++export function breathRate(tension) { return 0.22 + (0.58 - 0.22) * tension; }
++export const BREATH = { y: 0.0045, yTension: 0.0065, pitch: 0.0018, pitchTension: 0.0028, whileMoving: 0.3, pitchLag: 0.45 };
++
++// Hand / viewmodel springs (bible 02 §1.4). kPos: m per rad/s of view turn; kRot: rad per rad/s; clamps in m and degrees.
++export const VIEWMODEL = {
++  candle:     { kPos: 0.011, kRot: 0.042, w0: 10.5, zeta: 0.68, pos: 0.055, rotDeg: 7,  upright: 0.92, aimable: false },
++  lantern:    { kPos: 0.015, kRot: 0.065, w0: 7.2,  zeta: 0.42, pos: 0.080, rotDeg: 14, upright: 0.88, aimable: false, pendulum: 0.5, pivotY: 0.28 },
++  flashlight: { kPos: 0.009, kRot: 0.036, w0: 12.0, zeta: 0.78, pos: 0.045, rotDeg: 6,  upright: 0,    aimable: true }, // the bull's-eye
++};
++export const VIEWMODEL_ADS = { lag: 0.35, w0: 1.35, zeta: 0.90, pos: 0.018, rotDeg: 2.5 };
++export const VIEW_RATE_MAX = 12;  // rad/s, cap on the view's turn speed fed to the springs
++export const SWAY = { roll: 0.014, tuck: 0.008 };
++
++/** Semi-implicit Euler for a bank of springs (state `s`, velocity `v`, target `t`), sub-stepped on long frames. */
++export function stepSprings(s, v, t, w0, zeta, dt) {
++  const n = dt > 0.025 ? Math.ceil(dt / 0.0125) : 1;
++  const h = dt / n;
++  const w2 = w0 * w0, c = 2 * zeta * w0;
++  for (let k = 0; k < n; k++) {
++    for (let i = 0; i < s.length; i++) {
++      v[i] += (w2 * (t[i] - s[i]) - c * v[i]) * h;
++      s[i] += v[i] * h;
++    }
++  }
++}
++
++export const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
++export const wrapAngle = (a) => a - Math.PI * 2 * Math.floor((a + Math.PI) / (Math.PI * 2));
+diff --git a/candlelight_test_01/engine/src/interact.js b/candlelight_test_01/engine/src/interact.js
+index 6531b5a..a0f8873 100644
+--- a/candlelight_test_01/engine/src/interact.js
++++ b/candlelight_test_01/engine/src/interact.js
+@@ -149,6 +149,7 @@ export function createInteraction({
+   let mouseX = -1, mouseY = -1, overCanvas = false;
+   let press = null;
+   let holdZoom = false;
++  let rmbBlocked = null;
+   let zoomTarget = 1;
+   let sincePick = 1, sinceGlint = 1;
+   let glints = [];
+@@ -355,7 +356,7 @@ export function createInteraction({
+ 
+   canvas.addEventListener('mousedown', (e) => {
+     if (e.button === 2) {
+-      if (!examiner.isOpen() && !isBagOpen()) holdZoom = true;
++      if (!examiner.isOpen() && !isBagOpen() && !rmbBlocked?.()) holdZoom = true;
+       return;
+     }
+     if (e.button === 0) press = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, dragged: false };
+@@ -409,6 +410,7 @@ export function createInteraction({
+   function update(dt, keys) {
+     const modal = examiner.isOpen() || isBagOpen();
+     if (modal && useMode) useMode.cancel();
++    if (holdZoom && rmbBlocked?.()) holdZoom = false; // e.g. a weapon takes the right button for aiming
+     const want = modal ? 1 : Math.max(zoomTarget, holdZoom || keys.has('KeyZ') ? HOLD_ZOOM : 1);
+     if (Math.abs(camera.zoom - want) > 0.0005) {
+       camera.zoom += (want - camera.zoom) * (1 - Math.exp(-dt * 10));
+@@ -443,6 +445,8 @@ export function createInteraction({
+   return {
+     setTargets, addTarget, removeTarget, handleKey,
+     setUseMode: (mode) => { useMode = mode; },
++    /** fn() => true while another system owns the right mouse button (aim-down-sights); the examine-zoom hold stands down. */
++    setRmbBlocked: (fn) => { rmbBlocked = typeof fn === 'function' ? fn : null; },
+     getHovered: () => hovered, update, render, examine, close,
+     isExamining: examiner.isOpen,
+     audit: () => examiner.audit(),
+diff --git a/candlelight_test_01/engine/src/main.js b/candlelight_test_01/engine/src/main.js
+index e9f91a2..6df2f3f 100644
+--- a/candlelight_test_01/engine/src/main.js
++++ b/candlelight_test_01/engine/src/main.js
+@@ -3,7 +3,8 @@ import { buildGrandChamber } from './roomBuilder.js';
+ import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
+ import { buildStudyAndParlor } from './studyParlorBuilder.js';
+ import { buildContactShadows } from './contactShadows.js';
+-import { buildWalkMap } from './walk.js';
++import { buildWalkMap, FLOOR_STEP } from './walk.js';
++import * as feel from './feel.js';
+ import { createPanel } from './panel.js';
+ import { buildItems, buildFlashlight, buildLantern, LANTERN_FLAME_Y } from './items.js';
+ import { createExaminer } from './examine.js';
+@@ -158,7 +159,22 @@ function kelvinToFireColor(kelvin) {
+   return new THREE.Vector3(1.0, 0.34 + 0.20 * t, 0.055 + 0.085 * t);
+ }
+ 
+-// Live 1-bounce dynamic VPL solver across all 3 connected rooms (Zone A, Zone B, Zone C)
++// Live 1-bounce dynamic VPL solver across all 3 connected rooms (Zone A, Zone B, Zone C).
++// Runs every frame while a light is held, so everything it touches is preallocated.
++const _vplDirs = [
++  new THREE.Vector3(), new THREE.Vector3(),
++  new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1),
++];
++const _vplPlanes = [
++  { axis: 'x', n: [1, 0, 0], val: 0, alb: null }, { axis: 'x', n: [-1, 0, 0], val: 0, alb: null },
++  { axis: 'z', n: [0, 0, 1], val: 0, alb: null }, { axis: 'z', n: [0, 0, -1], val: 0, alb: null },
++  { axis: 'y', n: [0, 1, 0], val: 0, alb: null }, { axis: 'y', n: [0, -1, 0], val: 0, alb: null },
++];
++const _VPL_ALB_WING = [0.28, 0.18, 0.11], _VPL_ALB_HALL = [0.54, 0.44, 0.30], _VPL_ALB_FLOOR = [0.34, 0.24, 0.16];
++const _VPL_ALB_DEFAULT = [0.42, 0.32, 0.22];
++const _vplHit = new THREE.Vector3();
++const _vplOut = { pos: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), col: new THREE.Vector3() };
++
+ function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
+   const inEastWing = handPos.x >= 3.92;
+   const xMin = inEastWing ? 4.04 : -3.80;
+@@ -167,57 +183,46 @@ function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
+   const zMax = 0.00;
+   const yMax = inEastWing ? 3.68 : 4.60;
+ 
+-  const dirs = [
+-    camDir.clone().normalize(),
+-    new THREE.Vector3(camDir.x, -0.55, camDir.z).normalize(),
+-    new THREE.Vector3(-1, 0, 0),
+-    new THREE.Vector3(1, 0, 0),
+-    new THREE.Vector3(0, -1, 0),
+-    new THREE.Vector3(0, 0, -1),
+-  ];
++  _vplDirs[0].copy(camDir).normalize();
++  _vplDirs[1].set(camDir.x, -0.55, camDir.z).normalize();
+ 
+   let bestT = 1e9;
+-  let bestPos = handPos.clone().addScaledVector(camDir, 1.0);
+-  let bestN = new THREE.Vector3(0, 1, 0);
+-  let bestAlb = new THREE.Vector3(0.42, 0.32, 0.22);
+-
+-  const wallAlb = inEastWing ? [0.28, 0.18, 0.11] : [0.54, 0.44, 0.30];
+-  const planes = [
+-    { axis: 'x', val: xMin, n: [1, 0, 0], alb: wallAlb },
+-    { axis: 'x', val: xMax, n: [-1, 0, 0], alb: wallAlb },
+-    { axis: 'z', val: zMin, n: [0, 0, 1], alb: wallAlb },
+-    { axis: 'z', val: zMax, n: [0, 0, -1], alb: wallAlb },
+-    { axis: 'y', val: 0,    n: [0, 1, 0], alb: [0.34, 0.24, 0.16] },
+-    { axis: 'y', val: yMax, n: [0, -1, 0], alb: wallAlb },
+-  ];
++  _vplOut.pos.copy(handPos).addScaledVector(camDir, 1.0);
++  const bestN = _vplOut.normal.set(0, 1, 0);
++  let bestAlb = _VPL_ALB_DEFAULT;
++
++  const wallAlb = inEastWing ? _VPL_ALB_WING : _VPL_ALB_HALL;
++  const planes = _vplPlanes;
++  planes[0].val = xMin; planes[1].val = xMax; planes[2].val = zMin; planes[3].val = zMax; planes[4].val = 0; planes[5].val = yMax;
++  for (let i = 0; i < 6; i++) planes[i].alb = i === 4 ? _VPL_ALB_FLOOR : wallAlb;
+ 
+-  for (let i = 0; i < dirs.length; i++) {
+-    const d = dirs[i];
++  for (let i = 0; i < _vplDirs.length; i++) {
++    const d = _vplDirs[i];
+     const weight = i === 0 ? 0.68 : (i === 1 ? 0.85 : 1.0);
+     for (const pl of planes) {
+       const denom = d[pl.axis];
+       if (Math.abs(denom) < 1e-4) continue;
+       const t = (pl.val - handPos[pl.axis]) / denom;
+       if (t > 0.12 && t * weight < bestT) {
+-        const hit = handPos.clone().addScaledVector(d, t);
+-        if (hit.x >= xMin - 0.05 && hit.x <= xMax + 0.05 && hit.z >= zMin - 0.05 && hit.z <= zMax + 0.05 && hit.y >= -0.05 && hit.y <= 5.9) {
++        _vplHit.copy(handPos).addScaledVector(d, t);
++        if (_vplHit.x >= xMin - 0.05 && _vplHit.x <= xMax + 0.05 && _vplHit.z >= zMin - 0.05 && _vplHit.z <= zMax + 0.05 && _vplHit.y >= -0.05 && _vplHit.y <= 5.9) {
+           bestT = t * weight;
+-          bestPos.copy(hit).addScaledVector(new THREE.Vector3(...pl.n), 0.08);
+-          bestN.set(...pl.n);
+-          bestAlb.set(...pl.alb);
++          _vplOut.pos.set(_vplHit.x + pl.n[0] * 0.08, _vplHit.y + pl.n[1] * 0.08, _vplHit.z + pl.n[2] * 0.08);
++          bestN.set(pl.n[0], pl.n[1], pl.n[2]);
++          bestAlb = pl.alb;
+         }
+       }
+     }
+   }
+ 
+-  const realDist = handPos.distanceTo(bestPos);
++  const realDist = handPos.distanceTo(_vplOut.pos);
+   const atten = 1.0 / (realDist * realDist + 0.22);
+-  const vplCol = new THREE.Vector3(
+-    handFlux.x * bestAlb.x * atten * 2.4,
+-    handFlux.y * bestAlb.y * atten * 2.4,
+-    handFlux.z * bestAlb.z * atten * 2.4
++  _vplOut.col.set(
++    handFlux.x * bestAlb[0] * atten * 2.4,
++    handFlux.y * bestAlb[1] * atten * 2.4,
++    handFlux.z * bestAlb[2] * atten * 2.4
+   );
+-  return { pos: bestPos, normal: bestN, col: vplCol };
++  return _vplOut;
+ }
+ 
+ async function init() {
+@@ -730,11 +735,76 @@ async function init() {
+   let panel = null;
+   let posed = true;
+   let freeCam = false;
+-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++  const reduceMotionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
++  const reduceMotion = reduceMotionMQ.matches;
+   let headBob = !reduceMotion;
+   let eyeHeight = 1.6;
+   let walkFov = 55;
+-  const player = { x: 0, z: 0, eye: 1.6, offX: 0, offZ: 0, vx: 0, vz: 0, bob: 0 };
++  // The body. `stridePhi` is the one stride clock: π per footstep, advanced only by ground actually covered, so the
++  // camera bob and the footstep sounds cannot drift apart. Other modules read these fields (also via __MANOR__.getPlayer()).
++  const player = {
++    x: 0, z: 0, eye: 1.6, offX: 0, offZ: 0, vx: 0, vz: 0, speed: 0,
++    crouching: false, isJogging: false, isTurning: false, isAiming: false,
++    stridePhi: 0, stepCount: 0, strafeRoll: 0, jogSeconds: 0, fatigue: 0,
++  };
++
++  // ---- first-person feel state (the numbers live in feel.js) ----
++  // Gameplay Mode (the default) keeps the plain letters for play. Inspector Mode brings the old dev hotkeys back.
++  let gameplayMode = true;
++  let crouchToggle = false;    // C
++  let ctrlHeld = false;        // hold Ctrl
++  let tension = 0, hpNorm = 1; // fed by the AI later; drives breathing and the heartbeat layer
++  let simTime = 0;
++  let renderEnabled = true;
++  let stanceKey = 'walk', surfaceNow = 'stone', roomNow = null, targetSpeedNow = 0;
++  let lastAction = null;
++  const actionHandlers = {};
++  const footLog = [];
++  const quickTurn = { active: false, t: 0, dur: feel.QUICK_TURN.duration, dir: 1, startYaw: 0, startPitch: 0, mousePitch: 0, roll: 0, cooldown: 0, stepped: false, noRoll: false };
++  const bob = { amp: 0, y: 0, x: 0, roll: 0, pitch: 0, breathY: 0, breathPitch: 0, breathPhase: 0, My: 0.022, Mx: 0.016, Mroll: 0.011, Mpitch: 0.0065 };
++  const heel = { pos: 0, vel: 0 };
++  const bobShape = { y: 0, x: 0, roll: 0, pitch: 0 };
++  // Viewmodel springs, six channels: position (camera right / up / back), then rotation (x pitch, y yaw, z roll).
++  const vm = {
++    s: new Float64Array(6), v: new Float64Array(6), t: new Float64Array(6),
++    prevYaw: 0, prevPitch: 0, prevVx: 0, prevVz: 0, accR: 0, accB: 0, reset: true, kind: null,
++  };
++  // Scratch objects, so the frame loop allocates nothing.
++  const _camDir = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camUp = new THREE.Vector3();
++  const _base = new THREE.Vector3(), _tip = new THREE.Vector3(), _aim = new THREE.Vector3(), _pivot = new THREE.Vector3();
++  const _flux = new THREE.Vector3(), _bounce = new THREE.Vector3(), _tmp = new THREE.Vector3();
++  const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
++  const _AXIS_X = new THREE.Vector3(1, 0, 0), _AXIS_Y = new THREE.Vector3(0, 1, 0);
++
++  function triggerAction(name) {
++    lastAction = { name, at: simTime };
++    actionHandlers[name]?.();
++  }
++  function cancelQuickTurn() {
++    quickTurn.active = false;
++    quickTurn.roll = 0;
++    player.isTurning = false;
++  }
++  function setInspector(on) {
++    gameplayMode = !on;
++    updateHUD();
++  }
++  /** 180° turn. Q anywhere but free cam, or S+Space. Holding D turns to the right instead of the left. */
++  function startQuickTurn() {
++    const qt = quickTurn;
++    if (freeCam || qt.active || qt.cooldown > 0 || interact?.isExamining() || uiOpen()) return;
++    const reduced = reduceMotionMQ.matches;
++    qt.active = true;
++    qt.t = 0;
++    qt.stepped = false;
++    qt.noRoll = reduced;
++    qt.dur = reduced ? feel.QUICK_TURN.reducedDuration : feel.QUICK_TURN.duration;
++    qt.dir = keys.has('KeyD') && !keys.has('KeyA') ? -1 : 1;
++    qt.startYaw = yaw;
++    qt.startPitch = pitch;
++    qt.mousePitch = 0;
++    player.isTurning = true;
++  }
+ 
+   function setAO(on) {
+     aoEnabled = !!on;
+@@ -770,6 +840,8 @@ async function init() {
+ 
+   function applyViewpoint(idx) {
+     interact?.resetZoom();
++    cancelQuickTurn();
++    vm.reset = true;
+     posed = true;
+     activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
+     const vp = VIEWPOINTS[activeViewpoint];
+@@ -794,13 +866,18 @@ async function init() {
+     lastY = e.clientY;
+   });
+   window.addEventListener('mouseup', () => { dragging = false; });
++  // During a quick-turn the yaw belongs to the turn (mouse yaw is dropped, not queued) and pitch moves at 0.4x.
++  function applyLook(dx, dy, sens) {
++    const k = sens / camera.zoom;
++    if (quickTurn.active) { quickTurn.mousePitch -= dy * k * feel.QUICK_TURN.mousePitch; return; }
++    yaw -= dx * k;
++    pitch = Math.max(-1.35, Math.min(1.35, pitch - dy * k));
++  }
+   window.addEventListener('mousemove', (e) => {
+     if (document.pointerLockElement === canvas) {
+-      yaw -= e.movementX * 0.0022 / camera.zoom;
+-      pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0022 / camera.zoom));
++      applyLook(e.movementX, e.movementY, 0.0022);
+     } else if (dragging) {
+-      yaw -= (e.clientX - lastX) * 0.0035 / camera.zoom;
+-      pitch = Math.max(-1.35, Math.min(1.35, pitch - (e.clientY - lastY) * 0.0035 / camera.zoom));
++      applyLook(e.clientX - lastX, e.clientY - lastY, 0.0035);
+       lastX = e.clientX;
+       lastY = e.clientY;
+     }
+@@ -817,6 +894,7 @@ async function init() {
+   function setHeld(kind) {
+     if (kind && kind !== held) sound.play(`equip-${kind}`);
+     held = kind;
++    vm.reset = true;
+     if (kind) lastHeld = kind;
+     sharedUniforms.uHandEnabled.value = held ? 1.0 : 0.0;
+     sharedUniforms.uHandSpot.value = held === 'flashlight' ? 1.0 : 0.0;
+@@ -851,23 +929,58 @@ async function init() {
+     updateHUD();
+   }
+ 
++  const isCtrlKey = (e) => e.code === 'ControlLeft' || e.code === 'ControlRight';
++  const VIEW_KEY = /^Digit[1-8]$/;
++
++  // Alt+key reaches the dev toggles in either mode, so the plain letters can stay free for play.
++  function altChord(e) {
++    if (interact?.isExamining() || uiOpen() || e.repeat) return;
++    let used = true;
++    if (VIEW_KEY.test(e.code)) applyViewpoint(Number(e.code.slice(5)) - 1);
++    else if (e.code === 'KeyC') setContactShadows(!contactEnabled);
++    else if (e.code === 'KeyR') setRE4Mood(!re4Mood);
++    else if (e.code === 'KeyV') setDebugPass((debugPass + 1) % PASS_NAMES.length);
++    else if (e.code === 'KeyG') setGI(!giEnabled);
++    else if (e.code === 'KeyO') setAO(!aoEnabled);
++    else if (e.code === 'KeyK') setShadows(!shadowsEnabled);
++    else if (e.code === 'KeyP') setPostEnabled(!postEnabled);
++    else if (e.code === 'KeyM') setInspector(gameplayMode);
++    else used = false;
++    if (used) e.preventDefault();
++  }
++
+   window.addEventListener('keydown', (e) => {
+     // macOS never sends keyup for keys that are held while Cmd is down.
+     if (e.key === 'Meta') { keys.clear(); return; }
+-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
++    if (e.metaKey || e.target.closest?.('select')) return;
++    if (isCtrlKey(e)) { ctrlHeld = true; return; }  // hold Ctrl to crouch
++    if (e.altKey) { altChord(e); return; }
++    if (e.ctrlKey) {                                // Ctrl+letter stays the browser's; Ctrl+WASD still walks, crouched
++      if (/^Key[WASD]$/.test(e.code)) keys.add(e.code);
++      return;
++    }
+     if (puzzle?.handleKey(e) || interact?.handleKey(e) || bag?.handleKey(e)) { keys.clear(); return; }
++    // Space: with S held it is the 180° turn, on its own it is the shove (reserved). A focused button keeps its Space.
++    if (e.code === 'Space') {
++      if (e.target.closest?.('input, button, textarea')) return;
++      e.preventDefault();
++      if (!e.repeat) { if (keys.has('KeyS')) startQuickTurn(); else triggerAction('shove_parry'); }
++      return;
++    }
+     // Movement tracks physical keys (e.code) so WASD works on any layout; letter shortcuts use e.key.
+     keys.add(e.code);
+     const k = e.key.toLowerCase();
+     if (e.repeat && k !== '[' && k !== ']') return;
+-    if (/^Digit[1-8]$/.test(e.code)) applyViewpoint(Number(e.code.slice(5)) - 1);
+-    else if (k === 'g') setGI(!giEnabled);
+-    else if (k === 'r') setRE4Mood(!re4Mood);
+-    else if (k === 'p') setPostEnabled(!postEnabled);
+-    else if (k === 'o') setAO(!aoEnabled);
+-    else if (k === 'k') setShadows(!shadowsEnabled);
+-    else if (k === 'c') setContactShadows(!contactEnabled);
+-    else if (k === 'v') setDebugPass((debugPass + 1) % PASS_NAMES.length);
++    if (VIEW_KEY.test(e.code)) { if (!gameplayMode) applyViewpoint(Number(e.code.slice(5)) - 1); return; }
++    const dev = !gameplayMode; // Inspector Mode: plain-letter dev toggles
++    if (k === 'q') startQuickTurn(); // free cam uses Q to fly down, and ignores the turn
++    else if (k === 'c') { if (dev) setContactShadows(!contactEnabled); else crouchToggle = !crouchToggle; }
++    else if (k === 'r') { if (dev) setRE4Mood(!re4Mood); else triggerAction('reload'); }
++    else if (k === 'v') { if (dev) setDebugPass((debugPass + 1) % PASS_NAMES.length); else triggerAction('shove_parry'); }
++    else if (k === 'g') { if (dev) setGI(!giEnabled); }
++    else if (k === 'p') { if (dev) setPostEnabled(!postEnabled); }
++    else if (k === 'o') { if (dev) setAO(!aoEnabled); }
++    else if (k === 'k') { if (dev) setShadows(!shadowsEnabled); }
+     else if (k === 'f') setHeld(held ? null : lastHeld);
+     else if (k === ']') setExposure(Math.min(3.0, exposure + 0.12));
+     else if (k === '[') setExposure(Math.max(0.3, exposure - 0.12));
+@@ -876,8 +989,9 @@ async function init() {
+   window.addEventListener('keyup', (e) => {
+     if (e.key === 'Meta') keys.clear();
+     else keys.delete(e.code);
++    if (isCtrlKey(e)) ctrlHeld = false;
+   });
+-  window.addEventListener('blur', () => keys.clear());
++  window.addEventListener('blur', () => { keys.clear(); ctrlHeld = false; });
+ 
+   window.addEventListener('resize', () => {
+     width = window.innerWidth;
+@@ -906,6 +1020,8 @@ async function init() {
+   window.__MANOR__ = {
+     setViewpoint: (i) => applyViewpoint(i),
+     setCamera: (px, py, pz, lx, ly, lz, fov = 45) => {
++      cancelQuickTurn();
++      vm.reset = true;
+       posed = true;
+       camera.fov = fov;
+       camera.updateProjectionMatrix();
+@@ -1145,7 +1261,7 @@ async function init() {
+   const DEFAULTS = {
+     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
+     re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
+-    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false, hints: true,
++    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false, hints: true, inspector: false,
+   };
+   const setters = {
+     exposure: setExposure,
+@@ -1165,6 +1281,7 @@ async function init() {
+     headBob: (v) => { headBob = !!v; },
+     freeCam: (v) => { freeCam = !!v; posed = true; },
+     hints: (v) => interact.setHints(v),
++    inspector: (v) => setInspector(!!v),
+     soundOn: (v) => sound.setEnabled(v),
+     volume: (v) => sound.setVolume(v),
+   };
+@@ -1177,7 +1294,7 @@ async function init() {
+       handheld: held === 'candle', handBrightness: handScale,
+       hints: interact.getHints(), soundOn: sound.getEnabled(), volume: sound.getVolume(), re4: re4Mood, post: postEnabled, ao: aoEnabled,
+       shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
+-      eyeHeight, headBob, freeCam, viewpoint: posed ? activeViewpoint : -1,
++      eyeHeight, headBob, freeCam, viewpoint: posed ? activeViewpoint : -1, inspector: !gameplayMode,
+     }),
+     set: (key, value) => { setters[key](value); updateHUD(); },
+     goTo: applyViewpoint,
+@@ -1190,9 +1307,31 @@ async function init() {
+       updateHUD();
+     },
+   });
++  // Same four keys as before, plus the feel state. `x/y/z` is still the camera.
+   window.__MANOR__.getPlayer = () => ({
+     x: camera.position.x, y: camera.position.y, z: camera.position.z, posed, freeCam,
++    crouching: player.crouching, isJogging: player.isJogging, isTurning: player.isTurning, isAiming: player.isAiming,
++    stridePhi: player.stridePhi, speed: player.speed, vx: player.vx, vz: player.vz,
++    bodyX: player.x, bodyZ: player.z, eye: player.eye, yaw, pitch, roll: camera.rotation.z,
++    surface: surfaceNow, room: roomNow,
+   });
++  // Everything a feel test wants to see, in one call. Footsteps are logged with the phase they fired at (phase/π mod 1 should be ~0).
++  window.__MANOR__.getFeelState = () => ({
++    stance: stanceKey, targetSpeed: targetSpeedNow, speed: player.speed, simTime,
++    stridePhi: player.stridePhi, stepCount: player.stepCount, footsteps: footLog.slice(),
++    fatigue: player.fatigue, jogSeconds: player.jogSeconds,
++    bob: { amp: bob.amp, y: bob.y, x: bob.x, roll: bob.roll, pitch: bob.pitch, heel: heel.pos, breathY: bob.breathY, strafeRoll: player.strafeRoll },
++    quickTurn: { active: quickTurn.active, t: quickTurn.t, dur: quickTurn.dur, roll: quickTurn.roll, cooldown: quickTurn.cooldown, dir: quickTurn.dir },
++    viewmodel: { held, pos: Array.from(vm.s.subarray(0, 3)), rot: Array.from(vm.s.subarray(3, 6)), tip: sharedUniforms.uHandPos.value.toArray(), aim: sharedUniforms.uHandDir.value.toArray() },
++    surface: surfaceNow, room: roomNow, tension, hpNorm, gameplayMode, lastAction,
++  });
++  window.__MANOR__.setRenderEnabled = (on) => { renderEnabled = !!on; };
++  window.__MANOR__.sound = sound; // test hook: the spatial-audio API (play / setRoom / setTension / state)
++  window.__MANOR__.setTension = (t, hp = 1) => { tension = feel.clamp(t, 0, 1); hpNorm = feel.clamp(hp, 0, 1); pushTension(); };
++  window.__MANOR__.setAds = (on) => { player.isAiming = !!on; };
++  window.__MANOR__.onAction = (name, fn) => { if (fn) actionHandlers[name] = fn; else delete actionHandlers[name]; };
++  window.__MANOR__.clearFootsteps = () => { footLog.length = 0; };
++  interact.setRmbBlocked(() => player.isAiming);
+   window.__MANOR__.walkMap = walkMap;
+   window.__MANOR__.interact = () => ({ ...interact.state(), bag: bag.ids(), bagOpen: bag.isOpen(), held, sound: sound.state() });
+   window.__MANOR__.project = (x, y, z) => {
+@@ -1217,6 +1356,8 @@ async function init() {
+     }
+     return { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] };
+   };
++  // Test hook: the object currently in the hand (its world matrix is what uHandPos must agree with).
++  window.__MANOR__.heldObject = () => (held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null);
+   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
+   applyViewpoint(0);
+   document.getElementById('loading-overlay')?.classList.add('done');
+@@ -1225,14 +1366,341 @@ async function init() {
+   // MAIN REAL-TIME RENDER LOOP
+   // =========================================================================
+   let prevTime = performance.now();
+-  let walkCycle = 0;
+-  let lastStep = 0;
+   let fpsAccum = 0, fpsFrames = 0;
+   const fpsEl = document.getElementById('hud-fps');
+ 
+   const handFlamePos = new THREE.Vector3();
+   const handCamDir = new THREE.Vector3(0, 0, -1);
+ 
++  // =========================================================================
++  // FIRST-PERSON FEEL: locomotion, quick-turn, head bob, held-light springs
++  // =========================================================================
++  const _e = new THREE.Euler();
++  const locoInput = { ix: 0 }; // filled by updateLocomotion each frame (strafe input, for the lean)
++  let lastExertion = 0;
++  // Head bob off, or the OS asking for reduced motion, silences every camera offset. The stride phase keeps running either way.
++  const bobOn = () => headBob && !reduceMotionMQ.matches;
++
++  function playFootstep(kind, left, surface, gainMul) {
++    sound.play(`footstep-${surface}${kind === 'walk' ? '' : `-${kind}`}`, {
++      gain: FLOOR_STEP[surface].gain * gainMul,
++      panOffset: left ? -0.08 : 0.08, // the left and right boot sit a hair either side of centre
++    });
++  }
++
++  /** Called the moment the stride phase crosses k·π, which is the heel-strike trough of the bob. */
++  function onFootstep(index, stance) {
++    const surface = walkMap.getFloorMaterial(player.x, player.z);
++    surfaceNow = surface;
++    const kind = player.crouching ? 'crouch' : stance.key === 'jog' ? 'jog' : 'walk';
++    const left = index % 2 === 0;
++    playFootstep(kind, left, surface, player.isAiming ? (player.crouching ? 0.4 : 0.65) : 1);
++    if (bobOn()) heel.vel += feel.HEEL[kind] * FLOOR_STEP[surface].impulse;
++    player.stepCount++;
++    footLog.push({ step: index, phase: (player.stridePhi / Math.PI) % 1, surface, stance: kind, left, at: simTime });
++    if (footLog.length > 256) footLog.shift();
++  }
++
++  function updateQuickTurn(dt) {
++    const qt = quickTurn;
++    if (qt.cooldown > 0) qt.cooldown = Math.max(0, qt.cooldown - dt);
++    if (!qt.active) return;
++    qt.t += dt;
++    const u = Math.min(1, qt.t / qt.dur);
++    const eased = feel.easeInOutCubic(u);
++    yaw = qt.startYaw + qt.dir * Math.PI * eased;
++    // Pitch settles toward the horizon so a turn never ends staring at the floor or the ceiling.
++    pitch = feel.clamp(qt.startPitch * (1 - (1 - feel.QUICK_TURN.horizon) * eased) + qt.mousePitch, -1.35, 1.35);
++    qt.roll = qt.noRoll ? 0 : feel.QUICK_TURN.roll * Math.sin(u * Math.PI) * qt.dir;
++    if (!qt.stepped && u >= feel.QUICK_TURN.stepAt) {
++      qt.stepped = true;
++      const x = posed ? camera.position.x : player.x, z = posed ? camera.position.z : player.z;
++      playFootstep('jog', qt.dir > 0, walkMap.getFloorMaterial(x, z), 1); // the heel pivot
++    }
++    if (u >= 1) {
++      yaw = qt.startYaw + qt.dir * Math.PI;
++      qt.active = false;
++      qt.roll = 0;
++      qt.cooldown = feel.QUICK_TURN.cooldown;
++      player.isTurning = false;
++    }
++  }
++
++  /** Moves the body (or the fly camera). Returns the stance in force, or null when the camera is posed or free. */
++  function updateLocomotion(dt, input) {
++    let ix = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
++    let iz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
++    if (interact.isExamining() || uiOpen()) ix = iz = 0;
++    const moving = ix !== 0 || iz !== 0;
++    if (ix !== 0 && iz !== 0) { ix *= Math.SQRT1_2; iz *= Math.SQRT1_2; }
++    input.ix = ix;
++    const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
++    const fx = -sinY, fz = -cosY, rx = cosY, rz = -sinY;
++    const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
++
++    if (freeCam) {
++      // The fly camera keeps its own brisk speeds and has no stride, so nothing advances the stride phase here.
++      const speed = shift ? 3.2 : 1.75;
++      camera.position.x += (fx * iz + rx * ix) * speed * dt;
++      camera.position.z += (fz * iz + rz * ix) * speed * dt;
++      if (keys.has('KeyE')) camera.position.y += speed * 0.7 * dt;
++      if (keys.has('KeyQ')) camera.position.y -= speed * 0.7 * dt;
++      camera.position.x = Math.max(-3.75, Math.min(9.75, camera.position.x));
++      camera.position.y = Math.max(0.1, Math.min(4.85, camera.position.y));
++      camera.position.z = Math.max(-11.3, Math.min(-0.1, camera.position.z));
++      player.speed = 0; player.vx = player.vz = 0; player.isJogging = false;
++      return null;
++    }
++
++    if (posed && moving) {
++      const [sx, sz] = walkMap.nearestStand(camera.position.x, camera.position.z);
++      Object.assign(player, {
++        x: sx, z: sz, eye: camera.position.y, vx: 0, vz: 0, strafeRoll: 0,
++        offX: camera.position.x - sx, offZ: camera.position.z - sz,
++      });
++      posed = false;
++      updateHUD();
++    }
++    if (posed) { player.speed = 0; player.isJogging = false; return null; }
++    if (dt <= 1e-4) return feel.STANCES[stanceKey]; // no time passed: nothing to integrate or divide by
++
++    const crouch = crouchToggle || ctrlHeld;
++    if (crouch !== player.crouching) {
++      player.crouching = crouch;
++      sound.play('crouch-cloth');
++    }
++    // Jogging is forward and diagonal only, and not while crouched; backpedalling always drops to the walk.
++    const jog = shift && iz > 0 && !crouch && !player.isAiming;
++    const st = player.isAiming ? (crouch ? feel.STANCES.crouchAds : feel.STANCES.ads)
++      : crouch ? feel.STANCES.crouch : jog ? feel.STANCES.jog : feel.STANCES.walk;
++    stanceKey = st.key;
++    player.isJogging = jog;
++
++    // Tiredness trims the jog cap a little (2.55 -> 2.28 m/s) after 6 s of continuous jogging.
++    const cap = jog ? 1 - player.fatigue * (1 - feel.JOG_CAP_TIRED / st.fwd) : 1;
++    const spd = moving ? feel.targetSpeed(st, ix, iz, cap) : 0;
++    let mvx = (fx * iz + rx * ix) * spd, mvz = (fz * iz + rz * ix) * spd;
++    if (quickTurn.active) { mvx *= feel.QUICK_TURN.damp; mvz *= feel.QUICK_TURN.damp; }
++    targetSpeedNow = Math.hypot(mvx, mvz);
++
++    const grip = 1 - Math.exp(-dt * feel.inertiaRate(player.vx, player.vz, mvx, mvz));
++    player.vx += (mvx - player.vx) * grip;
++    player.vz += (mvz - player.vz) * grip;
++    const [nx, nz] = walkMap.move(player.x, player.z, player.vx * dt, player.vz * dt);
++    const walked = Math.hypot(nx - player.x, nz - player.z);
++    // What the collision let through is the real velocity: pushing into a wall stores no phantom momentum.
++    if (dt > 1e-4) { player.vx = (nx - player.x) / dt; player.vz = (nz - player.z) / dt; }
++    player.x = nx;
++    player.z = nz;
++    player.speed = Math.hypot(player.vx, player.vz);
++
++    // The one stride clock: π per footstep, advanced by ground covered. A footstep fires as it crosses k·π.
++    const before = Math.floor(player.stridePhi / Math.PI);
++    player.stridePhi += Math.PI * (walked / st.step);
++    const after = Math.floor(player.stridePhi / Math.PI);
++    if (after > before) onFootstep(after, st);
++
++    if (jog) { if (player.speed > 0.5) player.jogSeconds += dt; } else player.jogSeconds = 0;
++    const tired = player.jogSeconds > feel.JOG_TIRE_AFTER;
++    player.fatigue = feel.clamp(player.fatigue + (tired ? dt / feel.JOG_TIRE_RAMP : -dt / feel.JOG_RECOVER), 0, 1);
++
++    const settle = Math.exp(-dt * 8);
++    player.offX *= settle;
++    player.offZ *= settle;
++    player.eye += (eyeHeight * (st.eye / feel.EYE_REF) - player.eye) * (1 - Math.exp(-dt * feel.EYE_RATE));
++    if (Math.abs(camera.fov - walkFov) > 0.01) {
++      camera.fov += (walkFov - camera.fov) * (1 - settle);
++      camera.updateProjectionMatrix();
++      updateHUD();
++    }
++    return st;
++  }
++
++  /** Places the camera: body position plus the four bob axes, the strafe lean, breathing and the quick-turn bank. */
++  function updatePose(dt, st, ix) {
++    let pitchOffset = 0;
++    let roll = quickTurn.roll;
++    if (st) {
++      const family = player.crouching ? 'crouch' : st.key === 'jog' ? 'jog' : 'walk';
++      const m = feel.BOB[family];
++      const aimMul = player.isAiming ? feel.BOB_ADS : 1;
++      const k = 1 - Math.exp(-dt * feel.BOB_RATE);
++      bob.My += (m.y * aimMul - bob.My) * k;
++      bob.Mx += (m.x * aimMul - bob.Mx) * k;
++      bob.Mroll += (m.roll * aimMul - bob.Mroll) * k;
++      bob.Mpitch += (m.pitch * aimMul - bob.Mpitch) * k;
++      bob.amp += (feel.clamp(player.speed / st.fwd, 0, feel.AMP_MAX) - bob.amp) * k;
++
++      // Reduced motion / "Head bob" off silences every camera offset below. The stride phase itself keeps running.
++      const on = bobOn() ? 1 : 0;
++      feel.bobCurves(player.stridePhi, bobShape);
++      bob.y = bobShape.y * bob.My * bob.amp * on;
++      bob.x = bobShape.x * bob.Mx * bob.amp * on;
++      bob.roll = bobShape.roll * bob.Mroll * bob.amp * on;
++      bob.pitch = bobShape.pitch * bob.Mpitch * bob.amp * on;
++      feel.stepHeelSpring(heel, dt);
++
++      const lean = player.isAiming ? 0.006 : st.key === 'jog' ? 0.028 : 0.016;
++      player.strafeRoll += (-ix * lean - player.strafeRoll) * (1 - Math.exp(-dt * feel.STRAFE_ROLL_RATE));
++
++      // Breathing: slow and calm at rest, quicker with tension, and mostly masked while moving.
++      const B = feel.BREATH;
++      bob.breathPhase += dt * Math.PI * 2 * feel.breathRate(tension);
++      const calm = 1 - (1 - B.whileMoving) * Math.min(1, bob.amp);
++      bob.breathY = Math.sin(bob.breathPhase) * (B.y + B.yTension * tension) * (player.isAiming ? 0.35 : 1) * calm * on;
++      bob.breathPitch = Math.sin(bob.breathPhase - B.pitchLag) * (B.pitch + B.pitchTension * tension) * (player.isAiming ? 0.30 : 1) * calm * on;
++
++      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
++      camera.position.set(
++        player.x + player.offX + cosY * bob.x,
++        player.eye + bob.y + heel.pos * on + bob.breathY,
++        player.z + player.offZ - sinY * bob.x
++      );
++      pitchOffset = bob.pitch + bob.breathPitch;
++      roll += bob.roll + player.strafeRoll * on;
++    } else {
++      // Posed (a viewpoint) or free camera: the picture is exactly what was asked for.
++      player.strafeRoll = 0;
++      bob.amp = bob.y = bob.x = bob.roll = bob.pitch = bob.breathY = bob.breathPitch = 0;
++      heel.pos = heel.vel = 0;
++    }
++    camera.rotation.set(pitch + pitchOffset, yaw, roll, 'YXZ');
++  }
++
++  function updateAudioListener() {
++    const x = posed || freeCam ? camera.position.x : player.x;
++    const z = posed || freeCam ? camera.position.z : player.z;
++    const room = walkMap.getRoomAt(x, z);
++    if (room !== roomNow) { roomNow = room; sound.setRoom(room); }
++    surfaceNow = walkMap.getFloorMaterial(x, z);
++    sound.setListener(camera);
++    const exertion = player.jogSeconds > feel.JOG_TIRE_AFTER ? 1 : 0;
++    if (exertion !== lastExertion) { lastExertion = exertion; pushTension(); }
++  }
++  function pushTension() {
++    sound.setTension(tension, hpNorm, { exertion: lastExertion });
++  }
++
++  /**
++   * The held light on a 2nd-order spring, so it trails the turn of the view and the walk instead of being bolted to the camera.
++   * The rest pose is the same FOV-aware lower-right framing as before; the spring adds lag on top of it. Everything the
++   * shaders and the light solver read (uHandPos, uHandDir, the shadow and bounce origin) comes from the solved transform.
++   */
++  function updateViewmodel(dt, t) {
++    const live = !posed && !freeCam;
++    const velX = live ? player.vx : 0, velZ = live ? player.vz : 0;
++    const inv = dt > 1e-4 ? 1 / dt : 0;
++    // Tracked every frame, so equipping a light later never sees a stale jump.
++    let dYaw = feel.wrapAngle(yaw - vm.prevYaw), dPitch = pitch - vm.prevPitch;
++    let aX = (velX - vm.prevVx) * inv, aZ = (velZ - vm.prevVz) * inv;
++    vm.prevYaw = yaw; vm.prevPitch = pitch; vm.prevVx = velX; vm.prevVz = velZ;
++    if (!held) return;
++    const S = vm.s, V = vm.v, T = vm.t;
++    if (vm.reset) {
++      S.fill(0); V.fill(0);
++      dYaw = dPitch = aX = aZ = 0;
++      vm.accR = vm.accB = 0;
++      vm.reset = false;
++    }
++    const tune = feel.VIEWMODEL[held];
++    const ads = player.isAiming && tune.aimable ? feel.VIEWMODEL_ADS : null;
++    const kPos = tune.kPos * (ads ? ads.lag : 1), kRot = tune.kRot * (ads ? ads.lag : 1);
++    const limPos = ads ? ads.pos : tune.pos, limRot = (ads ? ads.rotDeg : tune.rotDeg) * Math.PI / 180;
++
++    _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
++    _camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
++    _camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
++    const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
++    // Ground velocity and acceleration in the camera's frame: right, and back (-forward).
++    const vR = velX * cosY - velZ * sinY, vB = velX * sinY + velZ * cosY;
++    const ka = 1 - Math.exp(-dt * 18);
++    vm.accR += (feel.clamp(aX * cosY - aZ * sinY, -14, 14) - vm.accR) * ka;
++    vm.accB += (feel.clamp(aX * sinY + aZ * cosY, -14, 14) - vm.accB) * ka;
++
++    const yawRate = feel.clamp(dYaw * inv, -feel.VIEW_RATE_MAX, feel.VIEW_RATE_MAX);
++    const pitchRate = feel.clamp(dPitch * inv, -feel.VIEW_RATE_MAX, feel.VIEW_RATE_MAX);
++    T[0] = kPos * yawRate;                 // turning left leaves the hand trailing to the right...
++    T[1] = -kPos * pitchRate;              // ...looking up leaves it trailing low
++    T[2] = -vB * feel.SWAY.tuck;
++    T[3] = -kRot * pitchRate;
++    T[4] = -kRot * yawRate;
++    T[5] = -vR * feel.SWAY.roll;
++    if (tune.pendulum) {                   // the lantern hangs from its bail: horizontal acceleration swings it
++      T[3] += tune.pendulum * vm.accB / 9.81;
++      T[5] -= tune.pendulum * vm.accR / 9.81;
++    }
++    feel.stepSprings(S, V, T, tune.w0 * (ads ? ads.w0 : 1), ads ? ads.zeta : tune.zeta, dt);
++    for (let i = 0; i < 6; i++) {
++      const lim = i < 3 ? limPos : limRot;
++      if (S[i] > lim) { S[i] = lim; if (V[i] > 0) V[i] = 0; } else if (S[i] < -lim) { S[i] = -lim; if (V[i] < 0) V[i] = 0; }
++    }
++
++    // Rest pose: unchanged framing maths (lower right, FOV and window aware).
++    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / camera.zoom;
++    const halfW = halfH * camera.aspect;
++    const handDist = Math.min(1.2, 0.50 * Math.max(1, 0.52 / halfH, 0.92 / halfW));
++    const HAND_NDC_X = 0.44, HAND_NDC_Y = 0.95;
++    const handRight = Math.min(0.41 / camera.zoom, HAND_NDC_X * halfW * handDist);
++    const handDown = HAND_NDC_Y * halfH * handDist;
++    // Stride sway and a little idle drift. With head bob off only a faint 0.2x of the drift is left.
++    const idle = bobOn() ? 1 : 0.2, on = bobOn() ? 1 : 0;
++    const swayX = Math.sin(player.stridePhi) * 0.012 * bob.amp * on + Math.sin(t * 1.4) * 0.004 * idle;
++    // 0.010 is the old standstill lift of the held light (|cos| of a stopped walk cycle); it keeps the rest framing as it was.
++    const swayY = 0.010 - bobShape.y * 0.006 * bob.amp * on + Math.cos(t * 1.9) * 0.003 * idle;
++    const z = 1 / camera.zoom; // zooming narrows the view, so the same offset looks bigger; scale it back
++    _base.copy(camera.position)
++      .addScaledVector(_camDir, handDist - S[2] * z)
++      .addScaledVector(_camRight, handRight + (swayX + S[0]) * z)
++      .addScaledVector(_camUp, -handDown + (swayY + S[1]) * z);
++
++    if (held === 'flashlight') {
++      // The beam converges on a point 4 m ahead, then the wrist's lag rotates it (in camera space).
++      _aim.copy(camera.position).addScaledVector(_camDir, 4.0).sub(_base).normalize();
++      _q0.setFromEuler(_e.set(S[3], S[4], 0, 'YXZ'));
++      _q1.copy(camera.quaternion).multiply(_q0).multiply(_q2.copy(camera.quaternion).invert());
++      _aim.applyQuaternion(_q1);
++      heldTorch.quaternion.setFromUnitVectors(_AXIS_X, _aim);
++      heldTorch.position.copy(_base);
++      _tip.copy(_base).addScaledVector(_aim, 0.13);
++      sharedUniforms.uHandDir.value.copy(_aim);
++      _flux.set(1.0, 0.80, 0.52).multiplyScalar(11.0 * handScale);
++    } else if (held === 'lantern') {
++      // Swings from the bail, which stays put in space while the body of the lantern moves under it.
++      const tiltX = S[3] + (1 - tune.upright) * pitch + Math.sin(t * 1.3) * 0.012 + swayY * 1.5;
++      const tiltZ = S[5] + swayX * 2.2;
++      _q1.setFromEuler(_e.set(tiltX, yaw - 0.35 + S[4], tiltZ, 'YXZ'));
++      _pivot.set(0, 0.05 + tune.pivotY, 0).add(_base); // at rest the base sits 5 cm above the hand, the bail pivotY above that
++      heldLantern.quaternion.copy(_q1);
++      heldLantern.position.copy(_pivot).sub(_tmp.set(0, tune.pivotY, 0).applyQuaternion(_q1));
++      _tip.set(0, LANTERN_FLAME_Y, 0).applyQuaternion(_q1).add(heldLantern.position);
++      // Steadier, more yellow and a little stronger than the candle.
++      const lFlicker = 1.0 + 0.022 * Math.sin(t * 3.1 + 0.6) + 0.012 * Math.sin(t * 8.3);
++      _flux.set(1.0, 0.47, 0.12).multiplyScalar(4.5 * handScale * lFlicker);
++    } else {
++      // The chamberstick stays upright whatever the view does (92% of the camera's pitch is cancelled).
++      handheld.root.position.copy(_base);
++      handheld.root.rotation.set(S[3] + (1 - tune.upright) * pitch, yaw - 0.35 + S[4], S[5], 'YXZ');
++      handheld.flameHolder.position.copy(_base);
++      handheld.flameHolder.quaternion.copy(handheld.root.quaternion);
++      _tip.copy(handheld.localFlameOffset).applyQuaternion(handheld.root.quaternion).add(_base);
++      const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
++      _flux.set(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
++    }
++    handFlamePos.copy(_tip);
++    handCamDir.copy(_camDir);
++    sharedUniforms.uHandPos.value.copy(_tip);
++    sharedUniforms.uHandCol.value.copy(_flux);
++
++    // A beam puts far less light into the room as a whole than a bare flame of the same peak brightness.
++    _bounce.copy(_flux);
++    if (held === 'flashlight') _bounce.multiplyScalar(0.28);
++    const vpl = computeDynamicHandheldVPL(_tip, _camDir, _bounce);
++    sharedUniforms.uVplPos.value.copy(vpl.pos);
++    sharedUniforms.uVplNormal.value.copy(vpl.normal);
++    sharedUniforms.uVplCol.value.copy(vpl.col);
++  }
++
++
+   function animate(now) {
+     if (paused) return;
+     requestAnimationFrame(animate);
+@@ -1253,76 +1721,12 @@ async function init() {
+     }
+ 
+     // Movement: a walking body by default, the old fly camera when "Free camera" is on.
+-    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+-    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+-    const move = new THREE.Vector3();
+-    if (keys.has('KeyW')) move.add(forward);
+-    if (keys.has('KeyS')) move.sub(forward);
+-    if (keys.has('KeyD')) move.add(right);
+-    if (keys.has('KeyA')) move.sub(right);
+-    if (interact.isExamining() || uiOpen()) move.set(0, 0, 0);
+-    const moving = move.lengthSq() > 0;
+-    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3.2 : 1.75;
+-    if (moving) move.normalize().multiplyScalar(speed);
+-
+-    if (freeCam) {
+-      camera.position.addScaledVector(move, dt);
+-      if (moving) walkCycle += dt * 7.0;
+-      if (keys.has('KeyE')) camera.position.y += speed * 0.7 * dt;
+-      if (keys.has('KeyQ')) camera.position.y -= speed * 0.7 * dt;
+-      camera.position.x = Math.max(-3.75, Math.min(9.75, camera.position.x));
+-      camera.position.y = Math.max(0.1, Math.min(4.85, camera.position.y));
+-      camera.position.z = Math.max(-11.3, Math.min(-0.1, camera.position.z));
+-    } else {
+-      if (posed && moving) {
+-        const [sx, sz] = walkMap.nearestStand(camera.position.x, camera.position.z);
+-        Object.assign(player, {
+-          x: sx, z: sz, eye: camera.position.y, vx: 0, vz: 0, bob: 0,
+-          offX: camera.position.x - sx, offZ: camera.position.z - sz,
+-        });
+-        posed = false;
+-        updateHUD();
+-      }
+-      if (!posed && dt > 0) {
+-        const grip = 1 - Math.exp(-dt * 14);
+-        player.vx += (move.x - player.vx) * grip;
+-        player.vz += (move.z - player.vz) * grip;
+-        const [nx, nz] = walkMap.move(player.x, player.z, player.vx * dt, player.vz * dt);
+-        const walked = Math.hypot(nx - player.x, nz - player.z);
+-        player.vx = (nx - player.x) / dt;
+-        player.vz = (nz - player.z) / dt;
+-        player.x = nx;
+-        player.z = nz;
+-        walkCycle += walked * 4.0;
+-        const step = Math.floor(walkCycle / (Math.PI * 0.85));
+-        if (step !== lastStep) {
+-          lastStep = step;
+-          if (walked > 0.002) sound.play('footstep');
+-        }
+-
+-        const settle = Math.exp(-dt * 8);
+-        player.offX *= settle;
+-        player.offZ *= settle;
+-        player.eye += (eyeHeight - player.eye) * (1 - settle);
+-        const bobTarget = headBob ? Math.min(1, walked / dt / 1.75) : 0;
+-        player.bob += (bobTarget - player.bob) * (1 - settle);
+-        camera.position.set(
+-          player.x + player.offX,
+-          player.eye + Math.sin(walkCycle * 2.0) * 0.012 * player.bob,
+-          player.z + player.offZ
+-        );
+-        if (Math.abs(camera.fov - walkFov) > 0.01) {
+-          camera.fov += (walkFov - camera.fov) * (1 - settle);
+-          camera.updateProjectionMatrix();
+-          updateHUD();
+-        }
+-      }
+-    }
+-
+-    camera.rotation.order = 'YXZ';
+-    camera.rotation.y = yaw;
+-    camera.rotation.x = pitch;
++    simTime += dt;
++    updateQuickTurn(dt);
++    const stance = updateLocomotion(dt, locoInput);
++    updatePose(dt, stance, locoInput.ix);
+     camera.updateMatrixWorld();
++    updateAudioListener();
+     puzzle.update(dt);
+     interact.update(dt, keys);
+ 
+@@ -1352,79 +1756,16 @@ async function init() {
+       studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale);
+     }
+ 
+-    // Update Interactive Handheld Candle & Live 1-Bounce Dynamic VPL
+-    if (held) {
+-      const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+-      const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+-      const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+-      const swayX = Math.sin(walkCycle) * 0.012 + Math.sin(t * 1.4) * 0.004;
+-      const swayY = Math.abs(Math.cos(walkCycle)) * 0.010 + Math.cos(t * 1.9) * 0.003;
+-
+-      // Zooming narrows the view, so the hand moves in with it and stays at the same spot on screen.
+-      // The hand sits well off the view axis (a flame next to the eye hides its own shadows behind the casters), but never
+-      // past a fixed share of the half-view: at a narrow field of view or a narrow window the old fixed offset
+-      // (0.41 m right, 0.31 m down) fell outside the picture or under the control panel.
+-      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / camera.zoom;
+-      const halfW = halfH * camera.aspect;
+-      // A narrow lens or a narrow window makes anything held look huge or cuts it off, so the hand backs off to keep the
+-      // same share of the view (reference: 55 degrees at 16:9), up to 1.2 m.
+-      const handDist = Math.min(1.2, 0.50 * Math.max(1, 0.52 / halfH, 0.92 / halfW));
+-      // Anchored 44% of the half-width to the right, and 95% of the half-height down (the old 55% plus another 20% of the
+-      // screen height): held items live in the lower right and are not in the middle of the picture. Their base touches the
+-      // bottom edge, as a viewmodel does.
+-      const HAND_NDC_X = 0.44, HAND_NDC_Y = 0.95;
+-      const handRight = Math.min(0.41 / camera.zoom, HAND_NDC_X * halfW * handDist);
+-      const handDown = HAND_NDC_Y * halfH * handDist;
+-      const basePos = camera.position.clone()
+-        .addScaledVector(camDir, handDist)
+-        .addScaledVector(camRight, handRight + swayX / camera.zoom)
+-        .addScaledVector(camUp, -handDown + swayY / camera.zoom);
+-
+-      handheld.root.position.copy(basePos);
+-      handheld.root.rotation.set(0, yaw - 0.35, 0); // Chamberstick always stays upright due to gravity!
+-      handheld.flameHolder.position.copy(basePos);
+-      handheld.flameHolder.rotation.set(0, yaw - 0.35, 0);
+-
+-      let hFlameWorld, handFlux;
+-      if (held === 'flashlight') {
+-        const aim = camera.position.clone().addScaledVector(camDir, 4.0).sub(basePos).normalize();
+-        heldTorch.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), aim);
+-        heldTorch.position.copy(basePos);
+-        hFlameWorld = basePos.clone().addScaledVector(aim, 0.13);
+-        sharedUniforms.uHandDir.value.copy(aim);
+-        handFlux = new THREE.Vector3(1.0, 0.80, 0.52).multiplyScalar(11.0 * handScale);
+-      } else if (held === 'lantern') {
+-        // Hangs from its bail: it sways a little with the walk, upright otherwise.
+-        heldLantern.position.copy(basePos).y += 0.05;
+-        heldLantern.rotation.set(Math.sin(t * 1.3) * 0.012 + swayY * 1.5, yaw - 0.35, swayX * 2.2, 'YXZ');
+-        hFlameWorld = heldLantern.position.clone();
+-        hFlameWorld.y += LANTERN_FLAME_Y;
+-        // Steadier, more yellow and a little stronger than the candle.
+-        const lFlicker = 1.0 + 0.022 * Math.sin(t * 3.1 + 0.6) + 0.012 * Math.sin(t * 8.3);
+-        handFlux = new THREE.Vector3(1.0, 0.47, 0.12).multiplyScalar(4.5 * handScale * lFlicker);
+-      } else {
+-        hFlameWorld = basePos.clone().add(handheld.localFlameOffset);
+-        const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
+-        handFlux = new THREE.Vector3(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
+-      }
+-      handFlamePos.copy(hFlameWorld);
+-      handCamDir.copy(camDir);
+-      sharedUniforms.uHandPos.value.copy(hFlameWorld);
+-      sharedUniforms.uHandCol.value.copy(handFlux);
+-
+-      // A beam puts far less light into the room as a whole than a bare flame of the same peak brightness.
+-      const bounceFlux = held === 'flashlight' ? handFlux.clone().multiplyScalar(0.28) : handFlux;
+-      const vpl = computeDynamicHandheldVPL(hFlameWorld, camDir, bounceFlux);
+-      sharedUniforms.uVplPos.value.copy(vpl.pos);
+-      sharedUniforms.uVplNormal.value.copy(vpl.normal);
+-      sharedUniforms.uVplCol.value.copy(vpl.col);
+-    }
++    // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.
++    updateViewmodel(dt, t);
+     updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt });
+ 
+     // =========================================================================
+     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH
+     // =========================================================================
+ 
++    if (!renderEnabled) { frameCalls = frameTris = 0; return; } // test hook: simulate without drawing (software GL is slow)
++
+     // PASS 0 (when active): Dynamic Handheld Candle Spot Shadow into Atlas Right Half
+     let passCalls = 0;
+     let passTris = 0;
+diff --git a/candlelight_test_01/engine/src/panel.js b/candlelight_test_01/engine/src/panel.js
+index 41d90f7..3124244 100644
+--- a/candlelight_test_01/engine/src/panel.js
++++ b/candlelight_test_01/engine/src/panel.js
+@@ -30,12 +30,29 @@ const SECTIONS = [
+   ]],
+ ];
+ 
+-const KEYS = [
+-  ['W A S D', 'Walk'], ['Shift', 'Walk faster'], ['Drag', 'Look around'],
+-  ['Double-click', 'Mouse look (Esc to leave)'], ['Q / E', 'Down / up, free camera only'],
++// The legend follows the mode. In Gameplay Mode the plain letters belong to play and the dev toggles sit behind Alt.
++const KEYS_COMMON_TOP = [
++  ['W A S D', 'Walk'], ['Shift + W', 'Jog (forward only)'], ['Ctrl (hold)', 'Crouch'],
++  ['Q or S + Space', 'Quick-turn 180°'],
++];
++const KEYS_COMMON_BOTTOM = [
++  ['Drag', 'Look around'], ['Double-click', 'Mouse look (Esc to leave)'],
+   ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Right mouse or Z', 'Hold to zoom'],
+-  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'],
+-  ['1 – 8', 'Viewpoints'], ['H', 'Hide or show this panel'],
++  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'], ['H', 'Hide or show this panel'],
++];
++const KEYS_GAMEPLAY = [
++  ...KEYS_COMMON_TOP,
++  ['C', 'Crouch (toggle)'], ['R', 'Reload (placeholder)'], ['V or Space', 'Shove / parry (placeholder)'],
++  ...KEYS_COMMON_BOTTOM,
++  ['Alt + 1 – 8', 'Viewpoints'], ['Alt + C / R / V', 'Contact shadows / film grade / render pass'],
++  ['Alt + G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Inspector mode'],
++];
++const KEYS_INSPECTOR = [
++  ...KEYS_COMMON_TOP,
++  ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry (placeholder)'],
++  ...KEYS_COMMON_BOTTOM,
++  ['1 – 8', 'Viewpoints'], ['C / R / V', 'Contact shadows / film grade / render pass'],
++  ['G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Back to gameplay mode'],
+ ];
+ 
+ // Give focus back to the scene after a mouse click, but let keyboard users keep their place.
+@@ -61,7 +78,11 @@ export function createPanel(root, api) {
+       input.addEventListener('change', () => { api.set(c.key, input.checked); release(input); });
+       syncers.push((s) => { input.checked = !!s[c.key]; });
+       const name = el('span', { text: c.label });
+-      if (c.hotkey) name.append(el('kbd', { text: c.hotkey }));
++      if (c.hotkey) {
++        const kbd = el('kbd', { text: c.hotkey });
++        name.append(kbd);
++        syncers.push((s) => { kbd.textContent = c.hotkey === 'F' || (s.inspector && c.hotkey !== 'M') ? c.hotkey : `Alt+${c.hotkey}`; });
++      }
+       return el('label', { class: 'cp-toggle' }, [name, input]);
+     }
+     const input = el('input', { type: 'range', min: c.min, max: c.max, step: c.step, 'data-key': c.key });
+@@ -94,6 +115,19 @@ export function createPanel(root, api) {
+   passSelect.addEventListener('change', () => { api.set('debugPass', Number(passSelect.value)); passSelect.blur(); });
+   syncers.push((s) => { passSelect.value = s.debugPass; });
+ 
++  const passLabel = el('span', { text: 'Render pass (Alt+V)' });
++  syncers.push((s) => { passLabel.textContent = s.inspector ? 'Render pass (V)' : 'Render pass (Alt+V)'; });
++
++  const keyList = el('div', { class: 'cp-keylist' });
++  let keyMode = null;
++  syncers.push((s) => {
++    const mode = s.inspector ? 'inspector' : 'gameplay';
++    if (mode === keyMode) return;
++    keyMode = mode;
++    keyList.replaceChildren(...(s.inspector ? KEYS_INSPECTOR : KEYS_GAMEPLAY)
++      .map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])));
++  });
++
+   const soundNote = el('p', { class: 'cp-note' });
+   api.sound.ready.then(() => {
+     const n = api.sound.loadedCount();
+@@ -137,8 +171,11 @@ export function createPanel(root, api) {
+         control({ key: 'volume', label: 'Volume', min: 0, max: 1, step: 0.05 }),
+         soundNote,
+       ], false),
+-      section('Developer', [el('label', { class: 'cp-select' }, [el('span', { text: 'Render pass (V)' }), passSelect])], false),
+-      section('Keys', KEYS.map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])), false),
++      section('Developer', [
++        control({ key: 'inspector', label: 'Inspector mode (dev hotkeys)', hotkey: 'M' }),
++        el('label', { class: 'cp-select' }, [passLabel, passSelect]),
++      ], false),
++      section('Keys', [keyList], false),
+       reset,
+       newGame,
+     ]),
+diff --git a/candlelight_test_01/engine/src/sound.js b/candlelight_test_01/engine/src/sound.js
+index 6197555..bef5fda 100644
+--- a/candlelight_test_01/engine/src/sound.js
++++ b/candlelight_test_01/engine/src/sound.js
+@@ -1,15 +1,208 @@
+ /**
+  * Sound system. The app fires named events; which file plays for each is decided by
+  * engine/audio/sounds.json. An event with no file is silent. See engine/audio/README.md.
++ *
++ * Native Web Audio only (no dependencies). Routing graph:
++ *
++ *   player foley, UI ──► voiceGain ──► (StereoPanner) ───────────────────────► uiGain ───────┐
++ *   heartbeat / breath loops ─────────────────────────────────────────────────► tensionGain ─┤
++ *   room ambience beds ──► ambLPF ──► ambTension ──► ambDuck ──────────────────────────────────┤
++ *   3D voices: voiceGain ──► PannerNode(HRTF) ──► occFilter(LPF) ─┬─► dryGain ───────────────┤
++ *                                                                 └─► wetSend ─┐             ├─► master ─► compressor ─► out
++ *   player foley / wet tails ──► wetSend ─────────────────────────────────────┤             │
++ *                                   reverbIn ─► preDelay ─► convolver ─► highShelf ─► wetGain (two slots, crossfaded) ───┘
++ *
++ * One-shot voices live in a registry capped at MAX_VOICES; when it is full the oldest voice of the lowest priority is
++ * faded out over 5 ms (and a newcomer that ranks below everything playing is dropped). Their node chains are built per
++ * play and torn down when the source ends.
++ *
++ * `sound.play('name')` with no options behaves exactly as before: a 2D one-shot, silent if there is no file.
+  */
+ 
+ export const SOUND_EVENTS = [
++  // The original 19. Their names and meaning never change.
+   'ambience', 'footstep', 'pickup', 'examine-open', 'examine-close',
+   'bag-open', 'bag-close', 'equip-candle', 'equip-flashlight', 'equip-lantern',
+   'door-locked', 'pick-use', 'drawer-open', 'dial-click', 'box-wrong', 'box-open', 'key-turn', 'door-open', 'note-added',
++  // Player foley: one sample set per surface and stance (falls back to `footstep`).
++  'footstep-stone', 'footstep-wood', 'footstep-rug',
++  'footstep-stone-jog', 'footstep-wood-jog', 'footstep-rug-jog',
++  'footstep-stone-crouch', 'footstep-wood-crouch', 'footstep-rug-crouch',
++  'land-soft', 'crouch-cloth',
++  // Tools
++  'equip-bullseye_lantern', 'shutter-open', 'shutter-close', 'oil-refill', 'lantern-creak', 'candle-extinguish',
++  // Weapons and combat
++  'equip-revolver', 'revolver-fire', 'revolver-dry', 'revolver-open', 'revolver-shell', 'revolver-close',
++  'revolver-tail-hall', 'revolver-tail-study',
++  'equip-coach_gun', 'coach-fire', 'coach-break', 'coach-shell', 'coach-snap',
++  'equip-percussion', 'percussion-fire', 'percussion-reload',
++  'shove-whoosh', 'shove-hit', 'parry-clang',
++  'bullet-impact-stone', 'bullet-impact-wood', 'bullet-impact-flesh', 'bullet-impact-metal',
++  // Enemy foley
++  'enemy-wax-step', 'enemy-wax-groan', 'enemy-wax-attack', 'enemy-wax-stagger', 'enemy-wax-down',
++  'enemy-vesper-scrape', 'enemy-vesper-whisper', 'enemy-vesper-shriek', 'enemy-vesper-blind',
++  'enemy-warden-step', 'enemy-warden-bell', 'enemy-warden-alert', 'enemy-warden-swing', 'enemy-warden-clang',
++  // Tension, player state, room beds
++  'heartbeat-slow', 'heartbeat-fast', 'player-breath-tense', 'player-hurt', 'player-heal',
++  'sting-spotted', 'sting-safe-room', 'door-slam-far',
++  'ambience-hall', 'ambience-study', 'ambience-parlor', 'ambience-safe-room',
+ ];
+-const LOOPS = new Set(['ambience']);
++
+ const STORE = 'manor-sound';
++export const MAX_VOICES = 16;
++const STEAL_FADE = 0.005;      // s
++const ROOM_FADE = 0.85;        // s, reverb and ambience crossfade on a room change
++const OCCLUSION_TC = 0.08;     // s
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Event metadata
++// route: 'ui' 2D, 'player' 2D with a ±pan and a reverb send (footsteps), 'spatial' HRTF (needs `pos`, else plays 2D),
++//        'wet' reverb only (pre-rendered gun tails), 'ambience' / 'tension' loops on their own buses.
++// priority: 3 gunshots, attacks, stings; 2 enemy tells, doors, reloads; 1 footsteps, debris.
++// ---------------------------------------------------------------------------------------------------------------------
++const META = new Map();
++function meta(names, m) { for (const n of names.split(/\s+/)) META.set(n, m); }
++const STEP = { route: 'player', priority: 1, jitter: 0.06 };
++meta('footstep footstep-stone footstep-wood footstep-rug footstep-stone-jog footstep-wood-jog footstep-rug-jog '
++  + 'footstep-stone-crouch footstep-wood-crouch footstep-rug-crouch', STEP);
++meta('land-soft', { route: 'player', priority: 1, jitter: 0.04 });
++meta('crouch-cloth lantern-creak', { route: 'ui', priority: 1 });
++meta('revolver-fire coach-fire percussion-fire', { route: 'ui', priority: 3, gun: true, tail: 'revolver-tail' });
++meta('revolver-tail-hall revolver-tail-study', { route: 'wet', priority: 2, gun: true });
++meta('shove-hit parry-clang', { route: 'spatial', priority: 3 });
++meta('bullet-impact-stone bullet-impact-wood bullet-impact-flesh bullet-impact-metal', { route: 'spatial', priority: 1 });
++meta('enemy-wax-step enemy-vesper-scrape enemy-warden-step', { route: 'spatial', priority: 1 });
++meta('enemy-wax-groan enemy-wax-stagger enemy-wax-down enemy-vesper-whisper enemy-vesper-blind '
++  + 'enemy-warden-bell enemy-warden-alert enemy-warden-clang door-slam-far', { route: 'spatial', priority: 2 });
++meta('enemy-wax-attack enemy-vesper-shriek enemy-warden-swing', { route: 'spatial', priority: 3 });
++meta('player-hurt sting-spotted sting-safe-room', { route: 'ui', priority: 3 });
++meta('ambience ambience-hall ambience-study ambience-parlor ambience-safe-room', { route: 'ambience', loop: true });
++meta('heartbeat-slow heartbeat-fast player-breath-tense', { route: 'tension', loop: true });
++const DEFAULT_META = { route: 'ui', priority: 2 };
++const metaOf = (name) => META.get(name) ?? DEFAULT_META;
++
++const STEP_NAME = /^footstep-(stone|wood|rug)(?:-(jog|crouch))?$/;
++
++/** Names to try, in order. A pack that only has `footstep` keeps working for every surface and stance. */
++function candidates(name) {
++  const out = [name];
++  const m = STEP_NAME.exec(name);
++  if (m) {
++    if (m[2]) out.push(`footstep-${m[1]}`);
++    out.push('footstep');
++  } else if (name === 'equip-flashlight') out.push('equip-bullseye_lantern');
++  else if (name === 'equip-bullseye_lantern') out.push('equip-flashlight');
++  else if (name.startsWith('ambience-')) out.push('ambience');
++  return out;
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Rooms (bible 02 §4.2). `stepSend` / `gunSend`: how much of a footstep / gunshot feeds the room reverb.
++// ---------------------------------------------------------------------------------------------------------------------
++export const ROOM_PRESETS = {
++  hall:         { rt60: 1.85, preDelay: 24, stepSend: 0.34, gunSend: 0.58, damp: 4200 },
++  study:        { rt60: 0.75, preDelay: 10, stepSend: 0.18, gunSend: 0.32, damp: 2900 },
++  parlor:       { rt60: 0.62, preDelay: 8,  stepSend: 0.15, gunSend: 0.28, damp: 2600 },
++  cloister:     { rt60: 1.35, preDelay: 18, stepSend: 0.28, gunSend: 0.48, damp: 3600 },
++  safe_room:    { rt60: 0.48, preDelay: 6,  stepSend: 0.10, gunSend: 0.20, damp: 2400 },
++  atelier:      { rt60: 1.45, preDelay: 16, stepSend: 0.30, gunSend: 0.50, damp: 3800 },
++  rotunda:      { rt60: 2.35, preDelay: 30, stepSend: 0.42, gunSend: 0.65, damp: 3400 },
++  conservatory: { rt60: 1.95, preDelay: 22, stepSend: 0.36, gunSend: 0.55, damp: 5000 },
++  reliquary:    { rt60: 1.10, preDelay: 14, stepSend: 0.24, gunSend: 0.40, damp: 3200 },
++};
++const ZONE_ALIAS = {
++  zone_a: 'hall', zone_b: 'study', zone_c: 'parlor', zone_d: 'cloister', zone_e: 'safe_room',
++  zone_f: 'atelier', zone_g: 'rotunda', zone_h: 'conservatory', zone_i: 'reliquary',
++};
++const HALL_LIKE = new Set(['hall', 'cloister', 'atelier', 'rotunda', 'conservatory']);
++
++/** 'safe-room', 'Safe_Room' and 'zone_e' all name the same room. Returns null for an unknown id. */
++export function normalizeRoom(id) {
++  if (typeof id !== 'string') return null;
++  const key = id.trim().toLowerCase().replace(/-/g, '_');
++  const room = ZONE_ALIAS[key] ?? key;
++  return ROOM_PRESETS[room] ? room : null;
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Occlusion: a low-pass and a level cut that stand in for the walls and doors between a source and the listener.
++// ---------------------------------------------------------------------------------------------------------------------
++export const OCCLUSION_PRESETS = [
++  { name: 'clear',  hz: 18000, gain: 1.00 }, // same room
++  { name: 'open',   hz: 6500,  gain: 0.85 }, // adjacent room, open portal
++  { name: 'ajar',   hz: 3200,  gain: 0.68 }, // adjacent room, door ajar
++  { name: 'closed', hz: 650,   gain: 0.48 }, // adjacent room, closed oak door
++  { name: 'wall',   hz: 320,   gain: 0.30 }, // solid wall or locked heavy door
++];
++const OCCLUSION_ALIAS = { same: 'clear', adjacent: 'open', locked: 'wall' };
++
++/**
++ * `level` is a preset name or a number 0..4 (0 clear … 4 wall); in-between numbers blend the neighbours.
++ * Fills and returns `out` ({ hz, gain }).
++ */
++export function occlusionParams(level = 0, out = { hz: 18000, gain: 1 }) {
++  let n = level;
++  if (typeof n === 'string') {
++    const name = OCCLUSION_ALIAS[n] ?? n;
++    n = Math.max(0, OCCLUSION_PRESETS.findIndex((p) => p.name === name));
++  }
++  n = Math.min(OCCLUSION_PRESETS.length - 1, Math.max(0, Number.isFinite(n) ? n : 0));
++  const i = Math.min(OCCLUSION_PRESETS.length - 2, Math.floor(n));
++  const f = n - i;
++  const a = OCCLUSION_PRESETS[i], b = OCCLUSION_PRESETS[i + 1];
++  out.hz = Math.exp(Math.log(a.hz) * (1 - f) + Math.log(b.hz) * f);
++  out.gain = a.gain * (1 - f) + b.gain * f;
++  return out;
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Procedural room impulse response: velvet noise (one random ±1 pulse per grid cell, ~2200 pulses/s) under an exponential
++// decay that reaches -60 dB at RT60, darkened over time as air absorbs the highs. Deterministic: same room, same IR.
++// ---------------------------------------------------------------------------------------------------------------------
++function mulberry32(seed) {
++  let a = seed >>> 0;
++  return () => {
++    a = (a + 0x6D2B79F5) >>> 0;
++    let t = a;
++    t = Math.imul(t ^ (t >>> 15), t | 1);
++    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
++    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
++  };
++}
++function hashString(s) {
++  let h = 2166136261;
++  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
++  return h >>> 0;
++}
++
++export function makeProceduralIR(ctx, room) {
++  const p = ROOM_PRESETS[room];
++  const sr = ctx.sampleRate;
++  const len = Math.max(8, Math.floor(sr * p.rt60 * 1.05));
++  const buf = ctx.createBuffer(2, len, sr);
++  const cell = sr / 2200;
++  for (let ch = 0; ch < 2; ch++) {
++    const data = buf.getChannelData(ch);
++    const rnd = mulberry32(hashString(room) + ch * 7919);
++    const pulses = new Float32Array(len);
++    for (let start = 0; start < len; start += cell) {
++      const at = Math.floor(start + rnd() * cell);
++      const sign = rnd() < 0.5 ? -1 : 1;
++      if (at < len) pulses[at] = sign;
++    }
++    let y = 0;
++    for (let i = 0; i < len; i++) {
++      const t = i / sr;
++      const env = Math.pow(10, -3 * t / p.rt60) * Math.min(1, t / 0.002);
++      const fc = 9000 + (p.damp - 9000) * Math.min(1, t / (p.rt60 * 0.6));
++      y += (1 - Math.exp(-2 * Math.PI * fc / sr)) * (pulses[i] * env - y);
++      data[i] = y;
++    }
++  }
++  return buf;
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
+ 
+ export function createSound() {
+   let ctx = null;
+@@ -23,7 +216,21 @@ export function createSound() {
+ 
+   const files = new Map();   // event -> [url, ...]
+   const buffers = new Map(); // event -> [AudioBuffer, ...]
+-  const loops = new Map();
++  const loops = new Map();   // event -> running AudioBufferSourceNode
++  const loopGains = new Map();
++  const reverbUrls = new Map(); // room -> url
++  const irCache = new Map();    // room -> AudioBuffer
++  const irSource = new Map();   // room -> 'file' | 'procedural'
++  const lastPick = new Map();   // event -> index of the take played last
++  const voices = [];            // active one-shots
++  let voiceSeq = 0;
++
++  let bus = null;               // { ui, tension, ambBus, ambTension, ambDuck, reverbIn, slots: [..], active: 0 }
++  let roomId = 'hall';
++  let roomToken = 0;
++  let tension = 0, hpNorm = 1, exertion = 0;
++  const lastTarget = new WeakMap();
++  const occTmp = { hz: 18000, gain: 1 };
+ 
+   const ready = fetch('./audio/sounds.json')
+     .then((r) => (r.ok ? r.json() : {}))
+@@ -32,6 +239,10 @@ export function createSound() {
+         const list = [].concat(manifest[name] ?? []).filter((f) => typeof f === 'string' && f);
+         if (list.length) files.set(name, list.map((f) => `./audio/${f}`));
+       }
++      for (const [key, url] of Object.entries(manifest.reverbs ?? {})) {
++        const room = normalizeRoom(key);
++        if (room && typeof url === 'string' && url) reverbUrls.set(room, `./audio/${url}`);
++      }
+     })
+     .catch((err) => console.warn('[sound] could not read audio/sounds.json:', err));
+ 
+@@ -40,15 +251,143 @@ export function createSound() {
+     try { localStorage.setItem(STORE, JSON.stringify({ enabled, volume })); } catch {}
+   }
+ 
++  // ---- parameter helpers ---------------------------------------------------------------------------------------------
++  /** Glide towards `v`, scheduling nothing when the target has not really changed (safe to call every frame). */
++  function glide(param, v, tc = 0.15) {
++    const prev = lastTarget.get(param);
++    if (prev !== undefined && Math.abs(prev - v) < 1e-3) return;
++    lastTarget.set(param, v);
++    param.setTargetAtTime(v, ctx.currentTime, tc);
++  }
++
++  /** Equal-power style fade from wherever the param is now to `target` over `sec` (0 = jump). */
++  function fadeTo(param, target, sec) {
++    const now = ctx.currentTime;
++    const from = param.value;
++    lastTarget.set(param, target);
++    if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now); else param.cancelScheduledValues(now);
++    if (sec <= 0 || Math.abs(target - from) < 1e-4) { param.setValueAtTime(target, now); return; }
++    const n = 32;
++    const curve = new Float32Array(n);
++    for (let i = 0; i < n; i++) {
++      const u = i / (n - 1);
++      const e = target > from ? Math.sin(u * Math.PI / 2) : 1 - Math.cos(u * Math.PI / 2);
++      curve[i] = from + (target - from) * e;
++    }
++    param.setValueAtTime(from, now);
++    param.setValueCurveAtTime(curve, now, sec);
++  }
++
++  // ---- audio graph -----------------------------------------------------------------------------------------------------
++  function buildGraph() {
++    master = ctx.createGain();
++    const comp = ctx.createDynamicsCompressor();
++    comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 4;
++    comp.attack.value = 0.004; comp.release.value = 0.2;
++    master.connect(comp);
++    comp.connect(ctx.destination);
++
++    const ui = ctx.createGain(); ui.connect(master);
++    const tensionBus = ctx.createGain(); tensionBus.connect(master);
++    const ambDuck = ctx.createGain(); ambDuck.connect(master);
++    const ambTension = ctx.createGain(); ambTension.connect(ambDuck);
++    const ambBus = ctx.createBiquadFilter();
++    ambBus.type = 'lowpass'; ambBus.frequency.value = 18000;
++    ambBus.connect(ambTension);
++
++    const reverbIn = ctx.createGain();
++    const slots = [0, 1].map((i) => {
++      const pre = ctx.createDelay(0.2);
++      const shelf = ctx.createBiquadFilter();
++      shelf.type = 'highshelf'; shelf.gain.value = -9;
++      const gain = ctx.createGain();
++      gain.gain.value = i === 0 ? 1 : 0;
++      reverbIn.connect(pre);
++      shelf.connect(gain);
++      gain.connect(master);
++      return { pre, shelf, gain, conv: null, room: null };
++    });
++    bus = { ui, tension: tensionBus, ambBus, ambTension, ambDuck, reverbIn, slots, active: 0 };
++  }
++
++  /** Put an IR into a slot. A fresh ConvolverNode each time: some browsers refuse to re-buffer an existing one. */
++  function loadSlot(slot, room, buffer) {
++    const p = ROOM_PRESETS[room];
++    if (slot.conv) { slot.pre.disconnect(slot.conv); slot.conv.disconnect(); }
++    const conv = ctx.createConvolver();
++    conv.buffer = buffer;
++    slot.pre.connect(conv);
++    conv.connect(slot.shelf);
++    slot.pre.delayTime.value = p.preDelay / 1000;
++    slot.shelf.frequency.value = p.damp;
++    slot.conv = conv;
++    slot.room = room;
++  }
++
++  async function irFor(room) {
++    if (irCache.has(room)) return irCache.get(room);
++    let buf = null;
++    const url = reverbUrls.get(room);
++    if (url) {
++      try {
++        const res = await fetch(url);
++        if (!res.ok) throw new Error(`HTTP ${res.status}`);
++        buf = await ctx.decodeAudioData(await res.arrayBuffer());
++        irSource.set(room, 'file');
++      } catch (err) {
++        console.warn(`[sound] reverb ${room}: could not load ${url}, using a generated one:`, err);
++      }
++    }
++    if (!buf) { buf = makeProceduralIR(ctx, room); irSource.set(room, 'procedural'); }
++    irCache.set(room, buf);
++    return buf;
++  }
++
++  /** The bed of the current room plays; when that room has none, the old single `ambience` loop does. */
++  function applyAmbience(sec) {
++    if (!bus) return;
++    const bed = `ambience-${roomId.replace(/_/g, '-')}`;
++    const hasBed = loopGains.has(bed);
++    for (const [name, g] of loopGains) {
++      if (metaOf(name).route !== 'ambience') continue;
++      const want = name === bed ? 1 : (name === 'ambience' && !hasBed ? 1 : 0);
++      fadeTo(g.gain, want, sec);
++    }
++  }
++
++  function applyTension(instant = false) {
++    if (!bus) return;
++    const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
++    const fast = smooth(0.60, 0.95, tension);
++    const target = {
++      'heartbeat-slow': 0.65 * smooth(0.28, 0.62, tension) * (1 - fast),
++      'heartbeat-fast': 0.90 * fast,
++      'player-breath-tense': 0.5 * Math.max(smooth(0.55, 0.80, tension), smooth(0.35, 0.20, hpNorm), exertion),
++    };
++    for (const [name, v] of Object.entries(target)) {
++      const g = loopGains.get(name);
++      if (g) { if (instant) { g.gain.value = v; lastTarget.set(g.gain, v); } else glide(g.gain, v, 0.18); }
++    }
++    // Room ambience ducks by up to 6 dB and loses its highs as tension rises, leaving footsteps and heartbeat in front.
++    glide(bus.ambTension.gain, Math.pow(10, (-6 * tension) / 20), 0.25);
++    glide(bus.ambBus.frequency, 18000 * Math.pow(3200 / 18000, tension), 0.25);
++  }
++
+   function startLoop(name) {
+     const buf = buffers.get(name)?.[0];
+-    if (!buf || loops.has(name)) return;
++    if (!ctx || !buf || loops.has(name)) return;
++    const route = metaOf(name).route;
++    const g = ctx.createGain();
++    g.gain.value = 0;
+     const src = ctx.createBufferSource();
+     src.buffer = buf;
+     src.loop = true;
+-    src.connect(master);
++    src.connect(g);
++    g.connect(route === 'ambience' ? bus.ambBus : bus.tension);
+     src.start();
+     loops.set(name, src);
++    loopGains.set(name, g);
++    if (route === 'ambience') applyAmbience(0); else applyTension(true);
+   }
+ 
+   async function load() {
+@@ -65,42 +404,281 @@ export function createSound() {
+         }
+       }
+       if (decoded.length) buffers.set(name, decoded);
+-      if (LOOPS.has(name)) startLoop(name);
++      if (metaOf(name).loop) startLoop(name);
++    }
++    // Authored impulse responses replace the generated ones as they arrive.
++    for (const room of reverbUrls.keys()) {
++      irCache.delete(room);
++      if (room === roomId) await changeRoom(room, true);
++      else await irFor(room);
+     }
+   }
+ 
+   // Browsers only allow audio after the user has interacted with the page.
+   function unlock() {
+     if (!ctx) {
+-      ctx = new AudioContext();
+-      master = ctx.createGain();
+-      master.connect(ctx.destination);
++      ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
++      buildGraph();
+       apply();
+-      load();
++      irFor(roomId).then((buf) => loadSlot(bus.slots[bus.active], roomId, buf));
++      applyTension(true);
++      load().catch((err) => console.warn('[sound] loading failed:', err));
+     }
+     if (ctx.state === 'suspended') ctx.resume();
+   }
+   window.addEventListener('pointerdown', unlock);
+   window.addEventListener('keydown', unlock);
+ 
+-  function play(name) {
+-    const list = buffers.get(name);
+-    if (!ctx || !enabled || !list || LOOPS.has(name)) return;
++  // ---- rooms -------------------------------------------------------------------------------------------------------------
++  async function changeRoom(room, force = false) {
++    if (!ctx || !bus) return;
++    const token = ++roomToken;
++    const buf = await irFor(room);
++    if (token !== roomToken) return; // a newer room change overtook this one
++    const out = bus.slots[bus.active];
++    if (!force && out.room === room) return; // `force`: the same room with a better IR, swapped in behind a fade
++    const inc = bus.slots[1 - bus.active];
++    loadSlot(inc, room, buf);
++    fadeTo(out.gain.gain, 0, ROOM_FADE);
++    fadeTo(inc.gain.gain, 1, ROOM_FADE);
++    bus.active = 1 - bus.active;
++  }
++
++  function setRoom(id) {
++    const room = normalizeRoom(id);
++    if (!room) { console.warn(`[sound] setRoom: unknown room "${id}"`); return roomId; }
++    if (room === roomId) return roomId;
++    roomId = room;
++    if (ctx && bus) {
++      changeRoom(room).catch((err) => console.warn('[sound] room change failed:', err));
++      applyAmbience(ROOM_FADE);
++    }
++    return roomId;
++  }
++
++  // ---- listener ------------------------------------------------------------------------------------------------------
++  /** Call once per frame, after the camera's matrixWorld is up to date. Web Audio and three.js agree: right-handed, Y up, -Z forward. */
++  function setListener(camera) {
++    const e = camera?.matrixWorld?.elements;
++    if (!ctx || !e) return;
++    const L = ctx.listener;
++    if (L.positionX) {
++      L.positionX.value = e[12]; L.positionY.value = e[13]; L.positionZ.value = e[14];
++      L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10];
++      L.upX.value = e[4]; L.upY.value = e[5]; L.upZ.value = e[6];
++    } else { // Safari without the AudioParam listener
++      L.setPosition(e[12], e[13], e[14]);
++      L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]);
++    }
++  }
++
++  // ---- one-shot voices ---------------------------------------------------------------------------------------------
++  function endVoice(v) {
++    const i = voices.indexOf(v);
++    if (i >= 0) voices.splice(i, 1);
++    for (const n of v.nodes) { try { n.disconnect(); } catch {} }
++  }
++
++  function fadeOutVoice(v) {
++    const i = voices.indexOf(v);
++    if (i >= 0) voices.splice(i, 1);          // stops counting against the cap straight away
++    const g = v.gain.gain, now = ctx.currentTime;
++    g.cancelScheduledValues(now);
++    g.setValueAtTime(g.value, now);
++    g.linearRampToValueAtTime(0, now + STEAL_FADE);
++    try { v.src.stop(now + STEAL_FADE + 0.001); } catch {}
++  }
++
++  /** Makes room for a voice of `priority`. False when everything playing outranks it. */
++  function reserveVoice(priority) {
++    if (voices.length < MAX_VOICES) return true;
++    let victim = voices[0];
++    for (const v of voices) {
++      if (v.priority < victim.priority || (v.priority === victim.priority && v.seq < victim.seq)) victim = v;
++    }
++    if (victim.priority > priority) return false;
++    fadeOutVoice(victim);
++    return true;
++  }
++
++  function setPannerPos(p, pos) {
++    const x = pos.x ?? pos[0], y = pos.y ?? pos[1], z = pos.z ?? pos[2];
++    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
++  }
++
++  function pickBuffer(name) {
++    for (const cand of candidates(name)) {
++      const list = buffers.get(cand);
++      if (!list) continue;
++      let i = Math.floor(Math.random() * list.length);
++      if (list.length > 1 && i === lastPick.get(cand)) i = (i + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
++      lastPick.set(cand, i);
++      return { buffer: list[i], used: cand };
++    }
++    return null;
++  }
++
++  /**
++   * Plays an event. All options are optional:
++   *   pos         [x,y,z] or {x,y,z}: place the sound in the room (HRTF). Without it the event plays 2D.
++   *   gain, pitch, rateJitter (±fraction of playback rate)
++   *   roomId      the room the source is in (picks the reverb send); defaults to the listener's room
++   *   occlusion   preset name or 0..4: 0 clear · 1 open portal · 2 ajar · 3 closed door · 4 wall
++   *   priority    1 footsteps/debris · 2 tells/doors/reloads · 3 gunshots/attacks/stings (events have sensible defaults)
++   *   panOffset   -1..1, stereo offset for player foley (a boot is ±0.08)
++   *   maxDist, refDist   override the panner's distance model
++   * Returns a handle { stop, setPosition, setOcclusion }, or null when nothing played.
++   */
++  function play(name, opts = {}) {
++    if (!ctx || !enabled || !bus) return null;
++    const m = metaOf(name);
++    if (m.loop) return null;
++    const found = pickBuffer(name);
++    if (!found) return null;
++    const o = opts && typeof opts === 'object' ? opts : {};
++    const priority = o.priority ?? m.priority;
++    if (!reserveVoice(priority)) return null;
++
++    // A `footstep-*-jog` / `-crouch` that falls back to a plain `footstep` sample still sounds like the right stance.
++    let gain = o.gain ?? 1;
++    let rate = o.pitch ?? 1;
++    const stance = STEP_NAME.exec(name)?.[2];
++    if (found.used !== name && stance) {
++      if (found.used === 'footstep' || STEP_NAME.test(found.used)) {
++        gain *= stance === 'jog' ? 1.25 : 0.5;
++        rate *= stance === 'jog' ? 0.94 : 1.08;
++      }
++    }
++    const jitter = o.rateJitter ?? m.jitter ?? 0;
++    if (jitter) rate *= 1 + (Math.random() * 2 - 1) * jitter;
++
++    const spatial = !!o.pos && m.route !== 'wet'; // any event with a position is placed in the room
++    const occ = occlusionParams(o.occlusion ?? 0, occTmp);
++    const room = normalizeRoom(o.roomId) ?? roomId;
++    const send = (m.gun ? ROOM_PRESETS[room].gunSend : ROOM_PRESETS[room].stepSend);
++
+     const src = ctx.createBufferSource();
+-    src.buffer = list[Math.floor(Math.random() * list.length)];
+-    if (name === 'footstep') src.playbackRate.value = 0.94 + Math.random() * 0.12;
+-    src.connect(master);
++    src.buffer = found.buffer;
++    src.playbackRate.value = rate;
++    const vg = ctx.createGain();
++    const baseGain = gain;
++    vg.gain.value = baseGain * (spatial ? occ.gain : 1);
++    src.connect(vg);
++    const nodes = [src, vg];
++    const voice = { name, priority, seq: ++voiceSeq, src, gain: vg, nodes, baseGain, panner: null, occ: null };
++
++    if (spatial) {
++      const p = ctx.createPanner();
++      p.panningModel = 'HRTF';
++      p.distanceModel = 'inverse';
++      p.refDistance = o.refDist ?? (m.gun ? 4.5 : 1.6);
++      p.rolloffFactor = m.gun ? 0.85 : 1.35;
++      p.maxDistance = o.maxDist ?? (m.gun ? 55 : 38);
++      setPannerPos(p, o.pos);
++      const lp = ctx.createBiquadFilter();
++      lp.type = 'lowpass';
++      lp.frequency.value = occ.hz;
++      const dry = ctx.createGain();
++      const wet = ctx.createGain();
++      wet.gain.value = send;
++      vg.connect(p); p.connect(lp); lp.connect(dry); dry.connect(master);
++      lp.connect(wet); wet.connect(bus.reverbIn);
++      voice.panner = p; voice.occ = lp;
++      nodes.push(p, lp, dry, wet);
++    } else if (m.route === 'player') {
++      // Player foley: a touch off centre per boot, no distance rolloff, but it still rings in the room.
++      let head = vg;
++      if (ctx.createStereoPanner) {
++        const sp = ctx.createStereoPanner();
++        sp.pan.value = Math.max(-1, Math.min(1, o.panOffset ?? 0));
++        vg.connect(sp);
++        head = sp;
++        nodes.push(sp);
++      }
++      const wet = ctx.createGain();
++      wet.gain.value = send;
++      head.connect(bus.ui); head.connect(wet); wet.connect(bus.reverbIn);
++      nodes.push(wet);
++    } else if (m.route === 'wet') {
++      const wet = ctx.createGain();
++      wet.gain.value = Math.min(1, send * 1.5);
++      vg.connect(wet); wet.connect(bus.reverbIn);
++      nodes.push(wet);
++    } else {
++      vg.connect(bus.ui);
++    }
++
++    src.onended = () => endVoice(voice);
++    voices.push(voice);
+     src.start();
++
++    // Gunshots in a big room are followed by a pre-rendered reflection tail.
++    if (m.tail) {
++      const tail = `${m.tail}-${HALL_LIKE.has(room) ? 'hall' : 'study'}`;
++      setTimeout(() => play(tail, { gain: o.gain ?? 1 }), 65 + Math.random() * 75);
++    }
++
++    return {
++      name,
++      stop: () => { if (voices.includes(voice)) fadeOutVoice(voice); },
++      setPosition: (pos) => { if (voice.panner) setPannerPos(voice.panner, pos); },
++      setOcclusion: (level) => {
++        if (!voice.occ) return;
++        const t = occlusionParams(level, { hz: 0, gain: 1 });
++        const now = ctx.currentTime;
++        voice.occ.frequency.setTargetAtTime(t.hz, now, OCCLUSION_TC);
++        voice.gain.gain.setTargetAtTime(voice.baseGain * t.gain, now, OCCLUSION_TC);
++      },
++    };
++  }
++
++  // ---- tension and ducking -------------------------------------------------------------------------------------------
++  /**
++   * t 0..1 drives the heartbeat loops (slow 0.28→0.62, fast 0.60→0.95) and ducks the room ambience.
++   * hpNorm 0..1 is health (the breath layer joins below 0.35); `exertion` 0..1 forces the breath layer (long jogs).
++   */
++  function setTension(t, hp = 1, extra = {}) {
++    tension = Math.min(1, Math.max(0, Number(t) || 0));
++    hpNorm = Math.min(1, Math.max(0, Number.isFinite(hp) ? hp : 1));
++    exertion = Math.min(1, Math.max(0, Number(extra?.exertion) || 0));
++    applyTension();
++  }
++
++  /** Drops the room ambience to `targetDb` for `sec` seconds, then lets it back up (a sting, a safe-room exhale). */
++  function duckAmbience(targetDb = -9, sec = 1.5) {
++    if (!bus) return;
++    const g = bus.ambDuck.gain, now = ctx.currentTime;
++    g.cancelScheduledValues(now);
++    g.setValueAtTime(g.value, now);
++    g.setTargetAtTime(Math.pow(10, targetDb / 20), now, 0.06);
++    g.setTargetAtTime(1, now + Math.max(0, sec), 0.3);
+   }
+ 
+   return {
+     play,
+     ready,
++    setListener,
++    setRoom,
++    setTension,
++    duckAmbience,
++    occlusionParams,
++    getRoom: () => roomId,
+     loadedCount: () => files.size,
+     getEnabled: () => enabled,
+     setEnabled: (on) => { enabled = !!on; apply(); },
+     getVolume: () => volume,
+     setVolume: (v) => { volume = v; apply(); },
+-    state: () => ({ context: ctx?.state ?? null, decoded: [...buffers.keys()], loops: [...loops.keys()] }),
++    state: () => ({
++      context: ctx?.state ?? null,
++      decoded: [...buffers.keys()],
++      loops: [...loops.keys()],
++      // Every loop keeps running and is faded in and out, so `loops` says what exists; `levels` says what is audible (0..1).
++      levels: Object.fromEntries([...loopGains].map(([n, g]) => [n, Number(g.gain.value.toFixed(3))])),
++      roomId,
++      activeVoices: voices.length,
++      maxVoices: MAX_VOICES,
++      tension,
++      reverb: { room: bus?.slots[bus.active].room ?? null, source: irSource.get(roomId) ?? null },
++    }),
+   };
+ }
+diff --git a/candlelight_test_01/engine/src/walk.js b/candlelight_test_01/engine/src/walk.js
+index ab546d6..6fe93d0 100644
+--- a/candlelight_test_01/engine/src/walk.js
++++ b/candlelight_test_01/engine/src/walk.js
+@@ -15,6 +15,42 @@ export const BODY_RADIUS = 0.22;
+ const NX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / CELL);
+ const NZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / CELL);
+ 
++// Floor zones of the three runtime rooms (bible 02 §4.1). Zone A (the hall) ends at the dividing wall; the study is the
++// east wing north of z = -5.20 and the parlor alcove is the part south of it.
++const WING_X = 3.92;
++const STUDY_PARLOR_Z = -5.20;
++const STUDY_RUG = { x0: 5.25, x1: 8.65, z0: -10.50, z1: -6.00 };           // 3.40 x 4.50 m, centred (6.95, -8.25)
++const HEARTH_APRON = { x0: 4.94, x1: 6.98, z0: -11.40, z1: -10.68 };       // 2.04 x 0.74 m slab, studyParlorBuilder.js:280,1042
++const PARLOR_RUG = { cx: 6.64, cz: -2.55, r2: 1.82 * 1.82 };               // round rug, r = 1.82 m
++
++/** What the floor is made of at (x, z). `roomId` is accepted for future wings, whose zones will come from their room data. */
++export function getFloorMaterial(x, z, roomId) {
++  if (x < WING_X) return 'stone';
++  if (z < STUDY_PARLOR_Z) {
++    if (x >= STUDY_RUG.x0 && x <= STUDY_RUG.x1 && z >= STUDY_RUG.z0 && z <= STUDY_RUG.z1) return 'rug';
++    if (x >= HEARTH_APRON.x0 && x <= HEARTH_APRON.x1 && z >= HEARTH_APRON.z0 && z <= HEARTH_APRON.z1) return 'stone';
++    return 'wood';
++  }
++  const dx = x - PARLOR_RUG.cx, dz = z - PARLOR_RUG.cz;
++  return dx * dx + dz * dz <= 3.312 ? 'rug' : 'wood';
++}
++
++/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor'. Same split as the floor zones. */
++export function getRoomAt(x, z) {
++  if (x < WING_X) return 'hall';
++  return z < STUDY_PARLOR_Z ? 'study' : 'parlor';
++}
++
++/**
++ * How a surface changes a footstep: `impulse` scales the heel-strike dip of the camera, `gain` the loudness of the sample.
++ * A rug muffles both (bible 02 §4.1).
++ */
++export const FLOOR_STEP = {
++  stone: { impulse: 1.0, gain: 1.0 },
++  wood: { impulse: 0.9, gain: 1.1 },
++  rug: { impulse: 0.62, gain: 0.55 },
++};
++
+ function clipY(poly, limit, keepAbove) {
+   const out = [];
+   for (let i = 0; i < poly.length; i++) {
+@@ -196,5 +232,5 @@ export function buildWalkMap(roots, { start = [0, -1.2] } = {}) {
+     return [BOUNDS.x0 + (best % NX + 0.5) * CELL, BOUNDS.z0 + (Math.floor(best / NX) + 0.5) * CELL];
+   }
+ 
+-  return { move, nearestStand, sample, solid, reachable, nx: NX, nz: NZ, cell: CELL, bounds: BOUNDS };
++  return { move, nearestStand, sample, solid, reachable, nx: NX, nz: NZ, cell: CELL, bounds: BOUNDS, getFloorMaterial, getRoomAt };
+ }
+-- 
+2.43.0
+
