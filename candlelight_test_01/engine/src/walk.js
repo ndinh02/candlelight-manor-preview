@@ -15,6 +15,42 @@ export const BODY_RADIUS = 0.22;
 const NX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / CELL);
 const NZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / CELL);
 
+// Floor zones of the three runtime rooms (bible 02 §4.1). Zone A (the hall) ends at the dividing wall; the study is the
+// east wing north of z = -5.20 and the parlor alcove is the part south of it.
+const WING_X = 3.92;
+const STUDY_PARLOR_Z = -5.20;
+const STUDY_RUG = { x0: 5.25, x1: 8.65, z0: -10.50, z1: -6.00 };           // 3.40 x 4.50 m, centred (6.95, -8.25)
+const HEARTH_APRON = { x0: 4.94, x1: 6.98, z0: -11.40, z1: -10.68 };       // 2.04 x 0.74 m slab, studyParlorBuilder.js:280,1042
+const PARLOR_RUG = { cx: 6.64, cz: -2.55, r2: 1.82 * 1.82 };               // round rug, r = 1.82 m
+
+/** What the floor is made of at (x, z). `roomId` is accepted for future wings, whose zones will come from their room data. */
+export function getFloorMaterial(x, z, roomId) {
+  if (x < WING_X) return 'stone';
+  if (z < STUDY_PARLOR_Z) {
+    if (x >= STUDY_RUG.x0 && x <= STUDY_RUG.x1 && z >= STUDY_RUG.z0 && z <= STUDY_RUG.z1) return 'rug';
+    if (x >= HEARTH_APRON.x0 && x <= HEARTH_APRON.x1 && z >= HEARTH_APRON.z0 && z <= HEARTH_APRON.z1) return 'stone';
+    return 'wood';
+  }
+  const dx = x - PARLOR_RUG.cx, dz = z - PARLOR_RUG.cz;
+  return dx * dx + dz * dz <= 3.312 ? 'rug' : 'wood';
+}
+
+/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor'. Same split as the floor zones. */
+export function getRoomAt(x, z) {
+  if (x < WING_X) return 'hall';
+  return z < STUDY_PARLOR_Z ? 'study' : 'parlor';
+}
+
+/**
+ * How a surface changes a footstep: `impulse` scales the heel-strike dip of the camera, `gain` the loudness of the sample.
+ * A rug muffles both (bible 02 §4.1).
+ */
+export const FLOOR_STEP = {
+  stone: { impulse: 1.0, gain: 1.0 },
+  wood: { impulse: 0.9, gain: 1.1 },
+  rug: { impulse: 0.62, gain: 0.55 },
+};
+
 function clipY(poly, limit, keepAbove) {
   const out = [];
   for (let i = 0; i < poly.length; i++) {
@@ -196,5 +232,5 @@ export function buildWalkMap(roots, { start = [0, -1.2] } = {}) {
     return [BOUNDS.x0 + (best % NX + 0.5) * CELL, BOUNDS.z0 + (Math.floor(best / NX) + 0.5) * CELL];
   }
 
-  return { move, nearestStand, sample, solid, reachable, nx: NX, nz: NZ, cell: CELL, bounds: BOUNDS };
+  return { move, nearestStand, sample, solid, reachable, nx: NX, nz: NZ, cell: CELL, bounds: BOUNDS, getFloorMaterial, getRoomAt };
 }

@@ -149,6 +149,7 @@ export function createInteraction({
   let mouseX = -1, mouseY = -1, overCanvas = false;
   let press = null;
   let holdZoom = false;
+  let rmbBlocked = null;
   let zoomTarget = 1;
   let sincePick = 1, sinceGlint = 1;
   let glints = [];
@@ -355,7 +356,7 @@ export function createInteraction({
 
   canvas.addEventListener('mousedown', (e) => {
     if (e.button === 2) {
-      if (!examiner.isOpen() && !isBagOpen()) holdZoom = true;
+      if (!examiner.isOpen() && !isBagOpen() && !rmbBlocked?.()) holdZoom = true;
       return;
     }
     if (e.button === 0) press = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, dragged: false };
@@ -409,6 +410,7 @@ export function createInteraction({
   function update(dt, keys) {
     const modal = examiner.isOpen() || isBagOpen();
     if (modal && useMode) useMode.cancel();
+    if (holdZoom && rmbBlocked?.()) holdZoom = false; // e.g. a weapon takes the right button for aiming
     const want = modal ? 1 : Math.max(zoomTarget, holdZoom || keys.has('KeyZ') ? HOLD_ZOOM : 1);
     if (Math.abs(camera.zoom - want) > 0.0005) {
       camera.zoom += (want - camera.zoom) * (1 - Math.exp(-dt * 10));
@@ -443,6 +445,8 @@ export function createInteraction({
   return {
     setTargets, addTarget, removeTarget, handleKey,
     setUseMode: (mode) => { useMode = mode; },
+    /** fn() => true while another system owns the right mouse button (aim-down-sights); the examine-zoom hold stands down. */
+    setRmbBlocked: (fn) => { rmbBlocked = typeof fn === 'function' ? fn : null; },
     getHovered: () => hovered, update, render, examine, close,
     isExamining: examiner.isOpen,
     audit: () => examiner.audit(),
