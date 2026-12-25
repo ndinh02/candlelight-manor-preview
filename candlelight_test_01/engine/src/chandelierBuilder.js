@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Hero Monumental Collapsed Baroque Crystal Chandelier + Handheld Candle Builder.

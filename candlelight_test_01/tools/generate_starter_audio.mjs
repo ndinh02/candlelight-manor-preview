@@ -4,9 +4,9 @@
  * Zero external dependencies — pure Node.js 22 Float32Array DSP -> 16-bit PCM WAV.
  *
  * Outputs:
- *   - candlelight_test_01/engine/audio/starter/*.wav       (22050 Hz mono)
- *   - candlelight_test_01/engine/audio/starter/ir/*.wav    (22050 Hz stereo)
- *   - candlelight_test_01/engine/audio/sounds.starter.json
+ *   - candlelight_test_01/audio/starter/*.wav       (22050 Hz mono)
+ *   - candlelight_test_01/audio/starter/ir/*.wav    (22050 Hz stereo)
+ *   - candlelight_test_01/audio/sounds.starter.json
  *
  * Usage:
  *   node candlelight_test_01/tools/generate_starter_audio.mjs
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
-const AUDIO_DIR = path.join(ROOT, 'engine', 'audio');
+const AUDIO_DIR = path.join(ROOT, 'audio');
 const STARTER_DIR = path.join(AUDIO_DIR, 'starter');
 const IR_DIR = path.join(STARTER_DIR, 'ir');
 const MANIFEST_PATH = path.join(AUDIO_DIR, 'sounds.starter.json');

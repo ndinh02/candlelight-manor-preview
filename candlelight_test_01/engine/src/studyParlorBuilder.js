@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { buildLeaningBust } from './bustClue.js';
 
 /**
@@ -543,6 +543,8 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
 // =============================================================================
 function buildBronzeHareStatue(parent, pos, materials) {
   const ped = new THREE.Group();
+  ped.name = 'OBJ_09'; // main.js may replace this group with assets/models/props/obj_09_leaping_hare.glb
+  ped.userData.propId = 'OBJ_09';
   ped.position.set(...pos);
 
   // Fluted Classical Cream Limestone Pedestal

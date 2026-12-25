@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Hover, highlight and zoom. Anything in the scene with `userData.examine = { name, text }` is

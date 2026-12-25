@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { buildGrandChamber } from './roomBuilder.js';
 import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
 import { buildStudyAndParlor } from './studyParlorBuilder.js';
@@ -14,7 +14,8 @@ import { createSound } from './sound.js';
 import { buildDoor } from './puzzleProps.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
 import { makeRevealTexture } from './portraitMask.js';
-import { updatePortraitClue } from './portraitClue.js';
+import { updatePortraitClue, portraitClueState, revealAmount } from './portraitClue.js';
+import { createAssetLoaders } from './loaders.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -52,6 +53,11 @@ const PASS_NAMES = [
   '9 · Screen-Space GTAO',
   '10 · Key-Light Shadow Maps',
 ];
+
+// Blender exports that replace a built-in placeholder when the file is there. The key is the placeholder's object name.
+const PROP_GLB_OVERRIDES = {
+  OBJ_09: { url: './assets/models/props/obj_09_leaping_hare.glb', examineMaterial: 'patinated_dark_bronze' },
+};
 
 const VIEWPOINTS = [
   {
@@ -135,7 +141,8 @@ function make2DFloatTexture(data, w, h) {
   return tex;
 }
 
-function loadTextureSet(loader, maxAniso, name, repeat = true) {
+// `height` is only read by the two raw shaders (ormolu, beeswax). Loading it for all 18 sets cost 13 MB for nothing.
+function loadTextureSet(loader, maxAniso, name, { repeat = true, height = false } = {}) {
   const load = (path) => {
     const t = loader.load(path);
     t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
@@ -145,11 +152,11 @@ function loadTextureSet(loader, maxAniso, name, repeat = true) {
     return t;
   };
   return {
-    albedo: load(`../textures/albedo/${name}.jpg`),
-    normal: load(`../textures/normal/${name}_normal.png`),
-    roughness: load(`../textures/roughness/${name}_roughness.png`),
-    ao: load(`../textures/ao/${name}_ao.png`),
-    height: load(`../textures/height/${name}_height.png`),
+    albedo: load(`./textures/albedo/${name}.jpg`),
+    normal: load(`./textures/normal/${name}_normal.png`),
+    roughness: load(`./textures/roughness/${name}_roughness.png`),
+    ao: load(`./textures/ao/${name}_ao.png`),
+    ...(height ? { height: load(`./textures/height/${name}_height.png`) } : {}),
   };
 }
 
@@ -231,12 +238,13 @@ async function init() {
 
   setStatus('Initializing WebGL2 Linear HDR Renderer...');
   const canvas = document.getElementById('viewport');
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    preserveDrawingBuffer: true,
-    powerPreference: 'high-performance',
-  });
+  // Keeping the drawing buffer costs a full-screen copy per frame on tiled GPUs, so only screenshot tools ask for it.
+  const query = new URLSearchParams(location.search);
+  const captureMode = query.has('capture');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: captureMode, powerPreference: 'high-performance' });
+  // The composite pass does AgX and the display curve, once. three must add neither.
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.autoClear = false;
@@ -273,6 +281,7 @@ async function init() {
     floorCausticAo.magFilter = THREE.NearestFilter;
   }
 
+  const assets = createAssetLoaders(renderer);
   setStatus('Loading Banana Pro PBR Texture Sets (Zones A, B & C)...');
   const loadMgr = new THREE.LoadingManager();
   let resolveTextures;
@@ -284,18 +293,18 @@ async function init() {
   const texFresco = loadTextureSet(texLoader, maxAniso, 'baroque_fresco_wall');
   const texVault = loadTextureSet(texLoader, maxAniso, 'fresco_vault_ceiling');
   const texRubble = loadTextureSet(texLoader, maxAniso, 'aged_stucco_rubble');
-  const texOrmolu = loadTextureSet(texLoader, maxAniso, 'baroque_ormolu_texture');
-  const texBeeswax = loadTextureSet(texLoader, maxAniso, 'melted_beeswax_texture');
+  const texOrmolu = loadTextureSet(texLoader, maxAniso, 'baroque_ormolu_texture', { height: true });
+  const texBeeswax = loadTextureSet(texLoader, maxAniso, 'melted_beeswax_texture', { height: true });
   const texWalnut = loadTextureSet(texLoader, maxAniso, 'dark_walnut_boiserie');
   const texHardwood = loadTextureSet(texLoader, maxAniso, 'aged_hardwood_planks');
   const texBooks = loadTextureSet(texLoader, maxAniso, 'antique_bookshelf_spines');
   const texRug = loadTextureSet(texLoader, maxAniso, 'persian_rug_crimson');
-  const texBrass = loadTextureSet(texLoader, maxAniso, 'patinated_antique_brass');
-  const texPortrait = loadTextureSet(texLoader, maxAniso, 'parlor_oil_portrait', false);
+  const texBrass = loadTextureSet(texLoader, maxAniso, 'patinated_antique_brass', { height: true });
+  const texPortrait = loadTextureSet(texLoader, maxAniso, 'parlor_oil_portrait', { repeat: false });
   const texLimestone = loadTextureSet(texLoader, maxAniso, 'carved_limestone_ashlar');
   const texLeather = loadTextureSet(texLoader, maxAniso, 'tufted_oxblood_leather');
   const texVelvet = loadTextureSet(texLoader, maxAniso, 'champagne_velvet_fabric');
-  const texBronze = loadTextureSet(texLoader, maxAniso, 'patinated_dark_bronze');
+  const texBronze = loadTextureSet(texLoader, maxAniso, 'patinated_dark_bronze', { height: true });
   const texDamask = loadTextureSet(texLoader, maxAniso, 'vintage_damask_green');
   const texPalm = loadTextureSet(texLoader, maxAniso, 'kentia_palm_frond');
   await texturesReady;
@@ -350,10 +359,9 @@ async function init() {
     depthBuffer: true,
     stencilBuffer: false,
   };
-  const shadowChandelierCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
-  shadowChandelierCube.texture.colorSpace = THREE.NoColorSpace;
-  const shadowParlorCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
-  shadowParlorCube.texture.colorSpace = THREE.NoColorSpace;
+  // One cube for both static key lights, 16 bits of depth each: RG = chandelier, BA = parlor pendant.
+  const shadowCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
+  shadowCube.texture.colorSpace = THREE.NoColorSpace;
   const shadowSpotAtlas = new THREE.WebGLRenderTarget(2048, 1024, {
     ...shadowCubeOpts,
     wrapS: THREE.ClampToEdgeWrapping,
@@ -380,6 +388,8 @@ async function init() {
     uStudio: { value: 0.0 },
     uHandSpot: { value: 0.0 },
     uHandDir: { value: new THREE.Vector3(0, 0, -1) },
+    uMuzzlePos: { value: new THREE.Vector3() },
+    uMuzzleCol: { value: new THREE.Vector3() },
     uVplPos: { value: new THREE.Vector3() },
     uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
     uVplCol: { value: new THREE.Vector3() },
@@ -392,8 +402,7 @@ async function init() {
     uGiMax: { value: new THREE.Vector3(...spec.gi_grid.max) },
     uShadowsEnabled: { value: 1.0 },
     uContactShadowsEnabled: { value: 1.0 },
-    uShadowChandelier: { value: shadowChandelierCube.texture },
-    uShadowParlor: { value: shadowParlorCube.texture },
+    uShadowCube: { value: shadowCube.texture },
     uShadowSpotAtlas: { value: shadowSpotAtlas.texture },
     uHearthShadowMat: { value: new THREE.Matrix4() },
     uHandShadowMat: { value: new THREE.Matrix4() },
@@ -607,6 +616,9 @@ async function init() {
   const flameScene = new THREE.Scene();
   const crystalScene = new THREE.Scene();
   const motesScene = new THREE.Scene();
+  // Hands and weapons. Drawn last, over a cleared depth buffer, by a camera whose field of view never zooms.
+  const viewmodelScene = new THREE.Scene();
+  const viewmodelCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
 
   opaqueScene.add(buildGrandChamber(materials));
 
@@ -680,6 +692,8 @@ async function init() {
     fragmentShader: `precision highp float; uniform sampler2D uTex; in vec2 vUv; out vec4 fragColor; void main() { fragColor = texture(uTex, vUv); }`,
   });
   const shadowDepthMat = createShadowDepthMaterial();
+  const vmWhite = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const vmBlack = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
   const gtaoMat = createGtaoMaterial(opaqueHDR.depthTexture);
   gtaoMat.uniforms.uResolution.value.set(ssaoW, ssaoH);
   const gtaoBlurMat = createGtaoBlurMaterial();
@@ -1073,7 +1087,8 @@ async function init() {
   const cubeFaceCam = new THREE.PerspectiveCamera(90, 1.0, 0.25, 15.0);
   const handShadowCam = new THREE.PerspectiveCamera(110, 1.0, 0.18, 12.0);
 
-  function renderShadowCube(cubeRT, lightPos, near, far) {
+  /** Draws one light's distances into its half (slot 0: RG, slot 1: BA) of the shared cube. */
+  function renderShadowCube(slot, lightPos, near, far) {
     cubeFaceCam.near = near;
     cubeFaceCam.far = far;
     cubeFaceCam.updateProjectionMatrix();
@@ -1083,18 +1098,23 @@ async function init() {
     opaqueScene.overrideMaterial = shadowDepthMat;
     shadowDepthMat.uniforms.uShadowLightPos.value.copy(lightPos);
     shadowDepthMat.uniforms.uShadowFar.value = far;
+    shadowDepthMat.uniforms.uPack16.value = 1;
+    // three only tracks an all-or-nothing colour mask, so set this one behind its back and put it back below.
+    gl.colorMask(slot === 0, slot === 0, slot === 1, slot === 1);
 
     for (let f = 0; f < 6; f++) {
       const cfg = CUBE_FACES[f];
       cubeFaceCam.up.set(cfg.up[0], cfg.up[1], cfg.up[2]);
       cubeFaceCam.lookAt(lightPos.x + cfg.dir[0], lightPos.y + cfg.dir[1], lightPos.z + cfg.dir[2]);
       cubeFaceCam.updateMatrixWorld(true);
-      renderer.setRenderTarget(cubeRT, f);
+      renderer.setRenderTarget(shadowCube, f);
       renderer.setClearColor(0xffffff, 1);
       renderer.clear(true, true, false);
       renderer.render(opaqueScene, cubeFaceCam);
     }
 
+    gl.colorMask(true, true, true, true);
+    shadowDepthMat.uniforms.uPack16.value = 0;
     opaqueScene.overrideMaterial = prevOverride;
     renderer.setRenderTarget(null);
   }
@@ -1182,11 +1202,11 @@ async function init() {
     // 1. Zone A Chandelier cubemap (hide chandelier mesh so hero filigree does not self-shadow)
     const prevChVis = opaqueGroup.visible;
     opaqueGroup.visible = false;
-    renderShadowCube(shadowChandelierCube, sharedUniforms.uChandelierShadowPos.value, 0.25, 15.0);
+    renderShadowCube(0, sharedUniforms.uChandelierShadowPos.value, 0.25, 15.0);
     opaqueGroup.visible = prevChVis;
 
     // 2. Zone C Parlor Pendant cubemap (near=0.34 clears amber glass pendant shade & crown)
-    renderShadowCube(shadowParlorCube, sharedUniforms.uParlorShadowPos.value, 0.34, 11.0);
+    renderShadowCube(1, sharedUniforms.uParlorShadowPos.value, 0.34, 11.0);
 
     // 3. Zone B Hearth Spot Shadow (left half [0..1024] of 2048x1024 atlas)
     const hearthCam = new THREE.PerspectiveCamera(116, 1.0, 0.28, 10.5);
@@ -1211,6 +1231,10 @@ async function init() {
   // The hall's locked door goes in before the walk map so it is solid. (The leaf is not rebuilt when it opens.)
   const hallDoor = buildDoor(materials);
   opaqueScene.add(hallDoor.group);
+
+  // Swapped in before the collision map and the baked shadows are made from the scene.
+  await Promise.all(Object.entries(PROP_GLB_OVERRIDES).map(([name, { url, examineMaterial }]) => (
+    assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial }))));
 
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
   bakeStaticShadows();
@@ -1328,6 +1352,12 @@ async function init() {
     viewmodel: { held, pos: Array.from(vm.s.subarray(0, 3)), rot: Array.from(vm.s.subarray(3, 6)), tip: sharedUniforms.uHandPos.value.toArray(), aim: sharedUniforms.uHandDir.value.toArray() },
     surface: surfaceNow, room: roomNow, tension, hpNorm, gameplayMode, lastAction,
   });
+  // Test hooks for tools/verify_engine.mjs.
+  window.__MANOR__.renderer = renderer;
+  window.__MANOR__.materials = materials;
+  window.__MANOR__.scene = opaqueScene;
+  window.__MANOR__.assets = assets;
+  window.__MANOR__.sharedUniforms = sharedUniforms;
   window.__MANOR__.setRenderEnabled = (on) => { renderEnabled = !!on; };
   window.__MANOR__.sound = sound; // test hook: the spatial-audio API (play / setRoom / setTension / state)
   window.__MANOR__.setTension = (t, hp = 1) => { tension = feel.clamp(t, 0, 1); hpNorm = feel.clamp(hp, 0, 1); pushTension(); };
@@ -1345,7 +1375,8 @@ async function init() {
   window.__MANOR__.puzzleState = () => puzzle.snapshot();
   window.__MANOR__.giveItem = (id) => puzzle.give(id);
   window.__MANOR__.puzzle = puzzle;
-  import('./portraitClue.js').then((m) => { window.__MANOR__.portraitClue = m.portraitClueState; window.__MANOR__.portraitReveal = m.revealAmount; });
+  window.__MANOR__.portraitClue = portraitClueState;
+  window.__MANOR__.portraitReveal = revealAmount;
   // Test hook: the held object's bounds on screen, in normalised device coordinates (-1..1), or null when nothing is held.
   window.__MANOR__.heldScreenBox = () => {
     const obj = held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null;
@@ -1362,6 +1393,23 @@ async function init() {
   // Test hook: the object currently in the hand (its world matrix is what uHandPos must agree with).
   window.__MANOR__.heldObject = () => (held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null);
   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
+  // ?testSkin=1: the two-bone skinning fixture, to prove skinning, tangents and the viewmodel pass on any machine.
+  let testMixer = null;
+  if (query.has('testSkin')) {
+    const hand = await assets.loadGLB('./assets/models/viewmodel/test_skinned_hand.glb', { sharedUniforms, materialOpts: { isViewmodel: true } });
+    if (hand) {
+      hand.scene.position.set(0.10, -0.30, -0.62);
+      hand.scene.rotation.set(-0.25, 0.35, 0.1);
+      viewmodelCam.add(hand.scene);
+      viewmodelScene.add(viewmodelCam);
+      testMixer = new THREE.AnimationMixer(hand.scene);
+      testMixer.clipAction(THREE.AnimationClip.findByName(hand.animations, 'fp_test_idle')).play();
+      window.__MANOR__.testSkin = {
+        ...hand, mixer: testMixer,
+        mesh: hand.meshes.find((m) => m.isSkinnedMesh),
+      };
+    }
+  }
   applyViewpoint(0);
   document.getElementById('loading-overlay')?.classList.add('done');
 
@@ -1761,6 +1809,7 @@ async function init() {
 
     // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.
     updateViewmodel(dt, t);
+    testMixer?.update(dt);
     updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt });
 
     // =========================================================================
@@ -1849,6 +1898,26 @@ async function init() {
     postMesh.material = volMat;
     renderer.setRenderTarget(volumetricRT);
     renderer.render(postScene, postCam); accumInfo();
+
+    // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
+    // nothing in the room can cut into the hand. The AO and dust that were worked out for the wall behind are masked off.
+    if (viewmodelScene.children.length) {
+      viewmodelCam.fov = Math.min(55, Math.max(52, walkFov));
+      viewmodelCam.aspect = camera.aspect;
+      viewmodelCam.updateProjectionMatrix();
+      viewmodelCam.position.copy(camera.position);
+      viewmodelCam.quaternion.copy(camera.quaternion);
+      renderer.setRenderTarget(opaqueHDR);
+      renderer.clearDepth();
+      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      viewmodelScene.overrideMaterial = vmWhite;
+      renderer.setRenderTarget(ssaoRT);
+      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      viewmodelScene.overrideMaterial = vmBlack;
+      renderer.setRenderTarget(volumetricRT);
+      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      viewmodelScene.overrideMaterial = null;
+    }
 
     // PASS 5: Dual-Kawase Multi-Mip HDR Bloom Pyramid
     bloomExtractMat.uniforms.uSceneHDR.value = opaqueHDR.texture;

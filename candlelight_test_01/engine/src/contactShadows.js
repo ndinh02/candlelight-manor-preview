@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Instanced Contact Shadow Blob Builder (1 draw call for all props across Zones A, B, and C).

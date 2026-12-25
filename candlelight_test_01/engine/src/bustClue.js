@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { createManorSurfaceMaterial } from './shaders.js';
 import { buildPick } from './pickModel.js';
 import { CLUE, ITEM, announceClue, giveItem } from './puzzleConfig.js';
