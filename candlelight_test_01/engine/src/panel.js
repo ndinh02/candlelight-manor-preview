@@ -30,12 +30,29 @@ const SECTIONS = [
   ]],
 ];
 
-const KEYS = [
-  ['W A S D', 'Walk'], ['Shift', 'Walk faster'], ['Drag', 'Look around'],
-  ['Double-click', 'Mouse look (Esc to leave)'], ['Q / E', 'Down / up, free camera only'],
+// The legend follows the mode. In Gameplay Mode the plain letters belong to play and the dev toggles sit behind Alt.
+const KEYS_COMMON_TOP = [
+  ['W A S D', 'Walk'], ['Shift + W', 'Jog (forward only)'], ['Ctrl (hold)', 'Crouch'],
+  ['Q or S + Space', 'Quick-turn 180°'],
+];
+const KEYS_COMMON_BOTTOM = [
+  ['Drag', 'Look around'], ['Double-click', 'Mouse look (Esc to leave)'],
   ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Right mouse or Z', 'Hold to zoom'],
-  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'],
-  ['1 – 8', 'Viewpoints'], ['H', 'Hide or show this panel'],
+  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'], ['H', 'Hide or show this panel'],
+];
+const KEYS_GAMEPLAY = [
+  ...KEYS_COMMON_TOP,
+  ['C', 'Crouch (toggle)'], ['R', 'Reload (placeholder)'], ['V or Space', 'Shove / parry (placeholder)'],
+  ...KEYS_COMMON_BOTTOM,
+  ['Alt + 1 – 8', 'Viewpoints'], ['Alt + C / R / V', 'Contact shadows / film grade / render pass'],
+  ['Alt + G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Inspector mode'],
+];
+const KEYS_INSPECTOR = [
+  ...KEYS_COMMON_TOP,
+  ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry (placeholder)'],
+  ...KEYS_COMMON_BOTTOM,
+  ['1 – 8', 'Viewpoints'], ['C / R / V', 'Contact shadows / film grade / render pass'],
+  ['G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Back to gameplay mode'],
 ];
 
 // Give focus back to the scene after a mouse click, but let keyboard users keep their place.
@@ -61,7 +78,11 @@ export function createPanel(root, api) {
       input.addEventListener('change', () => { api.set(c.key, input.checked); release(input); });
       syncers.push((s) => { input.checked = !!s[c.key]; });
       const name = el('span', { text: c.label });
-      if (c.hotkey) name.append(el('kbd', { text: c.hotkey }));
+      if (c.hotkey) {
+        const kbd = el('kbd', { text: c.hotkey });
+        name.append(kbd);
+        syncers.push((s) => { kbd.textContent = c.hotkey === 'F' || (s.inspector && c.hotkey !== 'M') ? c.hotkey : `Alt+${c.hotkey}`; });
+      }
       return el('label', { class: 'cp-toggle' }, [name, input]);
     }
     const input = el('input', { type: 'range', min: c.min, max: c.max, step: c.step, 'data-key': c.key });
@@ -93,6 +114,19 @@ export function createPanel(root, api) {
     api.passes.map((name, i) => el('option', { value: i, text: name })));
   passSelect.addEventListener('change', () => { api.set('debugPass', Number(passSelect.value)); passSelect.blur(); });
   syncers.push((s) => { passSelect.value = s.debugPass; });
+
+  const passLabel = el('span', { text: 'Render pass (Alt+V)' });
+  syncers.push((s) => { passLabel.textContent = s.inspector ? 'Render pass (V)' : 'Render pass (Alt+V)'; });
+
+  const keyList = el('div', { class: 'cp-keylist' });
+  let keyMode = null;
+  syncers.push((s) => {
+    const mode = s.inspector ? 'inspector' : 'gameplay';
+    if (mode === keyMode) return;
+    keyMode = mode;
+    keyList.replaceChildren(...(s.inspector ? KEYS_INSPECTOR : KEYS_GAMEPLAY)
+      .map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])));
+  });
 
   const soundNote = el('p', { class: 'cp-note' });
   api.sound.ready.then(() => {
@@ -137,8 +171,11 @@ export function createPanel(root, api) {
         control({ key: 'volume', label: 'Volume', min: 0, max: 1, step: 0.05 }),
         soundNote,
       ], false),
-      section('Developer', [el('label', { class: 'cp-select' }, [el('span', { text: 'Render pass (V)' }), passSelect])], false),
-      section('Keys', KEYS.map(([k, what]) => el('div', { class: 'cp-key' }, [el('kbd', { text: k }), el('span', { text: what })])), false),
+      section('Developer', [
+        control({ key: 'inspector', label: 'Inspector mode (dev hotkeys)', hotkey: 'M' }),
+        el('label', { class: 'cp-select' }, [passLabel, passSelect]),
+      ], false),
+      section('Keys', [keyList], false),
       reset,
       newGame,
     ]),
