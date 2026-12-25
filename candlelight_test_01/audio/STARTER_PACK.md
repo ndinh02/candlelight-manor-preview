@@ -16,7 +16,7 @@ It is intentionally kept separate from `sounds.json` so active engine work can p
 
 - **The other two and the clock (`tools/generate_world_audio.mjs`):** `enemy-vesper-*`, `enemy-warden-*`, `winch-ratchet`, `clock-toll`, `bell-bronze`, `bell-dull`, `sluice-drain`.
 
-Total size: **115 WAV files, ~6.8 MB** (budget 6 MB).
+Total size: **115 WAV files, ~6.8 MB** (0.8 MB over the 6 MB starter budget; mono OGG at 96 kbit would bring it under 2 MB).
 
 ## Activate the Pack (One Command)
 

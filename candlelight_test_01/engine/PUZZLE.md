@@ -109,6 +109,14 @@ Code: `nav.js` (routes through doors, A* inside a room), `ai/enemyManager.js` (w
 numbers and who starts where), `ai/soundBus.js` (`emitSound`, the noise table), `ai/bodyKit.js` (skeleton, sculpting and clips) with
 `ai/waxPlaceholder.js`, `vesperPlaceholder.js` and `wardenPlaceholder.js` (bodies built in code until `assets/models/enemies/<archetype>.glb` exists; same bone and clip names), `ai/defeat.js` (the card).
 
+## Bullet holes and reflections
+
+- `decals.js`: 96 holes in one instanced mesh, the oldest makes room for the newest. What a hole looks like comes from the material's name
+  (`matterOf` in `physics.js`). It is cut by a height map made at start-up, lit by the room's own lights, and goes with a door or a body.
+  A flat shot (more than 72 degrees off the normal) on metal glances off. Test hooks: `__MANOR__.decalStats()`, `clearDecals()`.
+- `pmremBaker.js`: what polished things reflect. The player's room is drawn once into a cube, a face a frame, and again only when a world event
+  changes its light. The baked GI stands in outside that room. Test hooks: `__MANOR__.reflections()`, `rebakePMREM(room)`; `?reflections=0` turns it off.
+
 ## Ids and events
 See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveItem). Clue authors dispatch
 `manor:clue` with their own title and text; the notes page only stores and shows them. The pick reaches the bag

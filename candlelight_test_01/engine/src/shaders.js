@@ -317,6 +317,11 @@ vec3 F_Schlick(float VoH, vec3 F0) {
 }
 
 // Evaluate Cook-Torrance GGX direct + specular for a single point fire emitter (with doorway portal occlusion)
+#ifdef MANOR_BRUSHED
+// Fine parallel scratches: a highlight smears across them, not along them. Set once a pixel, before any light is added.
+vec3 brushT, brushB; // across the scratches, and along them
+float brushStretch = 0.0;
+#endif
 void evalPointBRDF(
   vec3 worldPos, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0,
   vec3 lightPos, vec3 lightFlux, float softRadius2,
@@ -341,8 +346,16 @@ void evalPointBRDF(
   float VoH = max(dot(V, H), 0.0);
 
   float a = max(0.038, roughness * roughness);
-  float D = manorD_GGX(NoH, a);
-  float Vis = V_SmithGGX(NoV, NoL, a);
+  #ifdef MANOR_BRUSHED
+    float aT = mix(a, 1.0, brushStretch * brushStretch);
+    vec3 dh = vec3(a * dot(brushT, H), aT * dot(brushB, H), aT * a * NoH);
+    float w2 = aT * a / max(dot(dh, dh), 1e-9);
+    float D = aT * a * w2 * w2 / PI;
+    float Vis = min(1.0, 0.5 / max(1e-5, NoL * length(vec3(aT * dot(brushT, V), a * dot(brushB, V), NoV)) + NoV * length(vec3(aT * dot(brushT, L), a * dot(brushB, L), NoL))));
+  #else
+    float D = manorD_GGX(NoH, a);
+    float Vis = V_SmithGGX(NoV, NoL, a);
+  #endif
   vec3 F = F_Schlick(VoH, F0);
 
   vec3 kD = (1.0 - F) * (1.0 - metallic);
@@ -437,6 +450,51 @@ vec3 sampleMultiBounceGI(vec3 worldPos, vec3 N) {
   return irrad * uGiIntensity * breath;
 }
 
+/** The room itself, mirrored: pmremBaker.js. Its cube was drawn from one point, so the ray is followed to the walls first. */
+uniform samplerCube uEnvCube;
+uniform vec3 uEnvEye, uEnvMin, uEnvMax;
+uniform float uEnvMix, uEnvGain;
+vec3 boxParallaxCorrect(vec3 P, vec3 R, vec3 eye, vec3 lo, vec3 hi) {
+  vec3 r = vec3(abs(R.x) < 1e-5 ? 1e-5 : R.x, abs(R.y) < 1e-5 ? 1e-5 : R.y, abs(R.z) < 1e-5 ? 1e-5 : R.z);
+  P = clamp(P, lo + 0.01, hi - 0.01); // a moulding may stand a little way into its wall
+  vec3 far = max((hi - P) / r, (lo - P) / r);
+  return P + r * max(min(min(far.x, far.y), far.z), 0.0) - eye;
+}
+vec2 envDFGApprox(float NoV, float rough) {
+  vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+  return vec2(-1.04, 1.04) * (min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y) + r.zw;
+}
+/** What single-scatter GGX loses in the hollows of a rough metal, given back in the metal's own colour. */
+vec3 multiScatter(vec3 F0, float NoV, float rough) {
+  vec2 dfg = envDFGApprox(NoV, rough);
+  return 1.0 + F0 * (1.0 / clamp(dfg.x + dfg.y, 0.08, 1.0) - 1.0);
+}
+/** broad: the reflection the baked GI gives, already weighted; it stands in outside the room the player is in. */
+vec3 roomReflection(vec3 P, vec3 N, vec3 V, float rough, vec3 F0, vec3 irrad, float ao, vec3 broad) {
+  if (uEnvMix < 0.004) return broad;
+  vec3 off = max(uEnvMin - P, P - uEnvMax);
+  float w = uEnvMix * (1.0 - smoothstep(0.12, 0.37, max(off.x, max(off.y, off.z))));
+  if (w < 0.004) return broad;
+  float NoV = max(dot(N, V), 0.0);
+  vec2 dfg = envDFGApprox(NoV, rough);
+  vec3 toward = N;
+  #ifdef MANOR_BRUSHED
+    float turn = 1.0 - brushStretch * (1.0 - rough); // lean the mirror as if it were rolled about the scratches
+    toward = normalize(mix(normalize(cross(cross(brushB, V), brushB)), N, turn * turn * turn * turn));
+  #endif
+  vec3 seen = textureLod(uEnvCube, boxParallaxCorrect(P, reflect(-V, toward), uEnvEye, uEnvMin, uEnvMax), rough * 5.0).rgb;
+  // The cube knows the middle of the room, the GI knows this spot: a dark corner must not shine like the middle.
+  const vec3 lum = vec3(0.3, 0.6, 0.1);
+  float here = dot(irrad, lum) / PI, middle = 0.0;
+  vec3 side = N * N; // the six one-texel faces, blended by how much the surface looks at each
+  middle += side.x * dot(textureLod(uEnvCube, vec3(sign(N.x), 0.0, 0.0), 7.0).rgb, lum);
+  middle += side.y * dot(textureLod(uEnvCube, vec3(0.0, sign(N.y), 0.0), 7.0).rgb, lum);
+  middle += side.z * dot(textureLod(uEnvCube, vec3(0.0, 0.0, sign(N.z)), 7.0).rgb, lum);
+  float local = clamp((here + 0.004) / (middle + 0.004), 0.12, 1.6);
+  float occ = clamp(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+  return mix(broad, seen * (F0 * dfg.x + dfg.y) * multiScatter(F0, NoV, rough) * local * occ * uEnvGain, w);
+}
+
 // Evaluate live 1-bounce dynamic VPL bounced off nearest wall/floor from handheld candle
 vec3 evalHandheldVPL(vec3 worldPos, vec3 N, vec3 albedo, float metallic) {
   if (uHandEnabled < 0.5) return vec3(0.0);
@@ -529,9 +587,11 @@ function sameTexture(a, b) {
  * only the lighting is ours: candles, hearth, held light with its shadow and bounce, and the baked GI volume. The
  * scene holds no THREE lights at all.
  *
- * opts: isFloor + rubbleAlbedo, rubbleNormalRough, floorCausticAo · reveal (portrait numerals) · isViewmodel · isMetal
+ * mat.iridescence, clearcoat and sheen are honoured as three has them (thin film over the base, a second glossy layer, Charlie's nap).
  *
- * Samplers: 6 shared (4 GI volumes, shadow cube, shadow atlas) + albedo, normal, ORM = 9. Clue canvas 10, floor 12.
+ * opts: brushed { amount, axis (object space), lathe } · sssWrap (0..1: light creeps round, and glows through) · isFloor + rubbleAlbedo, rubbleNormalRough, floorCausticAo · reveal (portrait numerals) · isViewmodel · isMetal
+ *
+ * Samplers: 7 shared (4 GI volumes, shadow cube, shadow atlas, room cube) + albedo, normal, ORM = 10. Clue canvas 11, floor 13.
  * Pointing aoMap, roughnessMap and metalnessMap at one texture is not enough for that: three would still declare and
  * bind three samplers. The chunks below read the packed texture once, so the other two never become active.
  */
@@ -540,8 +600,10 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   const reveal = opts.reveal || null;
   const isViewmodel = !!opts.isViewmodel;
   const isMetal = opts.isMetal ?? mat.metalness >= 0.5;
+  const brushed = opts.brushed || null, sss = opts.sssWrap || 0;
 
   const extra = {};
+  if (brushed) mat.defines = { ...mat.defines, MANOR_BRUSHED: '' };
   if (isFloor) {
     extra.uRubbleAlbedo = { value: opts.rubbleAlbedo };
     extra.uRubbleNormalRough = { value: opts.rubbleNormalRough };
@@ -568,17 +630,17 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
     const v = variant();
     return [
       isFloor && 'floor', reveal && 'reveal', mat.clearcoat > 0 && 'coat', mat.sheen > 0 && 'sheen',
-      isViewmodel && 'vm', isMetal && 'metal', v.orm ? 'orm' : v.roughMetal && 'rm', v.rawAlbedo && 'raw',
+      isViewmodel && 'vm', isMetal && 'metal', mat.iridescence > 0 && 'film', brushed && `brushed${[brushed.amount, !!brushed.lathe, ...brushed.axis].join(',')}`, sss && `wax${sss}`, v.orm ? 'orm' : v.roughMetal && 'rm', v.rawAlbedo && 'raw',
     ].filter(Boolean).join('+') || 'std';
   };
-  mat.customProgramCacheKey = () => `manor-phys-v1:${flags()}`;
+  mat.customProgramCacheKey = () => `manor-phys-v2:${flags()}`;
 
   mat.onBeforeCompile = (shader) => {
     const v = variant();
     Object.assign(shader.uniforms, sharedUniforms, extra);
 
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vManorPos;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vManorPos;${brushed ? '\nvarying vec3 vManorAxis;' : ''}`)
       .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
         vec4 manorPos = vec4(transformed, 1.0);
         #ifdef USE_BATCHING
@@ -587,7 +649,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
         #ifdef USE_INSTANCING
           manorPos = instanceMatrix * manorPos;
         #endif
-        vManorPos = (modelMatrix * manorPos).xyz;`);
+        vManorPos = (modelMatrix * manorPos).xyz;${brushed ? `\nvManorAxis = mat3(modelMatrix) * vec3(${brushed.axis.map((x) => x.toFixed(3)).join(', ')});` : ''}`);
 
     const chunk = (name, code) => {
       const tag = `#include <${name}>`;
@@ -596,6 +658,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
     };
     chunk('lights_pars_begin', `#include <lights_pars_begin>
       varying vec3 vManorPos;
+      ${brushed ? 'varying vec3 vManorAxis;' : ''}
       ${COMMON_LIGHTING_GLSL}
       ${MANOR_ROOM_LIGHT_GLSL}
       ${isFloor ? FLOOR_DECL : ''}
@@ -616,7 +679,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
         geometryClearcoatNormal = clearcoatNormal;
       #endif`);
     chunk('lights_fragment_maps', '');
-    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm }));
+    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm, brushed, sss }));
     chunk('aomap_fragment', ''); // the occlusion is already in manorColor
     chunk('opaque_fragment', 'outgoingLight = manorColor;\n#include <opaque_fragment>');
   };
@@ -686,7 +749,7 @@ const FLOOR_NORMAL_BODY = /* glsl */ `
   normal = normalize(tbn * mapN);
 `;
 
-function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
+function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, sss }) {
   return /* glsl */ `
       vec3 manorColor;
       {
@@ -704,6 +767,16 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
         ${isFloor ? 'ao *= fData.g;' : ''}
         vec3 F0 = mix(vec3(${isFloor ? '0.058' : '0.040'}), albedo, metal);
         float NoV = max(dot(N, V), 0.0);
+        #ifdef USE_IRIDESCENCE
+          // A film a few hundred nanometres thick: heat-blued steel, tarnish on gilding. Thinner where it is worn smooth.
+          float film = mix(iridescenceThicknessMinimum, iridescenceThicknessMaximum, smoothstep(0.08, 0.6, rough));
+          F0 = mix(F0, clamp(evalIridescence(1.0, iridescenceIOR, NoV, film, F0), 0.0, 1.0), iridescence * metal);
+        #endif
+        ${brushed ? `
+          vec3 brushAxis = normalize(vManorAxis);
+          brushT = ${brushed.lathe ? 'brushAxis - N * dot(brushAxis, N)' : 'cross(brushAxis, N)'};
+          brushStretch = ${brushed.amount.toFixed(3)} * smoothstep(0.02, 0.2, length(brushT)); // none on a flat end, which has no direction
+          brushT = normalize(brushT + vec3(1e-5, 2e-5, 3e-5)); brushB = normalize(cross(N, brushT)); brushT = cross(brushB, N);` : ''}
         const float specGain = ${isMetal ? '1.15' : '1.0'};
 
         if (uStudio > 0.5) {
@@ -715,6 +788,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
           float chShadow = manorChandelierShadow(P, N);
           vec3 directDiff = vec3(0.0), directSpec = vec3(0.0);
           manorRoomDirect(P, N, V, albedo, rough, metal, F0, ${isMetal ? '0.022' : '0.028'}, chShadow, directDiff, directSpec);
+          ${isMetal ? 'vec3 ms = multiScatter(F0, NoV, rough); directSpec *= ms;' : ''}
           vec3 directTotal = (directDiff + directSpec * specGain${isFloor ? ' * floorSpecBoost' : ''}) * ${isMetal ? '(0.28 + 0.72 * ao)' : '(0.35 + 0.65 * ao)'};
 
           ${isFloor ? /* glsl */ `
@@ -732,7 +806,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
           vec3 giDiffuse = (1.0 - giF) * (1.0 - metal) * albedo / PI * giIrrad * ao;
           float giGloss = (1.0 - rough) * (1.0 - rough) * 0.28;
           ${isMetal ? 'giGloss = mix(giGloss, (1.0 - rough * 0.72) * 0.55, metal);' : ''}
-          vec3 giTotal = giDiffuse + giF * giRefl * giGloss * ao;
+          vec3 giTotal = giDiffuse + roomReflection(P, N, V, rough, F0, giIrrad, ao, giF * giRefl * giGloss * ao);
           ${isMetal ? /* glsl */ `
           // Grazing edges of worked metal pick up the nearest fire
           float localFire = clamp(length(directSpec + directDiff) * 0.65 + length(giIrrad) * 0.25, 0.04, 1.6);
@@ -750,14 +824,21 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
               P, ${reveal ? 'hN' : 'N'}, V, ${reveal ? 'hAlb' : 'albedo'}, ${reveal ? 'hRough' : 'rough'}, metal, F0,
               uHandPos, uHandCol * handShad * handCone(P), 0.020, handDiff, handSpec
             );
+            ${sss ? `
+            // Wax: light creeps past the edge of the shadow, and through whatever stands between it and the eye.
+            vec3 wl = uHandPos - P; float w2 = dot(wl, wl); wl *= inversesqrt(w2 + 1e-5);
+            vec3 fall = uHandCol * handCone(P) * doorwayVisibility(P, uHandPos) / (w2 + 0.020);
+            handDiff += albedo / PI * fall * ${sss.toFixed(2)} * (max(0.0, (dot(N, wl) + 0.55) / 1.55) - max(dot(N, wl), 0.0)) * vec3(1.0, 0.55, 0.25);
+            handDiff += fall * ${sss.toFixed(2)} * 0.05 * pow(clamp(dot(V, -wl), 0.0, 1.0), 3.0) * vec3(1.0, 0.42, 0.08);` : ''}
           }
+          ${isMetal ? 'handSpec *= ms;' : ''}
           vec3 handTotal = handDiff + handSpec + evalHandheldVPL(P, N, albedo, metal) * ao;
 
           manorColor = directTotal + giTotal + handTotal;
 
           #ifdef USE_SHEEN
             // Soft grazing nap of velvet, damask and wool
-            manorColor += mix(albedo, vec3(1.0, 0.78, 0.52), 0.35) * pow(1.0 - NoV, 3.2) * material.sheenColor
+            manorColor += mix(albedo, vec3(1.0, 0.78, 0.52), 0.35) * min(IBLSheenBRDF(N, V, clamp(material.sheenRoughness, 0.2, 1.0)) * 5.0, 1.0) * material.sheenColor
               * (length(directDiff) * 0.85 + length(giIrrad) * 0.35);
           #endif
 
@@ -771,7 +852,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
               evalPointBRDF(P, cN, V, vec3(0.0), cR, 0.0, vec3(0.04), uHandPos, uHandCol * handShad * handCone(P), 0.020, cD, cS);
             }
             vec3 cF = F_Schlick(max(dot(cN, V), 0.0), vec3(0.04)) * material.clearcoat;
-            cS += F_Schlick(max(dot(cN, V), 0.0), vec3(0.04)) * sampleMultiBounceGI(P, reflect(-V, cN)) * (1.0 - cR) * 0.4 * ao;
+            cS += roomReflection(P, cN, V, cR, vec3(0.04), giIrrad, ao, F_Schlick(max(dot(cN, V), 0.0), vec3(0.04)) * sampleMultiBounceGI(P, reflect(-V, cN)) * (1.0 - cR) * 0.4 * ao);
             manorColor = manorColor * (1.0 - cF) + cS * material.clearcoat;
           #endif
 
@@ -789,6 +870,115 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
         }
       }
   `;
+}
+
+// ---- bullet damage ----
+/**
+ * One hole in something, drawn over it (decals.js holds the pool and the atlas). The parallax goes four steps and one secant into the
+ * height map; the held light is followed three steps back out, so a hole fills with shadow when the light rakes across it.
+ * Samplers: 4 GI volumes, shadow cube, shadow atlas, room cube, impact atlas = 8.
+ */
+export function createBallisticDecalMaterial(sharedUniforms, impactAtlas) {
+  return new THREE.ShaderMaterial({
+    name: 'ballisticDecal',
+    glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { ...sharedUniforms, uImpactAtlas: { value: impactAtlas } },
+    vertexShader: /* glsl */ `
+      in vec4 aInfo, aBend;
+      out vec3 vWorldPos, vT, vB, vN; out vec2 vCell; flat out vec4 vInfo; flat out vec4 vBend;
+      void main() {
+        mat3 M = mat3(instanceMatrix);
+        float w = max(length(M[0]), 1e-5), h = max(length(M[1]), 1e-5);
+        vec3 T = M[0] / w, B = M[1] / h, N = normalize(cross(T, B));
+        vec2 q = position.xy * 2.0; // the surface falls away with the square of the distance
+        vWorldPos = (instanceMatrix * vec4(position.xy, 0.0, 1.0)).xyz - N * (aBend.x * q.x * q.x + aBend.y * q.y * q.y);
+        float sx = 4.0 * aBend.x * q.x / w, sy = 4.0 * aBend.y * q.y / h;
+        vN = normalize(N + T * sx + B * sy); vT = T - N * sx; vB = B - N * sy;
+        vCell = uv; vInfo = aInfo; vBend = aBend;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      ${COMMON_LIGHTING_GLSL}
+      ${MANOR_ROOM_LIGHT_GLSL}
+      uniform sampler2D uImpactAtlas;
+      in vec3 vWorldPos, vT, vB, vN; in vec2 vCell; flat in vec4 vInfo; flat in vec4 vBend;
+      out vec4 fragColor;
+      vec4 cell(vec2 q) { return texture(uImpactAtlas, (vInfo.yz + clamp(q, 0.02, 0.98)) * 0.25); }
+
+      vec2 pomImpactUV(vec2 q, vec3 Vts, float depth, out float height) {
+        vec2 stride = -Vts.xy / max(Vts.z, 0.25) * depth * 0.25;
+        float at = 0.0, before = 0.0, h = cell(q).b, was = h;
+        for (int i = 0; i < 4; i++) {
+          if (at >= 1.0 - h) break;
+          before = at; was = h;
+          at += 0.25; q += stride;
+          h = cell(q).b;
+        }
+        float over = max(0.0, at - (1.0 - h)), under = max(0.0, (1.0 - was) - before);
+        float w = over / max(over + under, 1e-4);
+        height = mix(h, was, w);
+        return at > 0.0 ? q - stride * w : q;
+      }
+      float pomShadow(vec2 q, float height, vec3 Lts, float depth) {
+        if (Lts.z <= 0.0) return 0.0;
+        vec2 stride = Lts.xy / max(Lts.z, 0.12) * depth * 0.30;
+        float cover = 0.0;
+        for (int i = 1; i <= 3; i++) { float t = float(i) / 3.0; cover = max(cover, cell(q + stride * t).b - mix(height, 1.0, t) - 0.03); }
+        return 1.0 - 0.85 * smoothstep(0.0, 0.16, cover);
+      }
+
+      // brass, iron, stone, wood, wax, cloth, glass, flesh
+      const vec3 FRESH[8] = vec3[8](vec3(0.98, 0.78, 0.34), vec3(0.68, 0.70, 0.74), vec3(0.42, 0.39, 0.34), vec3(0.34, 0.22, 0.125), vec3(0.74, 0.54, 0.28), vec3(0.020, 0.014, 0.012), vec3(0.42, 0.47, 0.47), vec3(0.085, 0.010, 0.008));
+      const vec3 ROUND[8] = vec3[8](vec3(0.025, 0.022, 0.020), vec3(0.025, 0.022, 0.020), vec3(0.40, 0.37, 0.33), vec3(0.10, 0.07, 0.05), vec3(0.66, 0.52, 0.32), vec3(0.030, 0.024, 0.022), vec3(0.50, 0.54, 0.54), vec3(0.060, 0.012, 0.010));
+      const vec4 LOOK[8] = vec4[8]( // roughness inside, roughness round it, how far the ring covers, metal inside
+        vec4(0.14, 0.88, 0.78, 1.0), vec4(0.17, 0.88, 0.78, 1.0), vec4(0.94, 0.96, 0.42, 0.0), vec4(0.85, 0.70, 0.55, 0.0), vec4(0.26, 0.58, 0.55, 0.0), vec4(0.96, 0.95, 0.55, 0.0), vec4(0.10, 0.45, 0.45, 0.0), vec4(0.30, 0.55, 0.60, 0.0));
+
+      void main() {
+        int kind = int(vInfo.x + 0.5);
+        vec3 V = normalize(uCameraPos - vWorldPos), N0 = normalize(vN), T = normalize(vT - N0 * dot(vT, N0)), B = normalize(cross(N0, T));
+        if (dot(V, N0) < 0.02) discard;
+        float height;
+        vec2 q = pomImpactUV(vCell, vec3(dot(V, T), dot(V, B), dot(V, N0)), vBend.z, height);
+        vec4 tex = cell(q);
+        float zone = tex.a;
+        if (zone < 0.03) discard;
+        float core = smoothstep(0.56, 0.70, zone), rim = smoothstep(0.36, 0.44, zone) * (1.0 - core), halo = clamp(zone / 0.38, 0.0, 1.0);
+        vec4 look = LOOK[kind];
+        vec3 n = tex.rgb * 2.0 - 1.0;
+        n.z = sqrt(max(0.05, 1.0 - dot(n.xy, n.xy)));
+        vec3 N = normalize(T * n.x + B * n.y + N0 * n.z);
+        float bare = max(core, rim * look.w); // on metal the torn lip is bright too
+        vec3 albedo = mix(ROUND[kind], FRESH[kind] * (kind == 2 || kind == 3 ? 0.35 + 0.85 * height : 1.0), max(bare, rim * 0.6));
+        float rough = mix(look.y, look.x, bare), metal = look.w * bare, ao = mix(0.12, 1.0, smoothstep(0.02, 0.72, height));
+        float alpha = max(max(core, rim * 0.92), halo * halo * look.z * (vBend.w > 0.5 ? 0.0 : 1.0));
+        vec3 F0 = mix(vec3(0.04), albedo, metal);
+
+        float chShadow = manorChandelierShadow(vWorldPos, N0);
+        vec3 diff = vec3(0.0), spec = vec3(0.0);
+        manorRoomDirect(vWorldPos, N, V, albedo, rough, metal, F0, 0.022, chShadow, diff, spec);
+        vec3 col = (diff + spec) * ao;
+        float NoV = max(dot(N, V), 0.0);
+        vec3 F = F_Schlick(NoV, F0), irrad = sampleMultiBounceGI(vWorldPos, N);
+        col += (1.0 - F) * (1.0 - metal) * albedo / PI * irrad * ao;
+        col += roomReflection(vWorldPos, N, V, rough, F0, irrad, ao, F * sampleMultiBounceGI(vWorldPos, reflect(-V, N)) * mix((1.0 - rough) * (1.0 - rough) * 0.28, (1.0 - rough * 0.72) * 0.55, metal) * ao);
+        if (uHandEnabled > 0.5) {
+          vec3 L = normalize(uHandPos - vWorldPos), hd = vec3(0.0), hs = vec3(0.0);
+          float shade = mix(0.05, 1.0, sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N0, uHandPos, 12.0, 0.0038, 0.022))
+            * pomShadow(q, height, vec3(dot(L, T), dot(L, B), dot(L, N0)), vBend.z);
+          evalPointBRDF(vWorldPos, N, V, albedo, rough, metal, F0, uHandPos, uHandCol * shade * handCone(vWorldPos), 0.020, hd, hs);
+          if (kind == 4) hd += albedo * vec3(1.0, 0.42, 0.08) * uHandCol * shade * handCone(vWorldPos) * 0.10 * core / (dot(uHandPos - vWorldPos, uHandPos - vWorldPos) + 0.05); // light inside the wax
+          col += hd + hs;
+        }
+        // The lip of a fresh hole in metal glows for most of a second.
+        float age = uTime - vInfo.w;
+        if (kind < 2 && age >= 0.0 && age < 0.9) {
+          float lip = smoothstep(0.55, 0.88, height) * smoothstep(0.38, 0.55, zone);
+          col += vec3(1.0, 0.36, 0.07) * exp(-age * 3.8) * (1.0 - smoothstep(0.7, 0.9, age)) * lip * (vBend.w > 0.5 ? 6.5 : 10.5);
+          alpha = max(alpha, lip * exp(-age * 3.8));
+        }
+        fragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }`,
+  });
 }
 
 // ---- packed maps ----
@@ -884,12 +1074,16 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
     metalness: 1, // the packed blue channel carries the value
     sheen: opts.sheen ?? 0,
     sheenColor: 0xffffff,
+    sheenRoughness: opts.sheenRoughness ?? 0.6,
     clearcoat: opts.clearcoat ?? 0,
     clearcoatRoughness: opts.clearcoatRoughness ?? 0.2,
+    ...(opts.iridescence ? { iridescence: opts.iridescence, iridescenceIOR: opts.iridescenceIOR, iridescenceThicknessRange: opts.iridescenceThicknessRange } : {}),
   });
   return patchManorPhysicalMaterial(mat, sharedUniforms, {
     isFloor: opts.isFloor,
     isMetal: metallic >= 0.5,
+    brushed: opts.brushed,
+    sssWrap: opts.sssWrap,
     reveal: opts.reveal,
     revealChalk: opts.revealChalk,
     ...(opts.isFloor ? {
@@ -910,7 +1104,6 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
       ...sharedUniforms,
       uAlbedoMap: { value: textures.albedo },
       uNormalMap: { value: textures.normal },
-      uRoughMap: { value: textures.roughness },
       uAoMap: { value: textures.ao },
       uHeightMap: { value: textures.height },
       uIsIron: { value: isWroughtIron ? 1.0 : 0.0 },
@@ -937,7 +1130,6 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
       ${COMMON_LIGHTING_GLSL}
       uniform sampler2D uAlbedoMap;
       uniform sampler2D uNormalMap;
-      uniform sampler2D uRoughMap;
       uniform sampler2D uAoMap;
       uniform sampler2D uHeightMap;
       uniform float uIsIron;
@@ -1027,7 +1219,9 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
           );
         }
 
-        vec3 giSpec = F_Schlick(NoV, F0) * giRefl * (1.0 - rough * 0.72) * 0.55 * ao;
+        vec3 giSpec = roomReflection(vWorldPos, N, V, rough, F0, giIrrad, ao, F_Schlick(NoV, F0) * giRefl * (1.0 - rough * 0.72) * 0.55 * ao);
+        vec3 ms = multiScatter(F0, NoV, rough);
+        directSpec *= ms; handSpec *= ms;
         vec3 giDiff = (1.0 - metallic) * (baseColor / PI) * giIrrad * ao;
 
         vec3 color = (directDiff + directSpec * 1.15) * (0.28 + 0.72 * ao) + rimAccent + giSpec + giDiff + handDiff + handSpec;

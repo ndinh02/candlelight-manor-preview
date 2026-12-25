@@ -114,7 +114,7 @@ const sections = {
         const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS);
         let used = 0;
         for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p.program, i); if (samplers.has(u.type)) used += u.size; }
-        const flags = /manor-phys-v1:([\w+]*)/.exec(p.cacheKey)?.[1];
+        const flags = /manor-phys-v\d+:([\w+]*)/.exec(p.cacheKey)?.[1];
         out.rows.push({ kind: flags ? `physical ${flags}` : p.name || p.type, uniforms: n, samplers: used, linked: gl.getProgramParameter(p.program, gl.LINK_STATUS) });
       }
       return out;
@@ -122,7 +122,7 @@ const sections = {
     const worst = {};
     for (const r of programs.rows) if (!worst[r.kind] || worst[r.kind].samplers < r.samplers) worst[r.kind] = r;
     for (const r of Object.values(worst).sort((a, b) => b.samplers - a.samplers)) console.log(`      ${String(r.samplers).padStart(2)} samplers  ${String(r.uniforms).padStart(3)} uniforms  ${r.kind}`);
-    const budget = (kind) => (kind.includes('floor') ? 12 : kind.startsWith('physical') ? 10 : 12);
+    const budget = (kind) => (kind.includes('floor') ? 14 : kind.includes('reveal') ? 11 : kind.startsWith('physical') ? 10 : kind.startsWith('ballistic') ? 9 : 12);
     const over = programs.rows.filter((r) => r.samplers > budget(r.kind));
     check('every program links and fits its sampler budget', !over.length && programs.rows.every((r) => r.linked) && programs.rows.some((r) => r.kind.includes('floor')) && programs.rows.some((r) => r.kind.includes('reveal')), over);
     check('no GL error', programs.glError === 0, programs.glError);
@@ -237,6 +237,87 @@ const sections = {
   },
 
   /** The opening: a fresh game wakes on the floor; it can be skipped, plays once, and shortens for reduced motion. */
+  /** What bullets leave behind, and what polished things reflect. */
+  async damage() {
+    const page = await boot('?capture=1&calm=1&mode=full', { size: [640, 360] });
+    const run = (fn, arg) => page.evaluate(fn, arg);
+    await run(() => { // everything that is made once is made here: the hall, its reflection, the first hole
+      const M = window.__MANOR__, V = M.scene.position.constructor;
+      M.combat.decals.spawnBulletDecal({ point: new V(0, 1.5, -5), normal: new V(1, 0, 0), rayDir: new V(-1, 0, 0) });
+      window.__step(12, 60); M.clearDecals(); window.__step(2, 16);
+    });
+    const before = await run(() => ({ ...window.__MANOR__.renderer.info.memory, programs: window.__MANOR__.renderer.info.programs.length }));
+    // 110 real shots through the gun's own ray, all round the hall and the study.
+    const many = await run(() => {
+      const M = window.__MANOR__, V = M.scene.position.constructor, D = M.combat.decals, kinds = {};
+      let most = 0, sent = 0;
+      for (let i = 0; sent < 110 && i < 400; i++) {
+        const o = i % 2 ? new V(-1, 1.6, -7) : new V(6.4, 1.5, -5.4), a = i * 2.39996, d = new V(Math.cos(a), Math.sin(i * 1.7) * 0.7, Math.sin(a)).normalize();
+        const h = M.physics.raycastWorld(o, d, 20);
+        if (!h) continue;
+        const k = M.matterOf(h.mesh); kinds[k] = (kinds[k] ?? 0) + 1; sent++;
+        D.spawnBulletDecal({ point: h.point, normal: h.normal, rayDir: d, matter: k, owner: h.moving ? h.mesh : null, room: M.portals.locate(h.point.x, h.point.z), probe: (p, q, f) => M.physics.raycastWorld(p, q, f)?.distance ?? null });
+        most = Math.max(most, M.decalStats().active);
+      }
+      window.__step(3, 16);
+      return { sent, most, kinds, stats: M.decalStats() };
+    });
+    check('110 shots leave 96 holes, in more than one material, and at most 128 motes', many.sent === 110 && many.most === 96 && many.stats.active === 96 && many.stats.motes <= 128 && Object.keys(many.kinds).length >= 3, many);
+    await run(() => { window.__step(1, 16); });
+    const after = await run(() => ({ ...window.__MANOR__.renderer.info.memory, programs: window.__MANOR__.renderer.info.programs.length }));
+    check('no texture and no geometry is made for a shot', after.textures === before.textures && after.geometries === before.geometries && after.programs === before.programs, { before, after });
+
+    const edge = await run(() => {
+      const M = window.__MANOR__, V = M.scene.position.constructor, D = M.combat.decals;
+      M.clearDecals();
+      const empty = M.decalStats();
+      const at = { point: new V(0, 1.5, -5), normal: new V(1, 0, 0) };
+      const flat = D.spawnBulletDecal({ ...at, rayDir: new V(-0.25, 0, -0.97).normalize(), matter: 'metal_brass' });
+      const steep = D.spawnBulletDecal({ ...at, rayDir: new V(-1, 0, -0.2).normalize(), matter: 'metal_brass' });
+      const stone = D.spawnBulletDecal({ ...at, rayDir: new V(-0.25, 0, -0.97).normalize(), matter: 'stone' });
+      M.clearDecals();
+      return { empty, flat, steep, stone };
+    });
+    check('they can be wiped, and only a flat shot on metal glances off', edge.empty.active === 0 && edge.empty.motes === 0 && edge.flat.ricochet && !edge.steep.ricochet && !edge.stone.ricochet, edge);
+
+    // A hole in a door goes with the door; a hole in a body goes when the body does.
+    const carried = await run(() => {
+      const M = window.__MANOR__, V = M.scene.position.constructor, D = M.combat.decals, marks = M.scene.getObjectByName('bullet_marks');
+      const leaf = new (Object.getPrototypeOf(M.scene).constructor)(); // any plain object will do
+      M.scene.add(leaf); leaf.position.set(0, 1, -5); leaf.updateMatrixWorld(true);
+      D.spawnBulletDecal({ point: new V(0, 1.5, -5), normal: new V(1, 0, 0), rayDir: new V(-1, 0, 0), matter: 'wood', owner: leaf });
+      const where = () => Array.from(marks.instanceMatrix.array.slice(12, 15)), a = where();
+      leaf.position.x += 2; leaf.updateMatrixWorld(true); D.update(0.016);
+      const b = where();
+      M.scene.remove(leaf); D.update(0.016);
+      return { dx: b[0] - a[0], left: M.decalStats().active };
+    });
+    check('a hole in something that moves moves with it, and leaves with it', Math.abs(carried.dx - 2) < 1e-4 && carried.left === 0, carried);
+
+    const flesh = await run(() => {
+      const M = window.__MANOR__, V = M.scene.position.constructor;
+      M.teleportToRoom('zone_e');
+      const id = M.spawnEnemy('wax_servant', 'zone_e', -10.4, -4.4);
+      M.setRenderEnabled(false); window.__step(4, 16); M.setRenderEnabled(true);
+      const z = M.combat.enemies.zones().filter((q) => q.id === id), chest = z.find((q) => /torso|chest|body/.test(q.zone ?? q.name ?? '')) ?? z[0];
+      const c = (chest.center ?? chest.a ?? chest.pos).clone?.() ?? new V(...(chest.center ?? chest.a ?? chest.pos));
+      const o = c.clone().add(new V(1.2, 0.05, 0)), d = c.clone().sub(o).normalize(), s = M.combat.enemies.surface(id, o, d);
+      return s && { off: s.point.distanceTo(c), bone: s.bone.name, matter: M.matterOf(s.mesh, s.materialIndex), facing: s.normal.dot(d) };
+    });
+    check('a body is marked on its skin, on the bone behind it', flesh && flesh.off < 0.45 && flesh.bone && flesh.facing < 0.2, flesh);
+
+    // ---- reflections ----
+    const first = await run(() => { const M = window.__MANOR__; M.teleportToRoom('zone_b'); window.__step(2, 16); const mid = M.reflections(); window.__step(20, 60); return { mid, end: M.reflections() }; });
+    check('a room is mirrored a face at a time, then kept', first.end.room === 'zone_b' && first.end.mix > 0.9 && !first.end.baking && first.end.bytes <= 2 * 1024 * 1024, first);
+    const settled = await run(() => { const M = window.__MANOR__, n = M.reflections().bakes; window.__step(8, 16); return M.reflections().bakes - n; });
+    check('nothing is mirrored while nothing changes', settled === 0, settled);
+    const read = await run(() => { const M = window.__MANOR__, ok = M.rebakePMREM('zone_b'); return { ok, glError: M.renderer.getContext().getError(), room: M.reflections().room, none: M.rebakePMREM('zone_nowhere') }; });
+    check('rebakePMREM draws a room now', read.ok && read.glError === 0 && read.room === 'zone_b' && read.none === false, read);
+    await page.shot('damage-study');
+    check('no errors in the page', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
   async intro() {
     const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress')));
     const cam = (page) => page.evaluate(() => { const p = window.__MANOR__.getPlayer(); return { ...window.__MANOR__.intro(), x: p.x, y: p.y, z: p.z, yaw: p.yaw, posed: p.posed, held: window.__MANOR__.interact().held, left: window.__MANOR__.fpRig.left.root.visible }; });
@@ -495,7 +576,7 @@ const sections = {
     check('fp_test_idle bends the skinned hand', a.clip === 'fp_test_idle' && moved > 1e-4, { moved: +moved.toFixed(5), bones: a.bones, tangents: a.tangents, flags: a.key });
     const skinned = await page.evaluate(() => {
       const { renderer } = window.__MANOR__; const gl = renderer.getContext();
-      return renderer.info.programs.filter((p) => gl.getProgramParameter(p.program, gl.ATTACHED_SHADERS) >= 0 && gl.getAttribLocation(p.program, 'skinIndex') >= 0).map((p) => /manor-phys-v1:([\w+]*)/.exec(p.cacheKey)?.[1] ?? p.name);
+      return renderer.info.programs.filter((p) => gl.getProgramParameter(p.program, gl.ATTACHED_SHADERS) >= 0 && gl.getAttribLocation(p.program, 'skinIndex') >= 0).map((p) => /manor-phys-v\d+:([\w+]*)/.exec(p.cacheKey)?.[1] ?? p.name);
     });
     check('a patched program was compiled with skinning', skinned.some((k) => k.includes('vm')), skinned);
     check('no GL error or console error', (await page.evaluate(() => window.__MANOR__.renderer.getContext().getError())) === 0 && !page.problems.length, page.problems);

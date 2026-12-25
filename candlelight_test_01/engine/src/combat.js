@@ -1,5 +1,7 @@
 import { emitSound, NOISE } from './ai/soundBus.js';
 import * as THREE from 'three';
+import { createDecalPool } from './decals.js';
+import { matterOf } from './physics.js';
 import {
   WEAPONS, LANTERN_ADS, ADS_OUT_K, MAX_HP, TONIC_HP, SHOVE,
   createWeapon, createAim, createRecoil, createShove, aimSway, damageAt,
@@ -36,7 +38,7 @@ const AIM_DIST = 0.40;
 
 function el(tag, cls) { const n = document.createElement(tag); if (cls) n.className = cls; return n; }
 
-export function createCombat({ hud, camera, scene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, progress, save, onHealth, revolverModel = null }) {
+export function createCombat({ hud, camera, scene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, progress, save, onHealth, portals = null, revolverModel = null }) {
   const player = { hp: progress.hp > 0 ? Math.min(MAX_HP, progress.hp) : MAX_HP }; // a save made at the last breath starts whole
   const aim = createAim(), recoil = createRecoil(), sway = { yaw: 0, pitch: 0 };
   let held = null, time = 0, wantAim = false, aiming = false, ads = 0, stop = 0, shake = 0;
@@ -97,7 +99,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     emitSound(kind, radius, pos.toArray());
   }
 
-  const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3();
+  const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
   const shots = [];
   function fire(def) {
     _o.copy(camera.position);
@@ -110,12 +112,13 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       const hit = physics.raycastShot(_o, _f, 40, enemies.zones());
       if (hit.kind === 'enemy') {
         enemies.onHit?.({ ...hit, damage: damageAt(def, hit.distance, hit.zone), stagger: hit.zone === 'head' ? def.headStagger : def.stagger, weapon: def.id });
+        if (i < 2) wound(hit.id, _f, def); // finding the skin costs a few milliseconds, so not for every pellet
         play('bullet-impact-flesh', { pos: hit.point.toArray() });
         if (hit.zone === 'head' || hit.zone === 'visor') stop = 0.020;
       } else if (hit.kind === 'world') {
         const surface = hit.surface === 'cloth' ? 'wood' : hit.surface;
-        mark(hit, surface);
-        if (i === 0) play(`bullet-impact-${surface}`, { pos: hit.point.toArray() });
+        const { ricochet } = mark(hit, _f, def);
+        if (i === 0) play(`bullet-impact-${surface}`, { pos: hit.point.toArray(), pitch: ricochet ? 1.25 : 1 });
       }
       shots.push({ kind: hit.kind, surface: hit.surface ?? null, zone: hit.zone ?? null, distance: hit.distance, point: hit.point.toArray(), at: time });
     }
@@ -131,33 +134,16 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   }
 
   // ------------------------------------------------------------------------------------------------- bullet marks and cases
-  const MARKS = 32;
-  const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-    uniforms: { uExposure: { value: 1 } },
-    vertexShader: 'out vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      in vec2 vUv; out vec4 fragColor;
-      void main() {
-        float a = atan(vUv.y, vUv.x), r = length(vUv) * (1.0 + 0.10 * sin(a * 5.0) + 0.07 * sin(a * 9.0 + 1.0));
-        float hole = 1.0 - smoothstep(0.24, 0.32, r), soot = (1.0 - smoothstep(0.25, 0.95, r)) * 0.55;
-        fragColor = vec4(vec3(0.004, 0.003, 0.002), max(hole * 0.96, soot));
-      }`,
-  }), MARKS);
-  marks.count = 0; marks.frustumCulled = false; marks.name = 'bullet_marks';
-  scene.add(marks);
-  let nextMark = 0;
-  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
-  function mark(hit, surface) {
-    if (hit.moving) return; // it would hang in the air when a door or drawer moves away
-    const size = surface === 'metal' ? 0.018 : surface === 'wood' ? 0.024 : 0.034;
-    _q.setFromUnitVectors(_z, hit.normal);
-    _m.compose(_p.copy(hit.point).addScaledVector(hit.normal, 0.0015), _q, _s.setScalar(size * (0.9 + rnd() * 0.3)));
-    marks.setMatrixAt(nextMark, _m);
-    nextMark = (nextMark + 1) % MARKS;
-    marks.count = Math.min(MARKS, marks.count + 1);
-    marks.instanceMatrix.needsUpdate = true;
+  const decals = createDecalPool({ scene, sharedUniforms });
+  const feel = (o, d, far) => physics.raycastWorld(o, d, far)?.distance ?? null;
+  /** A hole where the bullet went in. Returns { ricochet, matter }. */
+  const mark = (hit, dir, def) => decals.spawnBulletDecal({
+    point: hit.point, normal: hit.normal, rayDir: dir, matter: matterOf(hit.mesh), owner: hit.moving ? hit.mesh : null, room: portals?.locate(hit.point.x, hit.point.z) ?? null, probe: feel, scale: def.pellets > 1 ? 0.55 : 1,
+  }, rnd);
+  /** The same in a body: on the skin the ray meets, carried by the nearest bone. */
+  function wound(id, dir, def) {
+    const skin = enemies.surface?.(id, _o, dir);
+    if (skin) decals.spawnBulletDecal({ point: skin.point, normal: skin.normal, rayDir: dir, matter: matterOf(skin.mesh, skin.materialIndex), owner: skin.bone, round: 0.09, scale: def.pellets > 1 ? 0.55 : 1 }, rnd);
   }
 
   const cases = Array.from({ length: 6 }, () => {
@@ -363,6 +349,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     sharedUniforms.uMuzzleCol.value.set(1.0, 0.56, 0.20).multiplyScalar(power * (flashDef?.power ?? 0));
     flash.userData.set(Math.sqrt(power));
     updateCases(dt);
+    decals.update(dt);
     rig.update(dt);
     drawHud();
   }
@@ -421,11 +408,12 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       pos: sharedUniforms.uHandPos.value, dir: sharedUniforms.uHandDir.value, cosOuter: Math.cos(18 * D * 0.5 * 1.5), cosInner: Math.cos(18 * D * 0.5), range: 14,
     }),
     lightVisibility: () => (held === 'flashlight' ? HOODED + (LIGHT_SEEN.flashlight - HOODED) * hoodEase() : LIGHT_SEEN[held] ?? 0),
+    decals,
     hp: () => player.hp, setHp,
     hurt(n) { setHp(player.hp - n); play('player-hurt'); shake = 1; return player.hp; },
     setRandom: (fn) => { rnd = fn ?? Math.random; },
     state: () => ({
-      held, aiming, ads, spread: aim.spread, hp: player.hp, hood: { ...hood }, shots: shots.slice(), marks: marks.count,
+      held, aiming, ads, spread: aim.spread, hp: player.hp, hood: { ...hood }, shots: shots.slice(), marks: decals.getStats().active,
       shove: { t: shove.t, cooldown: shove.cooldown }, cases: cases.filter((c) => c.o.visible).length,
       gun: gun() && { phase: gun().phase, loaded: gun().loaded, spent: gun().spent, reserve: reserve.get(gun().def.ammo) },
       recoil: { pitch: recoil.pitch, climb: recoil.climb, kick: recoil.kick }, muzzle: sharedUniforms.uMuzzleCol.value.toArray(),

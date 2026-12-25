@@ -169,9 +169,9 @@ export function buildFlashlight(m, sharedUniforms, lit = false) {
   const R = 0.054, Y = BULLSEYE_LENS.y;
   // Font, drum with rolled seams, then the vented dome and its cowl.
   g.add(lathe([[0, 0], [0.050, 0], [0.055, 0.003], [0.055, 0.030], [0.051, 0.034], [0.051, 0.038], [R + 0.002, 0.040], [R + 0.002, 0.045],
-    [R - 0.001, 0.047], [R - 0.001, 0.138], [R + 0.002, 0.140], [R + 0.002, 0.145], [0.047, 0.149], [0.036, 0.158], [0.029, 0.161]], m.antiqueBrass, 48));
+    [R - 0.001, 0.047], [R - 0.001, 0.138], [R + 0.002, 0.140], [R + 0.002, 0.145], [0.047, 0.149], [0.036, 0.158], [0.029, 0.161]], (m.spunBrass ?? m.antiqueBrass), 48));
   g.add(lathe([[0.026, 0.160], [0.026, 0.171]], m.wroughtIron, 24));
-  g.add(lathe([[0.029, 0.169], [0.035, 0.171], [0.034, 0.176], [0.024, 0.184], [0.010, 0.189], [0, 0.190]], m.antiqueBrass, 32));
+  g.add(lathe([[0.029, 0.169], [0.035, 0.171], [0.034, 0.176], [0.024, 0.184], [0.010, 0.189], [0, 0.190]], (m.spunBrass ?? m.antiqueBrass), 32));
   const slot = new THREE.BoxGeometry(0.004, 0.009, 0.0016);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
@@ -338,7 +338,7 @@ export function buildLantern(m, sharedUniforms, lit = false) {
   g.add(lathe([
     [0, 0], [0.056, 0], [0.060, 0.004], [0.060, 0.010], [0.056, 0.017], [0.057, 0.030], [0.054, 0.042],
     [0.046, 0.051], [0.044, 0.056], [0.044, 0.064], [0.039, 0.066], [0.033, 0.062], [0.0, 0.060],
-  ], m.antiqueBrass));
+  ], (m.spunBrass ?? m.antiqueBrass)));
   // Filler cap on the shoulder and the wick-winder knob.
   g.add(mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), m.antiqueBrass, [0.036, 0.0525, 0.0], [0, 0, 0.5]));
   g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.005, 14), m.antiqueBrass, [-0.058, 0.032, 0], [0, 0, Math.PI / 2]));

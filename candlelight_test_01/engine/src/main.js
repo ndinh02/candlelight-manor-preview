@@ -4,7 +4,8 @@ import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuild
 import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import { buildContactShadows } from './contactShadows.js';
 import { buildWalkMap, FLOOR_STEP, BODY_RADIUS } from './walk.js';
-import { createPhysics } from './physics.js';
+import { createRoomPMREMBaker } from './pmremBaker.js';
+import { createPhysics, matterOf } from './physics.js';
 import * as feel from './feel.js';
 import { createPanel } from './panel.js';
 import { buildItems, buildFlashlight, flashlightFromModel, buildLantern, LANTERN_FLAME_Y, BULLSEYE_LENS } from './items.js';
@@ -367,6 +368,8 @@ async function init() {
 
   const sharedUniforms = {
     uTime: { value: 0 },
+    uEnvCube: { value: null }, uEnvEye: { value: new THREE.Vector3() }, uEnvMin: { value: new THREE.Vector3() }, uEnvMax: { value: new THREE.Vector3() }, // pmremBaker.js
+    uEnvMix: { value: 0 }, uEnvGain: { value: 1 },
     uGiEnabled: { value: 1.0 },
     uGiIntensity: { value: 0.68 },
     uDebugPass: { value: 0 },
@@ -578,8 +581,9 @@ async function init() {
     porcelain: createManorSurfaceMaterial(sharedUniforms, {
       ...texVelvet,
       normalStrength: 0.0,
-      roughScale: 0.10,
+      roughScale: 0.34,
       tint: 0xf4eee4,
+      clearcoat: 1.0, clearcoatRoughness: 0.07, // glaze
     }),
     palmFrond: createManorSurfaceMaterial(sharedUniforms, {
       ...texPalm,
@@ -614,13 +618,13 @@ async function init() {
     // Wing 3: pale and black stone, wet floors, lead, old bronze.
     paleSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.62, tint: 0x857762 }),
     basaltSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.55, tint: 0x24221f }),
-    wetBasalt: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.2, roughScale: 0.36, tint: 0x2b2c2d }),
+    wetBasalt: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.2, roughScale: 0.55, tint: 0x2b2c2d, clearcoat: 0.9, clearcoatRoughness: 0.10 }),
     terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.95, tint: 0x7a4630 }),
     deadVine: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 1.0, tint: 0x3b3226 }),
     leadGrey: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.55, tint: 0x4d4c4b }),
     dirtyGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x10161d, metalness: 0, roughness: 0.16 }), sharedUniforms),
     blackWater: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.22, roughScale: 0.10, tint: 0x0b0f10 }),
-    silverBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x8e8a80, metalness: 1, roughness: 0.38 }), sharedUniforms),
+    silverBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x8e8a80, metalness: 1, roughness: 0.38 }), sharedUniforms, { brushed: { amount: 0.40, axis: [0, 1, 0], lathe: true } }),
     cutCrystal: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0xaebccc, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04 }), sharedUniforms),
     dialFace: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(512, 512, '#c9b891', drawDial), normalStrength: 0.1, roughScale: 0.55 }),
     logPageA: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#cdbb98', drawLogA), normalStrength: 0.15, roughScale: 0.95 }),
@@ -634,7 +638,10 @@ async function init() {
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     ormoluMetal: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     wroughtIron: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, true),
-    gunSteel: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x4a4e58, metalness: 1, roughness: 0.34 }), sharedUniforms),
+    // Heat-blued: a film of oxide that goes from midnight blue to violet as it turns. Polished round the barrel.
+    gunSteel: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x565a64, metalness: 1, roughness: 0.30, iridescence: 0.72, iridescenceIOR: 1.32, iridescenceThicknessRange: [130, 235] }), sharedUniforms, { brushed: { amount: 0.45, axis: [0, 1, 0], lathe: true } }),
+    // Brass turned on a lathe: the drum of the lantern, the font of the lamp. Always about the mesh's own y.
+    spunBrass: createManorSurfaceMaterial(sharedUniforms, { ...texBrass, metallic: 1, uvScale: [2.2, 2.2], roughScale: 0.8, brushed: { amount: 0.55, axis: [0, 1, 0], lathe: true }, iridescence: 0.35, iridescenceIOR: 1.65, iridescenceThicknessRange: [260, 440] }),
     gripWalnut: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x3d1f10, metalness: 0, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.25 }), sharedUniforms),
     tonicGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x2a0f04, metalness: 0, roughness: 0.12 }), sharedUniforms),
     meltedBeeswax: createMeltedBeeswaxMaterial(sharedUniforms, texBeeswax),
@@ -645,12 +652,12 @@ async function init() {
     emberBed: createEmberBedMaterial(sharedUniforms),
     // The household
     servantLivery: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.1, roughScale: 1.0, sheen: 0.10, tint: 0x25362a }),
-    servantWax: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, normalStrength: 0.7, roughScale: 0.72, tint: 0xd9c49a }),
+    servantWax: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, sssWrap: 0.7, clearcoat: 0.3, clearcoatRoughness: 0.28, normalStrength: 0.7, roughScale: 0.72, tint: 0xd9c49a }),
     servantLeather: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.75, tint: 0x3a2618 }),
     // The choir and the majordomo.
     vesperRobe: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 0.62, sheen: 0.08, tint: 0x33202a }),
     vesperVeil: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.90, sheen: 0.16, tint: 0x2b2a2c }),
-    vesperSkin: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, normalStrength: 0.5, roughScale: 0.80, tint: 0xb9b4a6 }),
+    vesperSkin: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, sssWrap: 0.4, normalStrength: 0.5, roughScale: 0.80, tint: 0xb9b4a6 }),
     vesperEye: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0xc9ccc6, metalness: 0, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 }), sharedUniforms),
     wardenBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x7a4f26, metalness: 1, roughness: 0.42 }), sharedUniforms), // the house's own bronze cannot follow a skeleton
     wardenCoat: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.1, roughScale: 0.95, sheen: 0.12, tint: 0x3a100f }),
@@ -1495,7 +1502,7 @@ async function init() {
   puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress, full: fullCampaign });
   for (const o of puzzle.movers) physics.addMover(o);
   combat = createCombat({
-    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, revolverModel,
+    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, portals, materials, sharedUniforms, rig, sound, bag, revolverModel,
     progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); defeat?.healed(hp * MAX_HP); },
   });
   hpNorm = combat.hp() / MAX_HP;
@@ -1565,6 +1572,14 @@ async function init() {
 
   const culler = createRoomCuller(portals, [opaqueScene, flameScene, crystalScene]);
   let cullStale = 2, cullAge = 0;
+  // What the room's polished things reflect. Bodies and bullet holes are left out: it is drawn once and kept.
+  const roomCubes = createRoomPMREMBaker(renderer, { sharedUniforms, spec });
+  const notReflected = () => [...enemies.bodies(), ...opaqueScene.children.filter((o) => o.name === 'bullet_marks' || o.name === 'impact_motes')];
+  const reflections = query.get('reflections') !== '0';
+  // Only what changes a room's light for good: once when it begins, and again when it has settled.
+  const RELIGHTS = { EVT_HEARTH_FLARE: 5, EVT_MOONLIGHT_THRESHOLD: 8, EVT_MIDNIGHT_UNBIND: 16 };
+  const relightAt = [];
+  window.addEventListener('manor:worldEvent', ({ detail: { id } }) => { if (RELIGHTS[id]) relightAt.push(simTime + RELIGHTS[id] * 0.4, simTime + RELIGHTS[id]); });
   actionHandlers.reload = () => combat.reload();
   actionHandlers.shove_parry = () => combat.shove();
 
@@ -1668,6 +1683,11 @@ async function init() {
   window.__MANOR__.setTension = (t, hp = 1) => { tension = feel.clamp(t, 0, 1); hpNorm = feel.clamp(hp, 0, 1); pushTension(); };
   window.__MANOR__.setAds = (on) => { aimHeld = !!on; };
   window.__MANOR__.combat = combat;
+  window.__MANOR__.matterOf = matterOf;
+  window.__MANOR__.reflections = () => roomCubes.state();
+  window.__MANOR__.rebakePMREM = (room = portals.room()) => roomCubes.bakeRoom(room, opaqueScene, { hideList: notReflected });
+  window.__MANOR__.decalStats = () => combat.decals.getStats();
+  window.__MANOR__.clearDecals = () => combat.decals.clearAll();
   window.__MANOR__.triggerWorldEvent = events.trigger;
   window.__MANOR__.resetWorldEvent = events.reset;
   window.__MANOR__.worldEventState = events.state;
@@ -2268,6 +2288,8 @@ async function init() {
     // Only what can be seen from here is drawn. Things picked up or put down are looked at again now and then.
     if (cullStale > 0 || ++cullAge > 20) { culler.apply(); placeLightPools(); cullStale--; cullAge = 0; }
     bakeKeyLight(REGION[portals.room()]);
+    if (relightAt.length && simTime > Math.min(...relightAt)) { relightAt.splice(relightAt.indexOf(Math.min(...relightAt)), 1); roomCubes.invalidateRoom(); }
+    if (reflections) roomCubes.update(dt, portals.room(), opaqueScene, notReflected);
     const accumInfo = () => {
       passCalls += renderer.info.render.calls;
       passTris += renderer.info.render.triangles;

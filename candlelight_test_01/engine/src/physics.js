@@ -17,12 +17,21 @@ const WALKABLE = new Set(['diamondFloor', 'hardwoodFloor', 'persianRug', 'diamon
 
 const SURFACE = {
   wood: ['shutteredWood', 'darkWood', 'walnutBoiserie', 'hardwoodFloor', 'bookSpines', 'agedOak'],
-  metal: ['antiqueBrass', 'darkBronze', 'ormoluGold', 'ormoluMetal', 'wroughtIron', 'patinated_dark_bronze'],
-  cloth: ['sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax', 'dustSheet', 'canvasBack', 'sawdust', 'ledgerPage'],
+  metal: ['spunBrass', 'gunSteel', 'silverBronze', 'servantIron', 'wardenBronze', 'antiqueBrass', 'darkBronze', 'ormoluGold', 'ormoluMetal', 'wroughtIron', 'patinated_dark_bronze'],
+  cloth: ['sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax', 'dustSheet', 'canvasBack', 'sawdust', 'ledgerPage', 'servantLivery', 'servantLinen', 'servantLeather', 'servantWax', 'vesperRobe', 'vesperVeil', 'wardenCoat'],
 };
 const surfaceByMaterial = new Map(Object.entries(SURFACE).flatMap(([s, names]) => names.map((n) => [n, s])));
 /** What a bullet or a boot finds: 'stone' | 'wood' | 'metal' | 'cloth'. Anything not listed is stone. */
 export const surfaceOf = (mesh) => surfaceByMaterial.get([].concat(mesh?.material)[0]?.name) ?? 'stone';
+
+/** What a bullet hole in it looks like: one of MATTER in decals.js. */
+export function matterOf(mesh, materialIndex = 0) {
+  const name = [].concat(mesh?.material)[materialIndex]?.name ?? '', surface = surfaceByMaterial.get(name) ?? 'stone';
+  if (/wax/i.test(name)) return 'wax';
+  if (/glass|crystal|nightSky/i.test(name)) return 'glass';
+  if (/skin|eye$/i.test(name)) return 'flesh';
+  return surface === 'metal' ? (/iron/i.test(name) ? 'metal_iron' : 'metal_brass') : surface;
+}
 
 const belongsTo = (o, root) => {
   for (; o; o = o.parent) if (o === root) return true;

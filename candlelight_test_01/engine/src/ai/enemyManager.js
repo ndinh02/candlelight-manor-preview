@@ -417,7 +417,26 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     }
     return zoneList;
   }
-  Object.assign(combat.enemies, { zones, onHit, onShove });
+  /** Where a ray meets somebody's skin, and the bone under it. */
+  const skinRay = new THREE.Raycaster();
+  function surface(id, origin, dir) {
+    const root = list.find((e) => e.id === id)?.model?.root;
+    if (!root) return null;
+    skinRay.set(origin, dir);
+    let best = null;
+    root.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      o.boundingSphere = null; // it is of the pose it was measured in
+      const h = skinRay.intersectObject(o, false)[0];
+      if (h && (!best || h.distance < best.distance)) best = h;
+    });
+    if (!best) return null;
+    const { skinIndex, skinWeight } = best.object.geometry.attributes, v = best.face.a;
+    let k = 0;
+    for (let i = 1; i < 4; i++) if (skinWeight.getComponent(v, i) > skinWeight.getComponent(v, k)) k = i;
+    return { point: best.point, normal: best.face.normal.clone().transformDirection(best.object.matrixWorld), mesh: best.object, materialIndex: best.face.materialIndex, bone: best.object.skeleton.bones[skinIndex.getComponent(v, k)] };
+  }
+  Object.assign(combat.enemies, { zones, onHit, onShove, surface });
   const bus = createSoundBus({ nav, ears: () => list.filter((e) => e.model && e.state !== 'downed') });
 
   // ------------------------------------------------------------------------------------------------------- frame
@@ -532,7 +551,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     },
     spawn, reset, staff, update, keepApart, zones, bus, clear() { for (const e of list.splice(0)) sleep(e); closed = true; },
     raw: () => list, // tests and tools only
-    tension: () => tension, count: () => list.length,
+    tension: () => tension, count: () => list.length, bodies: () => list.map((e) => e.model?.root),
     state: () => list.map((e) => ({
       id: e.id, arch: e.archId, state: e.state, room: e.room, x: e.x, z: e.z, yaw: e.yaw, hp: e.hp, S: e.S, V: e.V, los: e.los, stagger: e.stagger,
       active: !!e.model, speed: e.speed, clip: e.model?.clip() ?? null, known: e.known, hold: e.hold, goal: e.goal, limp: e.limp,

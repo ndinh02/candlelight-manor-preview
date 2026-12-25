@@ -61,6 +61,7 @@ be opened as raw files, because its modules import `three` from npm. To publish 
 |---|---|
 | `?capture=1` | Keeps the drawing buffer so screenshot tools can read the canvas |
 | `?wing2=1` | Opens the west door of the hall from the start, so Wing 2 can be explored |
+| `?reflections=0` | Leaves out the room reflections, to compare |
 | `?testSkin=1` | Shows the skinned-hand fixture in the viewmodel pass |
 
 The material lab is at `/lab/material_bullet_lab.html`. With the preview running,
