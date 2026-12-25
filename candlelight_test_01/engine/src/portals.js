@@ -160,7 +160,7 @@ export function createRoomCuller(portals, scenes) {
     if (inherited) return inherited;
     let h = homes.get(o);
     if (!h || o.userData.roams) {
-      if (o.isPoints) h = 'all';
+      if (o.isPoints || o.userData.everywhere) h = 'all';
       else {
         (o.isInstancedMesh ? box.setFromObject(o) : box.setFromObject(o, false)).getCenter(c);
         h = [portals.locate(c.x, c.z)];

@@ -148,6 +148,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
   const cases = Array.from({ length: 6 }, () => {
     const o = new THREE.Mesh(cartridgeGeometry(), materials.antiqueBrass);
+    o.name = 'spent_case'; o.userData.everywhere = true; // thrown wherever the player stands
     o.visible = false;
     scene.add(o);
     return { o, v: new THREE.Vector3(), w: new THREE.Vector3(), floor: 0, live: false };

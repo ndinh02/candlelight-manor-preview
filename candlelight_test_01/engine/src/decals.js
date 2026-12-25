@@ -11,7 +11,7 @@ import { createBallisticDecalMaterial } from './shaders.js';
 export const MATTER = ['metal_brass', 'metal_iron', 'stone', 'wood', 'wax', 'cloth', 'glass', 'flesh'];
 const ROW = [0, 0, 1, 2, 3, 3, 3, 3], ALT = { cloth: 2, glass: 3 }; // row in the atlas; the last two cells of row 3 are a tear and a star
 /** Width of the whole mark in metres for a .455, and how deep its hole is as a share of that. */
-const SIZE = [0.046, 0.044, 0.070, 0.054, 0.056, 0.044, 0.110, 0.040];
+const SIZE = [0.046, 0.044, 0.070, 0.054, 0.060, 0.062, 0.110, 0.044];
 const GRAZE = 0.309; // cosine of 72 degrees off the normal
 const CELL = 128, GRID = 4;
 
@@ -65,9 +65,9 @@ function shape(row, col, x, y) {
     h = d < 1 ? FLAT * (0.05 + 0.95 * ss(0, 1.05, d)) : FLAT + 0.20 * Math.exp(-(((d - 1.18) / 0.20) ** 2));
     zone = d < 1 ? 0.70 + 0.28 * (1 - d) : 0.60 * (1 - ss(1.05, 1.95, d));
   } else if (col === 2) { // cloth: a small frayed tear
-    const d = Math.hypot(x / 0.17, y / 0.30) * ragged(0.32, 9);
+    const d = Math.hypot(x / 0.30, y / 0.46) * ragged(0.32, 9);
     h = d < 1 ? FLAT * 0.12 : FLAT + 0.12 * (1 - ss(1, 1.6, d)) * noise(ang * 9, r * 7, s);
-    zone = d < 1 ? 0.95 : d < 1.5 ? 0.50 : 0.30 * (1 - ss(0.35, 0.8, r));
+    zone = d < 1 ? 0.95 : d < 1.5 ? 0.50 : 0.34 * (1 - ss(0.50, 0.95, r));
   } else { // glass: a star, and rings between its rays
     const rays = 11, a = (ang / (2 * Math.PI) + 0.5) * rays + 0.35 * noise(r * 5, Math.floor(ang * 2), s), k = Math.floor(a), long = 0.45 + 0.5 * hash(k, 2, s);
     const ray = Math.abs(fract(a) - 0.5) * 2 * Math.PI * r / rays < 0.010 && r < long, ring = [0.24, 0.42, 0.66].some((q) => Math.abs(r - q * (0.9 + 0.22 * hash(k, q, s))) < 0.008) && r < long;
@@ -110,6 +110,7 @@ export function createDecalPool({ scene, sharedUniforms, maxDecals = 96, maxMote
   geo.setAttribute('aBend', bend); // how far the surface falls away at the ends of x and of y (m), depth of the hole (share of the width), 1 for a ricochet
   const mesh = new THREE.InstancedMesh(geo, createBallisticDecalMaterial(sharedUniforms, buildImpactAtlas()), maxDecals);
   mesh.name = 'bullet_marks';
+  mesh.userData.everywhere = true; // the room culler would file all of them under one room
   mesh.frustumCulled = false; mesh.count = 0; mesh.renderOrder = 2;
   scene.add(mesh);
 

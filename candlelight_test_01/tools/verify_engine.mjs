@@ -294,6 +294,27 @@ const sections = {
     });
     check('a hole in something that moves moves with it, and leaves with it', Math.abs(carried.dx - 2) < 1e-4 && carried.left === 0, carried);
 
+    // In every room, not only the one the pool was made in: the picture has to change.
+    const seen = {};
+    for (const [room, cam] of [['zone_a', [-2.2, 1.5, -6.2, -3.8, 1.4, -6.6]], ['zone_b', [6.2, 1.5, -6, 6.2, 1.4, -11]], ['zone_e', [-9, 1.4, -4.4, -11, 1.3, -4.4]], ['zone_h', [-9, 1.6, -15, -9, 1.5, -19]]]) {
+      seen[room] = await run(([id, c]) => {
+        const M = window.__MANOR__, V = M.scene.position.constructor, gl = M.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const grab = () => { M.setCamera(...c, 40); window.__step(1, 0); const b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+        M.teleportToRoom(id); M.setHeld('candle'); M.clearDecals(); M.setCamera(...c, 40); window.__step(3, 16);
+        const o = new V(...c.slice(0, 3)), d = new V(...c.slice(3, 6)).sub(o).normalize(), hit = M.physics.raycastWorld(o, d, 20);
+        M.combat.decals.spawnBulletDecal({ point: hit.point, normal: hit.normal, rayDir: d, matter: M.matterOf(hit.mesh), scale: 4 });
+        M.setRenderEnabled(false); window.__step(90, 16); M.setRenderEnabled(true); // the dust settles
+        const b = grab(), marks = M.scene.getObjectByName('bullet_marks'), count = marks.count;
+        marks.count = 0; const a = grab(); marks.count = count; // the same instant without it
+        let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 20) n++;
+        return n;
+      }, [room, cam]);
+    }
+    check('a hole shows in the hall, the study, the steward\'s office and the glasshouse', Object.values(seen).every((n) => n > 20 && n < 20000), seen);
+
+    const layers = await run(() => { const M = window.__MANOR__; M.teleportToRoom('zone_e'); window.__step(3, 16); const out = []; M.scene.traverse((o) => { if (['spent_case', 'bullet_marks'].includes(o.name)) out.push(o.layers.mask); }); return out; });
+    check('spent cases and holes are never filed under a room out of sight', layers.length === 7 && layers.every((m) => m === 1), layers);
+
     const flesh = await run(() => {
       const M = window.__MANOR__, V = M.scene.position.constructor;
       M.teleportToRoom('zone_e');
