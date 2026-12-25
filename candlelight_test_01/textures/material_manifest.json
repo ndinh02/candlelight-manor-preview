@@ -44,7 +44,7 @@
         0.7,
         0.95
       ],
-      "metallic": 0.04,
+      "metallic": 0.0,
       "ior": 1.48,
       "tile_meters": [
         3.2,
@@ -96,7 +96,7 @@
         0.34,
         0.76
       ],
-      "metallic": 0.08,
+      "metallic": 0.0,
       "ior": 1.5,
       "tile_meters": [
         1.6,
@@ -278,7 +278,7 @@
         0.68,
         0.94
       ],
-      "metallic": 0.05,
+      "metallic": 0.0,
       "ior": 1.48,
       "tile_meters": [
         4.0,
@@ -434,7 +434,7 @@
         0.64,
         0.9
       ],
-      "metallic": 0.05,
+      "metallic": 0.0,
       "ior": 1.46,
       "tile_meters": [
         1.4,

@@ -16,7 +16,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TEX_DIR = BASE_DIR / "textures"
 ALBEDO_DIR = TEX_DIR / "albedo"
 
-# Physically calibrated material profiles for GLSL Cook-Torrance GGX BRDF
+# Physically calibrated material profiles for GLSL Cook-Torrance GGX BRDF.
+# Dielectric metallic rule (bible/03_tech_and_asset_pipeline.md §3.1):
+# keep metallic = 0.0 for plaster, stucco, wood, stone, leather, and woven fabric
+# unless explicitly masked in a packed ORM metalness channel for genuine gold leaf/foil.
 MATERIAL_PROFILES = {
     "diamond_stone_floor": {
         "normal_strength": 2.8,
@@ -31,7 +34,7 @@ MATERIAL_PROFILES = {
     "baroque_fresco_wall": {
         "normal_strength": 2.4,
         "roughness_range": (0.70, 0.95),  # Matte lime stucco & weathered fresco
-        "metallic": 0.04,
+        "metallic": 0.0,
         "ior": 1.48,
         "ao_strength": 0.72,
         "invert_rough_from_height": True,
@@ -51,7 +54,7 @@ MATERIAL_PROFILES = {
     "antique_bookshelf_spines": {
         "normal_strength": 3.8,
         "roughness_range": (0.34, 0.76),  # Burnished calfskin & gold-tooled bands vs deep shelf recesses
-        "metallic": 0.08,
+        "metallic": 0.0,
         "ior": 1.50,
         "ao_strength": 0.85,
         "invert_rough_from_height": True,
@@ -121,7 +124,7 @@ MATERIAL_PROFILES = {
     "fresco_vault_ceiling": {
         "normal_strength": 2.6,
         "roughness_range": (0.68, 0.94),  # Matte weathered fresco stucco with faint gilded cartouche sheen
-        "metallic": 0.05,
+        "metallic": 0.0,
         "ior": 1.48,
         "ao_strength": 0.72,
         "invert_rough_from_height": True,
@@ -181,7 +184,7 @@ MATERIAL_PROFILES = {
     "vintage_damask_green": {
         "normal_strength": 2.0,
         "roughness_range": (0.64, 0.90),
-        "metallic": 0.05,
+        "metallic": 0.0,
         "ior": 1.46,
         "ao_strength": 0.55,
         "invert_rough_from_height": True,
@@ -310,67 +313,135 @@ def build_ao_map(height: Image.Image, strength: float) -> Image.Image:
     return cavity.point(lut)
 
 
+def pack_orm_map(ao_path: Path, rough_path: Path, metallic: float, out_path: Path) -> tuple[int, int]:
+    """Pack linear RGB ORM texture: R = AO, G = Roughness, B = Metalness (pure PIL)."""
+    ao_img = Image.open(ao_path).convert("L")
+    rough_img = Image.open(rough_path).convert("L")
+    if rough_img.size != ao_img.size:
+        rough_img = rough_img.resize(ao_img.size, Image.Resampling.LANCZOS)
+    metal_u8 = clamp_u8(metallic * 255.0)
+    metal_img = Image.new("L", ao_img.size, metal_u8)
+    orm = Image.merge("RGB", (ao_img, rough_img, metal_img))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    orm.save(out_path, optimize=True)
+    return orm.size
+
+
 def main():
-    import sys
-    only = set(sys.argv[1:])
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Derive PBR maps from flat-lit albedo swatches and/or pack linear RGB ORM textures (R=AO, G=Roughness, B=Metalness)."
+    )
+    parser.add_argument(
+        "materials",
+        nargs="*",
+        help="Optional material keys to process (default: all keys in MATERIAL_PROFILES).",
+    )
+    parser.add_argument(
+        "--pack-orm",
+        action="store_true",
+        help="Pack existing AO/Roughness + profile metallic into linear RGB ORM PNGs without re-deriving normals/heights.",
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Re-derive height/normal/roughness/AO maps AND pack ORM PNGs.",
+    )
+    parser.add_argument(
+        "--orm-dir",
+        type=Path,
+        default=None,
+        help="Output directory for ORM PNGs (default: textures/orm). Custom dirs skip mutating material_manifest.json.",
+    )
+    args = parser.parse_args()
+
+    do_derive = args.all or (not args.pack_orm)
+    do_orm = args.all or args.pack_orm
+    default_orm_dir = TEX_DIR / "orm"
+    orm_dir = args.orm_dir.resolve() if args.orm_dir else default_orm_dir.resolve()
+    update_manifest = do_derive or (orm_dir == default_orm_dir.resolve())
+
+    only = set(args.materials)
     manifest_path = TEX_DIR / "material_manifest.json"
-    manifest = json.loads(manifest_path.read_text()) if (only and manifest_path.exists()) else {"materials": {}}
-    for sub in ("normal", "roughness", "ao", "height"):
-        (TEX_DIR / sub).mkdir(parents=True, exist_ok=True)
+    manifest = json.loads(manifest_path.read_text()) if (manifest_path.exists() and (only or not do_derive)) else {"materials": {}}
+
+    if do_derive:
+        for sub in ("normal", "roughness", "ao", "height"):
+            (TEX_DIR / sub).mkdir(parents=True, exist_ok=True)
+    if do_orm:
+        orm_dir.mkdir(parents=True, exist_ok=True)
 
     for name, prof in MATERIAL_PROFILES.items():
         if only and name not in only:
             continue
-        albedo_path = ALBEDO_DIR / f"{name}.jpg"
-        if not albedo_path.exists():
-            print(f"[SKIP] Missing {albedo_path}")
-            continue
 
-        img = Image.open(albedo_path).convert("RGB")
-        orig_size = img.size
-        # Work at max 1024px for crisp real-time WebGL2/WebGPU texture budgets & fast generation
-        max_dim = 1024
-        if max(img.size) > max_dim:
-            scale = max_dim / max(img.size)
-            work = img.resize((int(img.width * scale), int(img.height * scale)), Image.Resampling.LANCZOS)
-        else:
-            work = img
+        if do_derive:
+            albedo_path = ALBEDO_DIR / f"{name}.jpg"
+            if not albedo_path.exists():
+                print(f"[SKIP] Missing {albedo_path}")
+                continue
 
-        height = build_height_map(work)
-        normal = build_normal_map(height, prof["normal_strength"])
-        rough = build_roughness_map(
-            height,
-            prof["roughness_range"][0],
-            prof["roughness_range"][1],
-            prof["invert_rough_from_height"],
-            mode="honed_stone_tiles" if name == "diamond_stone_floor" else "standard",
-        )
-        ao = build_ao_map(height, prof["ao_strength"])
+            img = Image.open(albedo_path).convert("RGB")
+            orig_size = img.size
+            # Work at max 1024px for crisp real-time WebGL2/WebGPU texture budgets & fast generation
+            max_dim = 1024
+            if max(img.size) > max_dim:
+                scale = max_dim / max(img.size)
+                work = img.resize((int(img.width * scale), int(img.height * scale)), Image.Resampling.LANCZOS)
+            else:
+                work = img
 
-        height.save(TEX_DIR / "height" / f"{name}_height.png", optimize=True)
-        normal.save(TEX_DIR / "normal" / f"{name}_normal.png", optimize=True)
-        rough.save(TEX_DIR / "roughness" / f"{name}_roughness.png", optimize=True)
-        ao.save(TEX_DIR / "ao" / f"{name}_ao.png", optimize=True)
+            height = build_height_map(work)
+            normal = build_normal_map(height, prof["normal_strength"])
+            rough = build_roughness_map(
+                height,
+                prof["roughness_range"][0],
+                prof["roughness_range"][1],
+                prof["invert_rough_from_height"],
+                mode="honed_stone_tiles" if name == "diamond_stone_floor" else "standard",
+            )
+            ao = build_ao_map(height, prof["ao_strength"])
 
-        manifest["materials"][name] = {
-            "albedo_source_size": list(orig_size),
-            "pbr_map_size": list(work.size),
-            "albedo": f"textures/albedo/{name}.jpg",
-            "normal": f"textures/normal/{name}_normal.png",
-            "roughness": f"textures/roughness/{name}_roughness.png",
-            "ao": f"textures/ao/{name}_ao.png",
-            "height": f"textures/height/{name}_height.png",
-            "roughness_range": list(prof["roughness_range"]),
-            "metallic": prof["metallic"],
-            "ior": prof["ior"],
-            "tile_meters": list(prof["tile_meters"]),
-            "notes": prof["notes"],
-        }
-        print(f"[OK] {name}: albedo={orig_size} -> derived normal/roughness/ao/height ({work.size})")
+            height.save(TEX_DIR / "height" / f"{name}_height.png", optimize=True)
+            normal.save(TEX_DIR / "normal" / f"{name}_normal.png", optimize=True)
+            rough.save(TEX_DIR / "roughness" / f"{name}_roughness.png", optimize=True)
+            ao.save(TEX_DIR / "ao" / f"{name}_ao.png", optimize=True)
 
-    manifest_path = TEX_DIR / "material_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2))
-    print(f"\nWrote manifest: {manifest_path}")
+            manifest["materials"][name] = {
+                "albedo_source_size": list(orig_size),
+                "pbr_map_size": list(work.size),
+                "albedo": f"textures/albedo/{name}.jpg",
+                "normal": f"textures/normal/{name}_normal.png",
+                "roughness": f"textures/roughness/{name}_roughness.png",
+                "ao": f"textures/ao/{name}_ao.png",
+                "height": f"textures/height/{name}_height.png",
+                "roughness_range": list(prof["roughness_range"]),
+                "metallic": prof["metallic"],
+                "ior": prof["ior"],
+                "tile_meters": list(prof["tile_meters"]),
+                "notes": prof["notes"],
+            }
+            print(f"[OK] {name}: albedo={orig_size} -> derived normal/roughness/ao/height ({work.size})")
+
+        if do_orm:
+            ao_path = TEX_DIR / "ao" / f"{name}_ao.png"
+            rough_path = TEX_DIR / "roughness" / f"{name}_roughness.png"
+            if not ao_path.exists() or not rough_path.exists():
+                print(f"[SKIP] Missing AO/roughness for ORM pack: {name}")
+                continue
+            orm_path = orm_dir / f"{name}_orm.png"
+            orm_size = pack_orm_map(ao_path, rough_path, prof["metallic"], orm_path)
+            if update_manifest and name in manifest["materials"]:
+                manifest["materials"][name]["orm"] = f"textures/orm/{name}_orm.png"
+                manifest["materials"][name]["metallic"] = prof["metallic"]
+            print(f"[ORM] {name}: packed R=AO G=Rough B={prof['metallic']:.2f} -> {orm_path} ({orm_size})")
+
+    if update_manifest:
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+        print(f"\nWrote manifest: {manifest_path}")
+    else:
+        print(f"\nCustom --orm-dir used ({orm_dir}); left {manifest_path} unchanged.")
 
 
 if __name__ == "__main__":

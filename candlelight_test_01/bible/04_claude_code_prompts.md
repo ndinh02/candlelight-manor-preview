@@ -183,13 +183,13 @@ Extend `engine/src/sound.js` keeping **zero new deps** and **100% backward compa
 ## Prompt 2 — Lightweight Web Tooling & Blender `.glb` Pipeline
 
 - **Branch:** `feat/vite-glb-physical-shader`
-- **Depends on:** Prompt 1 merged
-- **Primary Files:** `candlelight_test_01/engine/package.json`, `engine/vite.config.js`, `engine/index.html`, `engine/src/loaders.js`, `engine/src/shaders.js`, `engine/src/main.js`, all `engine/src/*.js` import lines, `tools/derive_pbr_maps.py`
-- **Spec Refs:** `03_tech_and_asset_pipeline.md` §1.1–1.2, §2.1–2.2, §2.6, §3.1 (dielectric metallic fix)
+- **Depends on:** Prompt 1 merged (`PR #3` + `d1472cc`) + Wave B assets/tools merged
+- **Primary Files:** `candlelight_test_01/engine/package.json`, `engine/vite.config.js`, `engine/index.html`, `engine/src/loaders.js`, `engine/src/shaders.js`, `engine/src/main.js`, all `engine/src/*.js` + `engine/lab/lab.js` import lines, `engine/audio/` → `candlelight_test_01/audio/`
+- **Spec Refs:** `03_tech_and_asset_pipeline.md` §1.1–1.2, §2.1–2.2, §2.6, §3.1
 
 ````markdown
 You are working in `candlelight_test_01/` on branch `feat/vite-glb-physical-shader`.
-Goal: Migrate the engine to a lean Vite + ES-module toolchain with `GLTFLoader` + `MeshoptDecoder` + `KTX2Loader`, implement the hybrid `MeshPhysicalMaterial` + `onBeforeCompile` shader (`patchManorPhysicalMaterial`) fixing the 16/16 WebGL2 sampler exhaustion and enabling skeletal skinning / MikkTSpace tangents, gate `preserveDrawingBuffer` behind `?capture=1`, and prove the `.glb` asset pipeline with a clean hero-prop swap fallback loader.
+Goal: Migrate the engine to a lean Vite + ES-module toolchain with `GLTFLoader` + `MeshoptDecoder` + `KTX2Loader`, implement the hybrid `MeshPhysicalMaterial` + `onBeforeCompile` shader (`patchManorPhysicalMaterial`) fixing the 16/16 WebGL2 sampler exhaustion and enabling skeletal skinning / MikkTSpace tangents, gate `preserveDrawingBuffer` behind `?capture=1`, preserve the active starter audio pack and `engine/lab/` sandbox under Vite, and prove the `.glb` asset pipeline against the **already-committed** PoC `.glb` fixtures.
 
 ### Read First
 - `candlelight_test_01/bible/03_tech_and_asset_pipeline.md` (§1.1–1.2, §2.1–2.2, §2.6, §3.1)
@@ -198,18 +198,31 @@ Goal: Migrate the engine to a lean Vite + ES-module toolchain with `GLTFLoader` 
 - `candlelight_test_01/engine/index.html`
 - `candlelight_test_01/engine/src/shaders.js` (lines 1–600)
 - `candlelight_test_01/engine/src/main.js` (lines 1–435, 580–625)
-- `candlelight_test_01/tools/derive_pbr_maps.py` (lines 28–190)
+- `candlelight_test_01/engine/lab/lab.js` (line 1 import)
+- `candlelight_test_01/assets/README.md` (canonical drop-in rules & PoC `.glb` fixtures)
+
+### Already on `main` (Do NOT Recreate or Overwrite)
+- **Prompt 1 + active starter audio pack (`PR #3` + `d1472cc`):** `engine/audio/sounds.json` is ALREADY populated from `sounds.starter.json` (`63` events + `85` `.wav` files under `engine/audio/starter/`, incl. `4` stereo IRs under `engine/audio/starter/ir/`).
+- **Canonical `assets/` scaffold & PoC `.glb` fixtures (Wave B):**
+  - `candlelight_test_01/assets/models/{architecture,props,pickups,viewmodel,enemies}/.gitkeep`, `candlelight_test_01/assets/textures/{tileable,baked,ktx2,lut}/.gitkeep`, and `candlelight_test_01/assets/README.md`
+  - `candlelight_test_01/assets/models/props/obj_09_leaping_hare.glb` (`116.3 KB`, `2,264` tris, `0.42 × 0.42 × 1.54 m`, seated at `y = 0.0`, 2 PBR mats `carved_limestone_ashlar` & `patinated_dark_bronze`, MikkTSpace `VEC4` `TANGENT`s, `extras: { propId: 'OBJ_09', floorMaterial: 'stone' }`)
+  - `candlelight_test_01/assets/models/viewmodel/test_skinned_hand.glb` (`53.9 KB`, `528` tris, `2` bones `bone_forearm`/`bone_hand`, `JOINTS_0`/`WEIGHTS_0`/`inverseBindMatrices`, `TANGENT`s, `1.0 s` `fp_test_idle` clip)
+- **Pipeline & PBR tooling (Wave B):**
+  - `tools/derive_pbr_maps.py` (4 dielectric `metallic` entries — `baroque_fresco_wall`, `vintage_damask_green`, `fresco_vault_ceiling`, `antique_bookshelf_spines` — are **already zeroed** and `--pack-orm` is **already implemented**) & `textures/material_manifest.json` (already updated)
+  - `tools/blender_export_batch.py`, `tools/compress_assets.sh`, and `tools/validate_assets.mjs` already exist on `main`.
 
 ### Requirements
 
 #### 1. Vite + `"type": "module"` + Lean Dependencies (`engine/package.json`, `vite.config.js`)
 - Switch `candlelight_test_01/engine/package.json` to `"type": "module"`.
 - Dependencies: `three` (`^0.170.0`), `meshoptimizer`, `three-mesh-bvh` (`^0.8.x` — installed now or in Prompt 3; installing here keeps lockfile settled).
-- DevDependencies: `vite` (`^6.x`), `@gltf-transform/cli` (optional here if peer-heavy; definitely needed by Prompt 8).
+- DevDependencies: `vite` (`^6.x`), `@gltf-transform/cli` (optional here if peer-heavy; needed only when running `tools/compress_assets.sh` locally).
 - Add npm scripts: `"dev": "vite"`, `"build": "vite build"`, `"preview": "vite preview"`, `"copy-basis": ...` (copies `node_modules/three/examples/jsm/libs/basis/*` into `engine/public/basis/`).
-- Replace all `import * as THREE from '../vendor/three.module.min.js'` across `engine/src/*.js` with `import * as THREE from 'three'`, and remove `engine/vendor/three.module.min.js`. (Keep `engine/server.mjs` deleted or marked deprecated with clear README note; prefer clean Vite config.)
+- Replace all `import * as THREE from '../vendor/three.module.min.js'` across **`engine/src/*.js` AND `engine/lab/lab.js` (line 1)** with `import * as THREE from 'three'`, and remove `engine/vendor/three.module.min.js`. (Keep `engine/server.mjs` deleted or marked deprecated with clear README note; prefer clean Vite config.)
+- **Migrate `engine/audio/` → `candlelight_test_01/audio/` cleanly:** Move **all** of `sounds.json`, `sounds.starter.json`, `README.md`, `STARTER_PACK.md`, and `starter/` (all `85` `.wav` files incl. `starter/ir/`) so `./audio/sounds.json` and `./audio/starter/...` keep working with **zero 404s** (preferring Opus `.webm` + `.m4a`/`.ogg` for Safari when future production audio replaces the `.wav` starter pack).
 - Configure `engine/vite.config.js`:
-  - Serve static assets cleanly so `/data/...`, `/textures/...`, `/assets/...`, and `/audio/...` resolve identically in `vite dev` and `vite preview` (use a small Vite middleware plugin in dev + copy/mount plugin or `publicDir` so `engine/data/`, `candlelight_test_01/textures/`, `candlelight_test_01/assets/`, and `candlelight_test_01/audio/` — migrating `engine/audio/sounds.json` → `candlelight_test_01/audio/sounds.json`, served at `./audio/`, preferring Opus `.webm` + `.m4a`/`.ogg` for Safari compatibility — resolve cleanly with zero broken relative URLs).
+  - **Multi-page entry:** Include `index.html` **and** `lab/material_bullet_lab.html` in `build.rollupOptions.input` (and ensure `dev`, `build`, and `preview` all serve `lab/material_bullet_lab.html` cleanly!).
+  - Serve static assets cleanly so `/data/...`, `/textures/...`, `/assets/...`, and `/audio/...` resolve identically in `vite dev` and `vite preview` (use a small Vite middleware plugin in dev + copy/mount plugin or `publicDir` so `engine/data/`, `candlelight_test_01/textures/`, `candlelight_test_01/assets/`, and `candlelight_test_01/audio/` resolve cleanly with zero broken relative URLs; also ensure `lab/material_bullet_lab.html`'s `../../textures/` fetches resolve cleanly).
   - `build.assetsInlineLimit: 0` (never inline `.glb`/`.ktx2`/`.wasm`/`.bin` into JS bundles).
   - Correct MIME handling for `.glb` (`model/gltf-binary`), `.ktx2` (`image/ktx2`), `.wasm` (`application/wasm`).
 - **Gate `preserveDrawingBuffer` (`main.js:232`):**
@@ -225,10 +238,9 @@ Create `engine/src/loaders.js` exposing `createAssetLoaders(renderer)`:
 - Lazy-initializes `basis_transcoder.wasm` only when a `.ktx2` texture is actually requested.
 - Provides `loadGLB(url, { sharedUniforms, onProgress, materialOpts } = {})`:
   - Loads `.glb`, applies `patchManorPhysicalMaterial` to every `MeshStandardMaterial` / `MeshPhysicalMaterial` in place (preserving `map`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `clearcoat`, `sheen`, skinning, and morph targets).
-  - Copies non-colliding `userData` extras from glTF nodes (e.g. `examine`, `floorMaterial`, `dynamicShadowCaster`).
+  - Copies non-colliding `userData` extras from glTF nodes (e.g. `examine`, `floorMaterial`, `dynamicShadowCaster`, `propId`).
   - Returns `null` gracefully with a single `console.warn` on 404 when an optional Blender override `.glb` is not present yet — **never crashes boot**.
 - Provides `createPackedORMFromMaps(aoImg, roughImg, metalScalar)` helper (or Canvas/DataTexture packer) so existing procedural materials share **1 ORM sampler** (`R=AO, G=Rough, B=Metal`) instead of 3 separate samplers!
-- Create canonical empty folder scaffold (with `.gitkeep` or short `README.md` only if helpful): `candlelight_test_01/assets/models/{architecture,props,pickups,viewmodel,enemies}/` and `candlelight_test_01/assets/textures/{tileable,baked,ktx2,lut}/`.
 
 #### 3. Hybrid Shader Architecture — `patchManorPhysicalMaterial` (`engine/src/shaders.js`)
 Implement `export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {})` using `MeshPhysicalMaterial.onBeforeCompile`:
@@ -243,26 +255,31 @@ Implement `export function patchManorPhysicalMaterial(mat, sharedUniforms, opts 
 - **Keep existing custom raw `ShaderMaterial`s untouched** for optical/FX specials: `createRefractCrystalMaterial`, `createCandleFlameMaterial`, `createCharredWickMaterial`, `createHearthFireMaterial`, `createEmberBedMaterial`, `createVolumetricDustMaterial`, `createDustMotesMaterial`, `createGtaoMaterial`, `createGtaoBlurMaterial`, `createBloomExtractMaterial`, `createKawaseBlurMaterial`, `createAgxCompositeMaterial`, `createContactShadowMaterial`, `createShadowDepthMaterial`, plus `createExamineGlowMaterial`, `createWarmEmitterMaterial`, and `createAmberGlassMaterial` (emitters/glow/amber glass stay raw). For the remaining 2 surface shaders — `createOrmoluMetalMaterial` and `createMeltedBeeswaxMaterial` — either migrate them to `patchManorPhysicalMaterial` (`metalness: 0.88–0.92` / SSS-compatible) or keep them raw during P2 as long as their sampler count stays `≤ 12`.
 - Migrate `createManorSurfaceMaterial` callers cleanly (either backing it with `patchManorPhysicalMaterial` via packed ORM OR migrating Zone A/B/C materials in `main.js` explicitly — keep `materials.*` keys identical so `roomBuilder.js`, `studyParlorBuilder.js`, `chandelierBuilder.js`, `bustClue.js`, and `items.js` keep working; note `bustClue.js:139` reads `materials.carvedLimestone.uniforms` so expose `.uniforms` or `userData.sharedUniforms` safely!).
 
-#### 4. Proof-of-Concept Hero Prop Swap Hook (`main.js` / `loaders.js`)
-- Add a clean optional override map in `main.js` (e.g. `PROP_GLB_OVERRIDES` targeting one hero prop first — `OBJ_09` bronze leaping hare at `[5.42, 0, -1.08]` from `assets/models/props/obj_09_leaping_hare.glb` — plus a reusable `trySwapPropGLB(name, url, fallbackGroup)` helper).
-- Test the real `GLTFLoader` + `MeshoptDecoder` + `patchManorPhysicalMaterial` code path by loading a tiny local fixture `.glb` (generated programmatically in a temporary verification test script or kept as a small smoke test under dev verification) OR asserting a skinned dummy mesh + MikkTSpace normal renders without GL errors when passed through `patchManorPhysicalMaterial`.
-- Also verify `tools/derive_pbr_maps.py`: change dielectric non-zero metallic values `baroque_fresco_wall` (`0.04` → `0.0`), `vintage_damask_green` (`0.05` → `0.0`), `fresco_vault_ceiling` (`0.05` → `0.0`), and `antique_bookshelf_spines` (`0.08` → `0.0` unless masking gold-foil tooling — leave a comment explaining the dielectric rule from `03` §3.1). Do not re-encode the 89 MB raw `textures/` yet unless convenient; leave full KTX2 migration for the asset pipeline script in Prompt 8.
+#### 4. Proof-of-Concept Hero Prop Swap & Skinned Hand Smoke Test (`main.js` / `loaders.js`)
+- Add a clean optional override map in `main.js` (e.g. `PROP_GLB_OVERRIDES` targeting `OBJ_09` bronze leaping hare at `[5.42, 0, -1.08]` from `assets/models/props/obj_09_leaping_hare.glb` — **already committed on `main`!** — plus a reusable `trySwapPropGLB(name, url, fallbackGroup)` helper that preserves `userData` extras and falls back cleanly if a `.glb` is absent).
+- Smoke-test the real `GLTFLoader` + `MeshoptDecoder` + `patchManorPhysicalMaterial` + `USE_SKINNING` + MikkTSpace `vTBN` path by loading the **already-committed** `assets/models/viewmodel/test_skinned_hand.glb` (play its `fp_test_idle` clip via `AnimationMixer`, verify zero GL shader errors and clean bone deformation; remove/hide it from the production camera frame after verification or gate behind `?testSkin=1`!).
+- Do **not** modify `tools/derive_pbr_maps.py`, `textures/material_manifest.json`, or re-encode the 89 MB raw `textures/` in this PR — those dielectric fixes and `--pack-orm` are already on `main`.
 
 ### Non-Goals / Guardrails
 - Do NOT add `DRACOLoader`, `EffectComposer`, `rapier3d`, React/Tailwind, or any UI framework.
+- Do NOT recreate or overwrite `assets/models/props/obj_09_leaping_hare.glb`, `assets/models/viewmodel/test_skinned_hand.glb`, `assets/README.md`, `tools/derive_pbr_maps.py`, `tools/blender_export_batch.py`, `tools/compress_assets.sh`, or `tools/validate_assets.mjs`.
 - Do NOT change room coordinates, puzzle mechanics, AI, or `gi_baker.cpp` yet (that's Prompt 5).
+- Do NOT break `engine/lab/material_bullet_lab.html` (only update its line-1 Three.js import to `'three'` and wire it in `vite.config.js`).
 - Do NOT remove or break `bustClue.js` underside etching (`materials.carvedLimestone.uniforms`!) or `portraitClue.js` raking-light reveal.
 - Do NOT break `examine.js` (`uStudio > 0.5` branch must still work in patched materials).
 
 ### Verification Steps
 1. `cd candlelight_test_01/engine && npm install && npm run build` exits `0` with zero missing import errors and `.bin`/`.glb`/`.wasm` not inlined as base64.
 2. Print gzipped JS bundle size from `vite build` output — confirm eager JS payload is lean (`~200–280 KB` gz, excluding lazy `basis_transcoder.wasm`).
-3. Boot `npm run preview` (and `npm run dev`) with `?capture=1` and without `?capture=1`:
+3. Run `node candlelight_test_01/tools/validate_assets.mjs` (confirm `PASS` on `obj_09_leaping_hare.glb` and `test_skinned_hand.glb`).
+4. Boot `npm run preview` (and `npm run dev`) with `?capture=1` and without `?capture=1`:
    - Confirm `renderer.getContext().getContextAttributes().preserveDrawingBuffer` is `false` without `?capture=1` and `true` with `?capture=1`.
+   - Confirm `./audio/sounds.json` and all **`63/63`** starter audio events + **`4/4`** stereo IRs still decode with **zero 404s**.
+   - Confirm `lab/material_bullet_lab.html` loads cleanly with **zero 404s / zero shader errors** and `window.__LAB__.getStats()` reports empty `webglErrors`/`consoleErrors`.
    - Zero WebGL shader compile warnings/errors in console; log `gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)` / active sampler count for a standard patched material (`≤ 10`), floor (`≤ 12`), and portrait reveal (`≤ 10`).
-4. Run `python3 candlelight_test_01/tools/capture_audit.py` (with updated Vite URL if needed, or equivalent Playwright capture) on viewpoints `0, 1, 2, 3, 4, 5, 6, 7`: verify visual parity against current Zone A chandelier streaks, crystal refraction, Zone B hearth, Zone C portrait raking reveal (`1147`), and `examine.js` studio render (bust underside + pocket watch).
-5. Confirm `bustClue.js` and `portraitClue.js` both still work cleanly (`portraitReveal` matches GPU visually, `portraitClue()` announces after `0.7 s` hold).
-6. Verify a minimal `GLTFLoader` + `patchManorPhysicalMaterial` test with a skinned/tangent mesh compiles and renders with zero GL errors (clean up any temp test `.glb` before commit unless added as a tiny dev fixture).
+5. Run `python3 candlelight_test_01/tools/capture_audit.py` (with updated Vite URL if needed, or equivalent Playwright capture) on viewpoints `0, 1, 2, 3, 4, 5, 6, 7`: verify visual parity against current Zone A chandelier streaks, crystal refraction, Zone B hearth, Zone C `OBJ_09` `.glb` swap, Zone C portrait raking reveal (`1147`), and `examine.js` studio render (bust underside + pocket watch).
+6. Confirm `bustClue.js` and `portraitClue.js` both still work cleanly (`portraitReveal` matches GPU visually, `portraitClue()` announces after `0.7 s` hold).
+7. Verify `GLTFLoader` + `patchManorPhysicalMaterial` loads both `obj_09_leaping_hare.glb` (2-material MikkTSpace swap at `[5.42, 0, -1.08]`) and `test_skinned_hand.glb` (`USE_SKINNING` + `fp_test_idle` clip) with zero GL errors.
 ````
 
 ---
