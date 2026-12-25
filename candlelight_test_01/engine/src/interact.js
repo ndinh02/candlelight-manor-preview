@@ -123,7 +123,7 @@ function el(tag, cls, text) {
 
 export function createInteraction({
   renderer, camera, canvas, scene, opaqueHDR, hud, examiner, sound,
-  isBagOpen, onTake, ignore,
+  isBagOpen, onTake, ignore, physics,
 }) {
   const outline = createOutline(renderer, opaqueHDR);
   const layer = el('div', 'ix');
@@ -154,14 +154,13 @@ export function createInteraction({
   let mouseX = -1, mouseY = -1, overCanvas = false;
   let press = null;
   let holdZoom = false;
-  let rmbBlocked = null;
+  let rmbBlocked = null, clickBlocked = null;
   let zoomTarget = 1;
   let sincePick = 1, sinceGlint = 1;
   let glints = [];
   let useMode = null;      // { label, apply(hit), cancel() } while the player is using an item on the world
   const seen = new Set();
   const ray = new THREE.Raycaster();
-  const occRay = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const v = new THREE.Vector3();
   const box = new THREE.Box3();
@@ -190,23 +189,7 @@ export function createInteraction({
     sinceGlint = 1;
   }
 
-  const belongsTo = (o, root) => {
-    for (; o; o = o.parent) if (o === root) return true;
-    return false;
-  };
-  const shown = (o) => {
-    for (; o; o = o.parent) if (!o.visible) return false;
-    return true;
-  };
-
-  function blocked(point, root) {
-    v.copy(point).sub(camera.position);
-    const dist = v.length();
-    occRay.set(camera.position, v.normalize());
-    occRay.far = Math.max(0, dist - 0.03);
-    return occRay.intersectObject(scene, true).some((h) =>
-      shown(h.object) && !belongsTo(h.object, root) && !ignore.some((r) => belongsTo(h.object, r)));
-  }
+  const blocked = (point, root) => !physics.hasLineOfSight(camera.position, point, { ignore: [root, ...ignore] });
 
   function pick() {
     const locked = document.pointerLockElement === canvas;
@@ -380,7 +363,7 @@ export function createInteraction({
     if (e.button === 2) { holdZoom = false; return; }
     const click = press && !press.dragged;
     press = null;
-    if (!click || e.button !== 0 || e.target !== canvas || examiner.isOpen() || isBagOpen()) return;
+    if (!click || e.button !== 0 || e.target !== canvas || examiner.isOpen() || isBagOpen() || clickBlocked?.()) return;
     const hit = pick();
     if (useMode) { if (hit?.inReach) useMode.apply(hit); return; }
     if (hit?.inReach) examine(hit.root, hit.def);
@@ -459,6 +442,8 @@ export function createInteraction({
     setUseMode: (mode) => { useMode = mode; },
     /** fn() => true while another system owns the right mouse button (aim-down-sights); the examine-zoom hold stands down. */
     setRmbBlocked: (fn) => { rmbBlocked = typeof fn === 'function' ? fn : null; },
+    /** fn() => true while the left button is a trigger. */
+    setClickBlocked: (fn) => { clickBlocked = fn; },
     getHovered: () => hovered, update, render, examine, close,
     isExamining: examiner.isOpen,
     audit: () => examiner.audit(),

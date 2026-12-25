@@ -39,8 +39,9 @@ export function revealAmount(torchPos, aim) {
 const HOLD = 0.7, LEVEL = 0.6;
 let held_t = 0, done = false, last = 0;
 
-export function updatePortraitClue({ held, torchPos, aim, dt }) {
-  last = held === 'flashlight' ? revealAmount(torchPos, aim) : 0;
+export function updatePortraitClue({ held, torchPos, aim, dt, shutterClosed = false }) {
+  const beam = (held === 'flashlight' || held === 'bullseye_lantern') && !shutterClosed;
+  last = beam ? revealAmount(torchPos, aim) : 0;
   if (done) return;
   held_t = last > LEVEL ? held_t + dt : 0;
   if (held_t >= HOLD) {

@@ -12,7 +12,7 @@ function el(tag, cls, text) {
   return node;
 }
 
-export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, examine, isBlocked, canUse, onUse }) {
+export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, examine, isBlocked, canUse, onUse, counts = {} }) {
   const items = [];
   let selected = null;
   let open = false;
@@ -74,7 +74,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
       setOpen(false);
       examine(def.object, def, actionsFor(def));
     }));
-    detail.replaceChildren(el('h3', '', selected.name), el('p', '', selected.text), actions);
+    detail.replaceChildren(el('h3', '', selected.stack ? `${selected.name} ×${count(selected.id)}` : selected.name), el('p', '', selected.text), actions);
   }
 
   function renderNotes() {
@@ -116,6 +116,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
         cell.append(img);
         cell.classList.toggle('selected', def === selected);
         if (def.equip && def.equip === getEquipped()) cell.append(el('i', 'bag-held', 'In hand'));
+        if (def.stack) cell.append(el('i', 'bag-count', `×${count(def.id)}`));
         cell.addEventListener('click', (e) => {
           selected = def;
           render();
@@ -188,6 +189,28 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     return true;
   }
 
+  // Things that stack (cartridges, tonic) share one slot. `counts` is the saved tally, by item id.
+  const count = (id) => counts[id] ?? 0;
+  /** Puts up to `n` more on the pile. Returns how many fitted. */
+  function addStack(def, n = def.stack.pickup) {
+    const fits = Math.min(n, def.stack.max - count(def.id));
+    if (fits <= 0) { showToast(`No room for more ${def.name.toLowerCase()}`); return 0; }
+    if (!items.includes(def) && !add(def, false)) return 0;
+    counts[def.id] = count(def.id) + fits;
+    render();
+    showToast(`${def.name} ×${fits}`);
+    return fits;
+  }
+  /** Takes up to `n` off the pile; an empty pile leaves the bag. Returns how many there were. */
+  function takeStack(id, n = 1) {
+    const got = Math.min(n, count(id));
+    if (!got) return 0;
+    counts[id] -= got;
+    const def = items.find((d) => d.id === id);
+    if (counts[id] <= 0) { delete counts[id]; if (def) remove(def); } else render();
+    return got;
+  }
+
   /** Replace the notes list. `fresh` marks a newly arrived note: a dot on the chip until the Notes tab is seen. */
   function setNotes(list, fresh = false) {
     notes = list.slice();
@@ -218,7 +241,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
 
   render();
   return {
-    add, remove, handleKey, setOpen, refresh: render, toast: showToast, setNotes,
+    add, remove, addStack, takeStack, count, handleKey, setOpen, refresh: render, toast: showToast, setNotes,
     isOpen: () => open,
     ids: () => items.map((d) => d.id),
     noteCount: () => notes.length,

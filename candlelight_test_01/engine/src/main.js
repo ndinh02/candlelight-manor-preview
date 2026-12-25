@@ -3,10 +3,14 @@ import { buildGrandChamber } from './roomBuilder.js';
 import { buildCollapsedChandelier, buildHandheldCandle } from './chandelierBuilder.js';
 import { buildStudyAndParlor } from './studyParlorBuilder.js';
 import { buildContactShadows } from './contactShadows.js';
-import { buildWalkMap, FLOOR_STEP } from './walk.js';
+import { buildWalkMap, FLOOR_STEP, BODY_RADIUS } from './walk.js';
+import { createPhysics } from './physics.js';
 import * as feel from './feel.js';
 import { createPanel } from './panel.js';
-import { buildItems, buildFlashlight, buildLantern, LANTERN_FLAME_Y } from './items.js';
+import { buildItems, buildFlashlight, flashlightFromModel, buildLantern, LANTERN_FLAME_Y, BULLSEYE_LENS } from './items.js';
+import { createFpRig } from './fpRig.js';
+import { createCombat } from './combat.js';
+import { WEAPONS, ADS_OUT_K, MAX_HP } from './weapons.js';
 import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
@@ -15,7 +19,7 @@ import { buildDoor } from './puzzleProps.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
 import { makeRevealTexture } from './portraitMask.js';
 import { updatePortraitClue, portraitClueState, revealAmount } from './portraitClue.js';
-import { createAssetLoaders } from './loaders.js';
+import { createAssetLoaders, hasModel } from './loaders.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -38,6 +42,7 @@ import {
   createGtaoMaterial,
   createGtaoBlurMaterial,
   createContactShadowMaterial,
+  patchManorPhysicalMaterial,
 } from './shaders.js';
 
 const PASS_NAMES = [
@@ -597,6 +602,9 @@ async function init() {
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     ormoluMetal: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
     wroughtIron: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, true),
+    gunSteel: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x4a4e58, metalness: 1, roughness: 0.34 }), sharedUniforms),
+    gripWalnut: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x3d1f10, metalness: 0, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.25 }), sharedUniforms),
+    tonicGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x2a0f04, metalness: 0, roughness: 0.12 }), sharedUniforms),
     meltedBeeswax: createMeltedBeeswaxMaterial(sharedUniforms, texBeeswax),
     charredWick: createCharredWickMaterial(sharedUniforms),
     candleFlame: createCandleFlameMaterial(sharedUniforms),
@@ -606,6 +614,7 @@ async function init() {
     warmEmitter: createWarmEmitterMaterial(sharedUniforms),
     amberGlass: createAmberGlassMaterial(sharedUniforms),
   };
+  for (const [name, mat] of Object.entries(materials)) mat.name ||= name; // how physics tells wood from stone
   materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
 
   // =========================================================================
@@ -631,12 +640,12 @@ async function init() {
   opaqueScene.add(studyParlor.opaqueGroup);
   flameScene.add(studyParlor.flameGroup);
 
-  // Interactive Handheld Candle / Chamberstick
+  // Interactive Handheld Candle / Chamberstick. What is held lives in the viewmodel scene, with the hands.
   const handheld = buildHandheldCandle(materials);
   handheld.root.visible = false;
   handheld.flameHolder.visible = false;
-  opaqueScene.add(handheld.root);
-  flameScene.add(handheld.flameHolder);
+  viewmodelScene.add(handheld.root, handheld.flameHolder);
+  handheld.flameHolder.traverse((o) => o.layers.set(1)); // light, not a thing: left out of the viewmodel's masks
 
   // Instanced Contact Shadow Blobs (1 draw call for all grounded props across Zones A, B, C)
   const contactShadowScene = new THREE.Scene();
@@ -719,8 +728,10 @@ async function init() {
   let yaw = 0;
   let pitch = 0;
   let activeViewpoint = 0;
-  let held = null;         // null | 'candle' | 'flashlight' | 'lantern'
-  let lastHeld = 'candle'; // what F brings back
+  let held = null;         // null | 'candle' | 'flashlight' | 'lantern' | a gun's id
+  let lastHeld = 'candle'; // what F and 1 bring back: always a light
+  let combat = null;
+  let aimHeld = false;     // right mouse button
   let heldTorch = null;
   let heldLantern = null;
   let interact = null;
@@ -757,7 +768,7 @@ async function init() {
   // The body. `stridePhi` is the one stride clock: π per footstep, advanced only by ground actually covered, so the
   // camera bob and the footstep sounds cannot drift apart. Other modules read these fields (also via __MANOR__.getPlayer()).
   const player = {
-    x: 0, z: 0, eye: 1.6, offX: 0, offZ: 0, vx: 0, vz: 0, speed: 0,
+    x: 0, y: 0, z: 0, eye: 1.6, offX: 0, offZ: 0, vx: 0, vz: 0, speed: 0,
     crouching: false, isJogging: false, isTurning: false, isAiming: false,
     stridePhi: 0, stepCount: 0, strafeRoll: 0, jogSeconds: 0, fatigue: 0,
   };
@@ -788,10 +799,15 @@ async function init() {
   const _base = new THREE.Vector3(), _tip = new THREE.Vector3(), _aim = new THREE.Vector3(), _pivot = new THREE.Vector3();
   const _flux = new THREE.Vector3(), _bounce = new THREE.Vector3(), _tmp = new THREE.Vector3();
   const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-  const _AXIS_X = new THREE.Vector3(1, 0, 0), _AXIS_Y = new THREE.Vector3(0, 1, 0);
+  const _vel = new THREE.Vector3();
+  const BODY = { height: 1.68, crouch: 1.08 };
+  const _side = new THREE.Vector3(), _up = new THREE.Vector3(), _basis = new THREE.Matrix4();
+  const kick = { pitch: 0, yaw: 0, roll: 0, fov: 0 }; // what recoil and sway add to the camera
+  let fovKick = 0;
 
   function triggerAction(name) {
     lastAction = { name, at: simTime };
+    if (freeCam || interact?.isExamining() || uiOpen()) return;
     actionHandlers[name]?.();
   }
   function cancelQuickTurn() {
@@ -860,6 +876,7 @@ async function init() {
     activeViewpoint = ((idx % VIEWPOINTS.length) + VIEWPOINTS.length) % VIEWPOINTS.length;
     const vp = VIEWPOINTS[activeViewpoint];
     camera.fov = vp.fov;
+    fovKick = 0;
     camera.updateProjectionMatrix();
     camera.position.copy(vp.pos);
     const dir = vp.look.clone().sub(vp.pos).normalize();
@@ -874,18 +891,28 @@ async function init() {
   let lastX = 0, lastY = 0;
 
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || interact?.isExamining() || uiOpen()) return;
+    if (interact?.isExamining() || uiOpen()) return;
+    if (e.button === 1 && held === 'flashlight') { e.preventDefault(); combat.toggleShutter(); return; }
+    if (e.button === 2 && combat?.isAimable()) aimHeld = true;
+    else if (e.button !== 0) return;
+    // With the mouse locked, or while aiming, the left button is the trigger. Otherwise it still drags the view.
+    else if (combat?.isGun() && (aimHeld || (document.pointerLockElement === canvas && !interact.isHovering()))) { combat.pull(); return; }
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
   });
-  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 2) aimHeld = false;
+    if (!aimHeld) dragging = false;
+  });
   // During a quick-turn the yaw belongs to the turn (mouse yaw is dropped, not queued) and pitch moves at 0.4x.
   function applyLook(dx, dy, sens) {
-    const k = sens / camera.zoom;
+    const ads = combat?.adsTuning();
+    const k = sens / camera.zoom * (ads ? 1 + (ads.sens - 1) * combat.adsBlend() : 1);
     if (quickTurn.active) { quickTurn.mousePitch -= dy * k * feel.QUICK_TURN.mousePitch; return; }
     yaw -= dx * k;
-    pitch = Math.max(-1.35, Math.min(1.35, pitch - dy * k));
+    const dPitch = combat ? combat.recoil.counter(-dy * k) : -dy * k; // pulling down takes the muzzle climb out first
+    pitch = Math.max(-1.35, Math.min(1.35, pitch + dPitch));
   }
   window.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
@@ -897,7 +924,7 @@ async function init() {
     }
   });
   canvas.addEventListener('dblclick', () => {
-    if (interact?.isExamining() || uiOpen() || interact?.isHovering()) return;
+    if (interact?.isExamining() || uiOpen() || interact?.isHovering() || aimHeld) return;
     canvas.requestPointerLock?.();
   });
 
@@ -906,11 +933,14 @@ async function init() {
   }
 
   function setHeld(kind) {
-    if (kind && kind !== held) sound.play(`equip-${kind}`);
+    const isGun = !!WEAPONS[kind];
+    if (kind && kind !== held) sound.play(isGun ? WEAPONS[kind].sounds.equip : `equip-${kind}`);
     held = kind;
     vm.reset = true;
-    if (kind) lastHeld = kind;
-    sharedUniforms.uHandEnabled.value = held ? 1.0 : 0.0;
+    aimHeld = false;
+    if (kind && !isGun) lastHeld = kind;
+    combat?.setHeld(kind);
+    sharedUniforms.uHandEnabled.value = held && !isGun ? 1.0 : 0.0;
     sharedUniforms.uHandSpot.value = held === 'flashlight' ? 1.0 : 0.0;
     handheld.root.visible = held === 'candle';
     handheld.flameHolder.visible = held === 'candle';
@@ -941,6 +971,13 @@ async function init() {
     exposure = v;
     compositeMat.uniforms.uExposure.value = v;
     updateHUD();
+  }
+
+  /** Number keys in Gameplay Mode: 1 the light, 2-4 the guns. The same key again puts it away. */
+  function quickSlot(n) {
+    const kind = n === 1 ? lastHeld : Object.keys(WEAPONS)[n - 2];
+    if (!kind || interact?.isExamining() || uiOpen() || (n > 1 && !bag.ids().includes(kind))) return;
+    setHeld(held === kind ? null : kind);
   }
 
   const isCtrlKey = (e) => e.code === 'ControlLeft' || e.code === 'ControlRight';
@@ -988,7 +1025,7 @@ async function init() {
     keys.add(e.code);
     const k = e.key.toLowerCase();
     if (e.repeat && k !== '[' && k !== ']') return;
-    if (VIEW_KEY.test(e.code)) { if (!gameplayMode) applyViewpoint(Number(e.code.slice(5)) - 1); return; }
+    if (VIEW_KEY.test(e.code)) { const n = Number(e.code.slice(5)); if (gameplayMode) quickSlot(n); else applyViewpoint(n - 1); return; }
     const dev = !gameplayMode; // Inspector Mode: plain-letter dev toggles
     if (k === 'q') startQuickTurn(); // free cam uses Q to fly down, and ignores the turn
     else if (k === 'c') { if (dev) setContactShadows(!contactEnabled); else crouchToggle = !crouchToggle; }
@@ -999,6 +1036,7 @@ async function init() {
     else if (k === 'o') { if (dev) setAO(!aoEnabled); }
     else if (k === 'k') { if (dev) setShadows(!shadowsEnabled); }
     else if (k === 'f') setHeld(held ? null : lastHeld);
+    else if (k === 'x') combat.toggleShutter();
     else if (k === ']') setExposure(Math.min(3.0, exposure + 0.12));
     else if (k === '[') setExposure(Math.max(0.3, exposure - 0.12));
     else if (k === 'h') panel?.toggle();
@@ -1008,7 +1046,7 @@ async function init() {
     else keys.delete(e.code);
     if (isCtrlKey(e)) ctrlHeld = false;
   });
-  window.addEventListener('blur', () => { keys.clear(); ctrlHeld = false; });
+  window.addEventListener('blur', () => { keys.clear(); ctrlHeld = false; aimHeld = false; });
 
   window.addEventListener('resize', () => {
     width = window.innerWidth;
@@ -1237,29 +1275,40 @@ async function init() {
     assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial }))));
 
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
+  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot] });
+  physics.addSolidMover(hallDoor.leaf);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
   const items = buildItems(materials, sharedUniforms, handheld.root);
   const progress = loadProgress();
+  for (const def of items) if (def.place) physics.addMover(def.object);
   // Things the player already took in an earlier visit are not placed again.
-  for (const def of items) if (def.place && !progress.bag.includes(def.id)) opaqueScene.add(def.object);
-  heldTorch = buildFlashlight(materials);
+  const isGone = (def) => progress.taken.includes(def.id) || progress.bag.includes(def.id);
+  for (const def of items) if (def.place && !isGone(def)) opaqueScene.add(def.object);
+  const heldModel = async (name) => {
+    const url = `./assets/models/viewmodel/${name}.glb`;
+    return hasModel(url) ? (await assets.loadGLB(url, { sharedUniforms }))?.scene ?? null : null;
+  };
+  const [lanternModel, revolverModel] = await Promise.all([heldModel('bullseye_lantern'), heldModel('revolver_webley')]);
+  heldTorch = (lanternModel && flashlightFromModel(lanternModel)) || buildFlashlight(materials, sharedUniforms, true);
   heldTorch.visible = false;
-  opaqueScene.add(heldTorch);
+  viewmodelScene.add(heldTorch);
+  const rig = await createFpRig({ assets, sharedUniforms });
+  viewmodelScene.add(rig.group);
   heldLantern = buildLantern(materials, sharedUniforms, true);
   heldLantern.visible = false;
-  opaqueScene.add(heldLantern);
+  viewmodelScene.add(heldLantern);
 
   const examiner = createExaminer(renderer, sharedUniforms);
   const hudRoot = document.getElementById('hud');
   interact = createInteraction({
     renderer, camera, canvas, scene: opaqueScene, opaqueHDR, hud: hudRoot, examiner, sound,
-    ignore: [handheld.root, heldTorch, heldLantern],
+    ignore: [handheld.root, heldTorch, heldLantern], physics,
     isBagOpen: uiOpen,
     onTake: (def) => {
-      if (!bag.add(def)) return;
+      if (!(def.stack ? bag.addStack(def) : bag.add(def))) return;
       opaqueScene.remove(def.object);
       interact.removeTarget(def.object);
       sound.play('pickup');
@@ -1275,8 +1324,9 @@ async function init() {
     equip: setHeld,
     examine: interact.examine,
     isBlocked: () => interact.isExamining() || !!puzzle?.isModal(),
-    canUse: (def) => !!puzzle?.hasUse(def.id),
-    onUse: (def) => puzzle.beginUse(def),
+    canUse: (def) => def.id === 'laudanum_tonic' || !!puzzle?.hasUse(def.id),
+    onUse: (def) => (def.id === 'laudanum_tonic' ? combat.drinkTonic() : puzzle.beginUse(def)),
+    counts: progress.stacks,
   });
   for (const def of items) if (def.startInBag) bag.add(def, false);
   for (const id of progress.bag) {
@@ -1284,6 +1334,14 @@ async function init() {
     if (def && !def.startInBag) bag.add(def, false);
   }
   puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress });
+  for (const o of puzzle.movers) physics.addMover(o);
+  combat = createCombat({
+    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, revolverModel,
+    progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); },
+  });
+  hpNorm = combat.hp() / MAX_HP;
+  actionHandlers.reload = () => combat.reload();
+  actionHandlers.shove_parry = () => combat.shove();
 
   const DEFAULTS = {
     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
@@ -1361,11 +1419,16 @@ async function init() {
   window.__MANOR__.setRenderEnabled = (on) => { renderEnabled = !!on; };
   window.__MANOR__.sound = sound; // test hook: the spatial-audio API (play / setRoom / setTension / state)
   window.__MANOR__.setTension = (t, hp = 1) => { tension = feel.clamp(t, 0, 1); hpNorm = feel.clamp(hp, 0, 1); pushTension(); };
-  window.__MANOR__.setAds = (on) => { player.isAiming = !!on; };
+  window.__MANOR__.setAds = (on) => { aimHeld = !!on; };
+  window.__MANOR__.combat = combat;
+  window.__MANOR__.fpRig = rig;
+  window.__MANOR__.getBullseyeGlareState = combat.getBullseyeGlareState;
   window.__MANOR__.onAction = (name, fn) => { if (fn) actionHandlers[name] = fn; else delete actionHandlers[name]; };
   window.__MANOR__.clearFootsteps = () => { footLog.length = 0; };
-  interact.setRmbBlocked(() => player.isAiming);
+  interact.setRmbBlocked(() => combat.isAimable());
+  interact.setClickBlocked(() => aimHeld && combat.isGun());
   window.__MANOR__.walkMap = walkMap;
+  window.__MANOR__.physics = physics;
   window.__MANOR__.interact = () => ({ ...interact.state(), bag: bag.ids(), bagOpen: bag.isOpen(), held, sound: sound.state() });
   window.__MANOR__.project = (x, y, z) => {
     const p = new THREE.Vector3(x, y, z).project(camera);
@@ -1379,19 +1442,22 @@ async function init() {
   window.__MANOR__.portraitReveal = revealAmount;
   // Test hook: the held object's bounds on screen, in normalised device coordinates (-1..1), or null when nothing is held.
   window.__MANOR__.heldScreenBox = () => {
-    const obj = held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null;
+    const obj = heldObject();
     if (!obj) return null;
-    camera.updateMatrixWorld(); obj.updateMatrixWorld(true);
+    poseViewmodelCam(); obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
     const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
     for (let i = 0; i < 8; i++) {
-      const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
+      const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(viewmodelCam);
       lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.y); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.y);
     }
     return { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] };
   };
   // Test hook: the object currently in the hand (its world matrix is what uHandPos must agree with).
-  window.__MANOR__.heldObject = () => (held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : null);
+  const heldObject = () => (held === 'flashlight' ? heldTorch : held === 'lantern' ? heldLantern : held === 'candle' ? handheld.root : held ? combat.gunObject : null);
+  window.__MANOR__.heldObject = heldObject;
+  window.__MANOR__.viewmodelCam = viewmodelCam;
+  window.__MANOR__.fov = () => camera.fov;
   window.__MANOR__.setItemsVisible = (on) => { for (const d of items) if (d.place) d.object.visible = on; };
   // ?testSkin=1: the two-bone skinning fixture, to prove skinning, tangents and the viewmodel pass on any machine.
   let testMixer = null;
@@ -1503,10 +1569,10 @@ async function init() {
       return null;
     }
 
-    if (posed && moving) {
+    if (posed && (moving || player.isAiming)) {
       const [sx, sz] = walkMap.nearestStand(camera.position.x, camera.position.z);
       Object.assign(player, {
-        x: sx, z: sz, eye: camera.position.y, vx: 0, vz: 0, strafeRoll: 0,
+        x: sx, y: physics.groundHeight(sx, 0, sz) ?? 0, z: sz, eye: camera.position.y, vx: 0, vz: 0, strafeRoll: 0,
         offX: camera.position.x - sx, offZ: camera.position.z - sz,
       });
       posed = false;
@@ -1515,7 +1581,8 @@ async function init() {
     if (posed) { player.speed = 0; player.isJogging = false; return null; }
     if (dt <= 1e-4) return feel.STANCES[stanceKey]; // no time passed: nothing to integrate or divide by
 
-    const crouch = crouchToggle || ctrlHeld;
+    // Under something too low to stand beneath, letting go of crouch does nothing until there is room.
+    const crouch = crouchToggle || ctrlHeld || (player.crouching && !physics.canStand(player, BODY_RADIUS, BODY.height));
     if (crouch !== player.crouching) {
       player.crouching = crouch;
       sound.play('crouch-cloth');
@@ -1529,7 +1596,9 @@ async function init() {
 
     // Tiredness trims the jog cap a little (2.55 -> 2.28 m/s) after 6 s of continuous jogging.
     const cap = jog ? 1 - player.fatigue * (1 - feel.JOG_CAP_TIRED / st.fwd) : 1;
-    const spd = moving ? feel.targetSpeed(st, ix, iz, cap) : 0;
+    const ads = combat.adsTuning();
+    const aimPace = player.isAiming && ads ? ads.speed / WEAPONS.revolver_webley.ads.speed : 1; // the stance is the revolver's
+    const spd = moving ? feel.targetSpeed(st, ix, iz, cap * aimPace) : 0;
     let mvx = (fx * iz + rx * ix) * spd, mvz = (fz * iz + rz * ix) * spd;
     if (quickTurn.active) { mvx *= feel.QUICK_TURN.damp; mvz *= feel.QUICK_TURN.damp; }
     targetSpeedNow = Math.hypot(mvx, mvz);
@@ -1537,7 +1606,11 @@ async function init() {
     const grip = 1 - Math.exp(-dt * feel.inertiaRate(player.vx, player.vz, mvx, mvz));
     player.vx += (mvx - player.vx) * grip;
     player.vz += (mvz - player.vz) * grip;
-    const [nx, nz] = walkMap.move(player.x, player.z, player.vx * dt, player.vz * dt);
+    const body = physics.moveCapsule({
+      pos: player, vel: _vel.set(player.vx, 0, player.vz), dt, radius: BODY_RADIUS, height: BODY.height, crouchHeight: BODY.crouch, crouching: crouch,
+    });
+    const nx = body.pos.x, nz = body.pos.z;
+    player.y += (body.pos.y - player.y) * (1 - Math.exp(-dt * 14)); // a tread is climbed, not jumped
     const walked = Math.hypot(nx - player.x, nz - player.z);
     // What the collision let through is the real velocity: pushing into a wall stores no phantom momentum.
     if (dt > 1e-4) { player.vx = (nx - player.x) / dt; player.vz = (nz - player.z) / dt; }
@@ -1559,8 +1632,12 @@ async function init() {
     player.offX *= settle;
     player.offZ *= settle;
     player.eye += (eyeHeight * (st.eye / feel.EYE_REF) - player.eye) * (1 - Math.exp(-dt * feel.EYE_RATE));
-    if (Math.abs(camera.fov - walkFov) > 0.01) {
-      camera.fov += (walkFov - camera.fov) * (1 - settle);
+    const wantFov = player.isAiming && ads ? ads.fov : walkFov;
+    const fov = camera.fov - fovKick;
+    if (Math.abs(fov - wantFov) > 0.01 || fovKick !== kick.fov) {
+      const k = player.isAiming && ads ? ads.k : combat.adsBlend() > 0 ? ADS_OUT_K : 8;
+      fovKick = kick.fov < 0.01 ? 0 : kick.fov;
+      camera.fov = fov + (wantFov - fov) * (1 - Math.exp(-dt * k)) + fovKick;
       camera.updateProjectionMatrix();
       updateHUD();
     }
@@ -1574,7 +1651,7 @@ async function init() {
     if (st) {
       const family = player.crouching ? 'crouch' : st.key === 'jog' ? 'jog' : 'walk';
       const m = feel.BOB[family];
-      const aimMul = player.isAiming ? feel.BOB_ADS : 1;
+      const aimMul = player.isAiming ? combat.adsTuning()?.bob ?? feel.BOB_ADS : 1;
       const k = 1 - Math.exp(-dt * feel.BOB_RATE);
       bob.My += (m.y * aimMul - bob.My) * k;
       bob.Mx += (m.x * aimMul - bob.Mx) * k;
@@ -1604,7 +1681,7 @@ async function init() {
       const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
       camera.position.set(
         player.x + player.offX + cosY * bob.x,
-        player.eye + bob.y + heel.pos * on + bob.breathY,
+        player.y + player.eye + bob.y + heel.pos * on + bob.breathY,
         player.z + player.offZ - sinY * bob.x
       );
       pitchOffset = bob.pitch + bob.breathPitch;
@@ -1615,7 +1692,8 @@ async function init() {
       bob.amp = bob.y = bob.x = bob.roll = bob.pitch = bob.breathY = bob.breathPitch = 0;
       heel.pos = heel.vel = 0;
     }
-    camera.rotation.set(pitch + pitchOffset, yaw, roll, 'YXZ');
+    combat.cameraOffset(kick, !reduceMotionMQ.matches);
+    camera.rotation.set(feel.clamp(pitch + pitchOffset + kick.pitch, -1.5, 1.5), yaw + kick.yaw, roll + kick.roll, 'YXZ');
   }
 
   function updateAudioListener() {
@@ -1653,9 +1731,10 @@ async function init() {
       vm.accR = vm.accB = 0;
       vm.reset = false;
     }
-    const tune = feel.VIEWMODEL[held];
+    const tune = feel.VIEWMODEL[held] ?? feel.VIEWMODEL.gun;
     const ads = player.isAiming && tune.aimable ? feel.VIEWMODEL_ADS : null;
-    const kPos = tune.kPos * (ads ? ads.lag : 1), kRot = tune.kRot * (ads ? ads.lag : 1);
+    const lag = ads ? combat.adsTuning()?.lag ?? ads.lag : 1;
+    const kPos = tune.kPos * lag, kRot = tune.kRot * lag;
     const limPos = ads ? ads.pos : tune.pos, limRot = (ads ? ads.rotDeg : tune.rotDeg) * Math.PI / 180;
 
     _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -1686,23 +1765,24 @@ async function init() {
       if (S[i] > lim) { S[i] = lim; if (V[i] > 0) V[i] = 0; } else if (S[i] < -lim) { S[i] = -lim; if (V[i] < 0) V[i] = 0; }
     }
 
-    // Rest pose: unchanged framing maths (lower right, FOV and window aware).
-    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / camera.zoom;
+    // Rest pose: lower right of the viewmodel camera's picture, which neither zooms nor narrows with the aim.
+    poseViewmodelCam();
+    const halfH = Math.tan(THREE.MathUtils.degToRad(viewmodelCam.fov) * 0.5);
     const halfW = halfH * camera.aspect;
     const handDist = Math.min(1.2, 0.50 * Math.max(1, 0.52 / halfH, 0.92 / halfW));
     const HAND_NDC_X = 0.44, HAND_NDC_Y = 0.95;
-    const handRight = Math.min(0.41 / camera.zoom, HAND_NDC_X * halfW * handDist);
+    const handRight = Math.min(0.41, HAND_NDC_X * halfW * handDist);
     const handDown = HAND_NDC_Y * halfH * handDist;
     // Stride sway and a little idle drift. With head bob off only a faint 0.2x of the drift is left.
     const idle = bobOn() ? 1 : 0.2, on = bobOn() ? 1 : 0;
     const swayX = Math.sin(player.stridePhi) * 0.012 * bob.amp * on + Math.sin(t * 1.4) * 0.004 * idle;
     // 0.010 is the old standstill lift of the held light (|cos| of a stopped walk cycle); it keeps the rest framing as it was.
     const swayY = 0.010 - bobShape.y * 0.006 * bob.amp * on + Math.cos(t * 1.9) * 0.003 * idle;
-    const z = 1 / camera.zoom; // zooming narrows the view, so the same offset looks bigger; scale it back
+    if (combat.isGun()) { combat.poseGun(S, swayX, swayY); return; }
     _base.copy(camera.position)
-      .addScaledVector(_camDir, handDist - S[2] * z)
-      .addScaledVector(_camRight, handRight + (swayX + S[0]) * z)
-      .addScaledVector(_camUp, -handDown + (swayY + S[1]) * z);
+      .addScaledVector(_camDir, handDist - S[2])
+      .addScaledVector(_camRight, handRight + swayX + S[0])
+      .addScaledVector(_camUp, -handDown + swayY + S[1]);
 
     if (held === 'flashlight') {
       // The beam converges on a point 4 m ahead, then the wrist's lag rotates it (in camera space).
@@ -1710,20 +1790,27 @@ async function init() {
       _q0.setFromEuler(_e.set(S[3], S[4], 0, 'YXZ'));
       _q1.copy(camera.quaternion).multiply(_q0).multiply(_q2.copy(camera.quaternion).invert());
       _aim.applyQuaternion(_q1);
-      heldTorch.quaternion.setFromUnitVectors(_AXIS_X, _aim);
+      _side.crossVectors(_aim, _camUp).normalize();
+      heldTorch.quaternion.setFromRotationMatrix(_basis.makeBasis(_aim, _up.crossVectors(_side, _aim), _side));
       heldTorch.position.copy(_base);
-      _tip.copy(_base).addScaledVector(_aim, 0.13);
+      combat.carry(held, heldTorch);
+      const hood = combat.hood();
+      heldTorch.userData.shutterPivot.rotation.y = hood.angle;
+      _tip.copy(BULLSEYE_LENS).applyQuaternion(heldTorch.quaternion).add(heldTorch.position);
+      _aim.set(1, 0, 0).applyQuaternion(heldTorch.quaternion);
       sharedUniforms.uHandDir.value.copy(_aim);
-      _flux.set(1.0, 0.80, 0.52).multiplyScalar(11.0 * handScale);
+      // Oil light through a thick lens. Aiming brings the lens to focus: a third more light on the same spot.
+      _flux.set(1.0, 0.72, 0.38).multiplyScalar(26.0 * handScale * hood.amount * (1 + 0.35 * combat.adsBlend()));
     } else if (held === 'lantern') {
       // Swings from the bail, which stays put in space while the body of the lantern moves under it.
       const tiltX = S[3] + (1 - tune.upright) * pitch + Math.sin(t * 1.3) * 0.012 + swayY * 1.5;
       const tiltZ = S[5] + swayX * 2.2;
       _q1.setFromEuler(_e.set(tiltX, yaw - 0.35 + S[4], tiltZ, 'YXZ'));
-      _pivot.set(0, 0.05 + tune.pivotY, 0).add(_base); // at rest the base sits 5 cm above the hand, the bail pivotY above that
+      _pivot.set(0, tune.pivotY - 0.035, 0).add(_base).addScaledVector(_camDir, 0.08); // the bail, where the fist is, just under eye level
       heldLantern.quaternion.copy(_q1);
       heldLantern.position.copy(_pivot).sub(_tmp.set(0, tune.pivotY, 0).applyQuaternion(_q1));
-      _tip.set(0, LANTERN_FLAME_Y, 0).applyQuaternion(_q1).add(heldLantern.position);
+      combat.carry(held, heldLantern);
+      _tip.set(0, LANTERN_FLAME_Y, 0).applyQuaternion(heldLantern.quaternion).add(heldLantern.position);
       // Steadier, more yellow and a little stronger than the candle.
       const lFlicker = 1.0 + 0.022 * Math.sin(t * 3.1 + 0.6) + 0.012 * Math.sin(t * 8.3);
       _flux.set(1.0, 0.47, 0.12).multiplyScalar(4.5 * handScale * lFlicker);
@@ -1731,12 +1818,14 @@ async function init() {
       // The chamberstick stays upright whatever the view does (92% of the camera's pitch is cancelled).
       handheld.root.position.copy(_base);
       handheld.root.rotation.set(S[3] + (1 - tune.upright) * pitch, yaw - 0.35 + S[4], S[5], 'YXZ');
-      handheld.flameHolder.position.copy(_base);
+      combat.carry(held, handheld.root);
+      handheld.flameHolder.position.copy(handheld.root.position);
       handheld.flameHolder.quaternion.copy(handheld.root.quaternion);
-      _tip.copy(handheld.localFlameOffset).applyQuaternion(handheld.root.quaternion).add(_base);
+      _tip.copy(handheld.localFlameOffset).applyQuaternion(handheld.root.quaternion).add(handheld.root.position);
       const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
       _flux.set(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
     }
+    rig.setFx(_tip, held === 'flashlight' ? _aim : _camDir);
     handFlamePos.copy(_tip);
     handCamDir.copy(_camDir);
     sharedUniforms.uHandPos.value.copy(_tip);
@@ -1752,6 +1841,16 @@ async function init() {
   }
 
 
+  /** The hands' camera: the player's eye, with a field of view that aiming and zooming leave alone. */
+  function poseViewmodelCam() {
+    viewmodelCam.fov = Math.min(55, Math.max(52, walkFov));
+    viewmodelCam.aspect = camera.aspect;
+    viewmodelCam.updateProjectionMatrix();
+    viewmodelCam.position.copy(camera.position);
+    viewmodelCam.quaternion.copy(camera.quaternion);
+    viewmodelCam.updateMatrixWorld();
+  }
+
   function animate(now) {
     if (paused) return;
     requestAnimationFrame(animate);
@@ -1759,11 +1858,11 @@ async function init() {
     if (rawDtMs > 0.0 && rawDtMs < 500.0) {
       lastFrameMs = lastFrameMs * 0.9 + rawDtMs * 0.1;
     }
-    const dt = Math.min(0.05, rawDtMs * 0.001);
+    const clockDt = Math.min(0.05, rawDtMs * 0.001);
     prevTime = now;
     const t = now * 0.001;
 
-    fpsAccum += dt;
+    fpsAccum += clockDt;
     fpsFrames++;
     if (fpsAccum >= 0.5 && fpsEl) {
       fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
@@ -1772,8 +1871,13 @@ async function init() {
     }
 
     // Movement: a walking body by default, the old fly camera when "Free camera" is on.
+    const dt = combat.freeze(clockDt); // a heavy blow holds the world still for a few hundredths of a second
     simTime += dt;
     updateQuickTurn(dt);
+    if (aimHeld && (freeCam || interact.isExamining() || uiOpen())) aimHeld = false;
+    combat.setAiming(aimHeld);
+    combat.update(dt, { moving: player.speed > 0.15, crouching: player.crouching, tension, jogging: player.isJogging });
+    player.isAiming = combat.isAiming();
     const stance = updateLocomotion(dt, locoInput);
     updatePose(dt, stance, locoInput.ix);
     camera.updateMatrixWorld();
@@ -1809,8 +1913,9 @@ async function init() {
 
     // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.
     updateViewmodel(dt, t);
+    combat.late();
     testMixer?.update(dt);
-    updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt });
+    updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt, shutterClosed: combat.hood().amount < 0.5 });
 
     // =========================================================================
     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH
@@ -1826,7 +1931,7 @@ async function init() {
       passTris += renderer.info.render.triangles;
     };
 
-    if (held && shadowsEnabled) {
+    if (sharedUniforms.uHandEnabled.value > 0.5 && shadowsEnabled) {
       handShadowCam.position.copy(handFlamePos);
       handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
       handShadowCam.lookAt(
@@ -1903,15 +2008,13 @@ async function init() {
 
     // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
     // nothing in the room can cut into the hand. The AO and dust that were worked out for the wall behind are masked off.
-    if (viewmodelScene.children.length) {
-      viewmodelCam.fov = Math.min(55, Math.max(52, walkFov));
-      viewmodelCam.aspect = camera.aspect;
-      viewmodelCam.updateProjectionMatrix();
-      viewmodelCam.position.copy(camera.position);
-      viewmodelCam.quaternion.copy(camera.quaternion);
+    if (held || rig.left.root.visible || testMixer) {
+      poseViewmodelCam();
       renderer.setRenderTarget(opaqueHDR);
       renderer.clearDepth();
+      viewmodelCam.layers.enable(1); // flames and muzzle flash are drawn, but do not mask anything
       renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      viewmodelCam.layers.disable(1);
       viewmodelScene.overrideMaterial = vmWhite;
       renderer.setRenderTarget(ssaoRT);
       renderer.render(viewmodelScene, viewmodelCam); accumInfo();

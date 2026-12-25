@@ -641,7 +641,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
           float handShad = 1.0;
           ${reveal ? REVEAL_BODY : ''}
           if (uHandEnabled > 0.5) {
-            ${isViewmodel ? '// The hand holds the light: it is never in the shadow map, and must not be shadowed by the room in front of it.' : /* glsl */ `
+            ${isViewmodel ? 'handShad = 0.22; // a hand\'s breadth from the flame, so eased as an iris would\n            // The hand holds the light: it is never in the shadow map, and must not be shadowed by the room in front of it.' : /* glsl */ `
             float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), P, N, uHandPos, 12.0, 0.0038, 0.022);
             handShad = mix(0.05, 1.0, hSpotPcf);`}
             evalPointBRDF(

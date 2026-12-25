@@ -38,11 +38,11 @@ function makeRules(actions) {
 }
 
 export function loadProgress() {
-  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false };
+  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100 };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (!raw || raw.v !== VERSION) return fresh;
-    return { ...fresh, ...raw, bag: [].concat(raw.bag ?? []), notes: [].concat(raw.notes ?? []) };
+    return { ...fresh, ...raw, bag: [].concat(raw.bag ?? []), taken: [].concat(raw.taken ?? []), stacks: { ...raw.stacks }, guns: { ...raw.guns }, notes: [].concat(raw.notes ?? []) };
   } catch {
     return fresh;
   }
@@ -434,8 +434,8 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
 
   function give(id) {
     const def = byId(id);
-    if (!def || bag.ids().includes(id)) return false;
-    if (!bag.add(def)) return false;
+    if (!def || (!def.stack && bag.ids().includes(id))) return false;
+    if (!(def.stack ? bag.addStack(def) : bag.add(def))) return false;
     sound.play('pickup');
     save();
     return true;
@@ -461,8 +461,9 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   }
 
   return {
+    movers: [drawer.group], // for the ray queries: it slides
     update, handleKey, save, newGame, give, useItem, beginUse, endUse, hasUse,
-    onTaken: () => save(),
+    onTaken: (def) => { if (!state.taken.includes(def.id)) state.taken.push(def.id); save(); },
     isModal: () => dialOpen,
     isUsing: () => !!using,
     snapshot: () => ({

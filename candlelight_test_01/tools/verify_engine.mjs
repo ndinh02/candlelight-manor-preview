@@ -105,6 +105,111 @@ const sections = {
     await page.context().close();
   },
 
+  /** Walls, doorway, line of sight, crouch. */
+  async physics() {
+    const page = await boot('?capture=1');
+    const los = await page.evaluate(() => {
+      const M = window.__MANOR__, v = (x, y, z) => M.viewmodelCam.position.clone().set(x, y, z), P = M.physics;
+      return { wall: P.hasLineOfSight(v(3, 1.5, -5), v(5, 1.5, -5)), door: P.hasLineOfSight(v(3, 1.5, -9.2), v(5, 1.5, -9.2)) };
+    });
+    check('the dividing wall blocks sight and the doorway does not', !los.wall && los.door, los);
+    // Walk east with the real W key, through the doorway and then into the wall beside it.
+    const walk = async (z, seconds) => {
+      await page.evaluate((zz) => { window.__MANOR__.setCamera(2.6, 1.6, zz, 9, 1.6, zz, 55); }, z);
+      await page.keyboard.down('KeyW'); await page.step(Math.round(seconds / 0.016)); await page.keyboard.up('KeyW');
+      return page.evaluate(() => window.__MANOR__.getPlayer().bodyX);
+    };
+    const through = await walk(-9.2, 2.6), against = await walk(-6.2, 3);
+    check('W walks through the doorway', through > 4.6, through);
+    check('and stops at the wall', against < 3.95, against);
+    await page.keyboard.press('KeyC'); await page.step(60);
+    const low = await page.evaluate(() => window.__MANOR__.getPlayer().y);
+    check('C lowers the eye', low < 1.15, low);
+    check('no console errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** Hands, lantern hood, revolver, shove, cartridges and tonic, through the real keys and mouse buttons. */
+  async arsenal() {
+    const page = await boot('?capture=1', { size: [960, 540] }); // wide enough that the panel is off the middle
+    const S = () => page.evaluate(() => window.__MANOR__.combat.state());
+    const sim = (s) => page.step(Math.round(s / 0.016));
+    const [cx, cy] = [480, 270];
+    await page.evaluate(() => { window.__heard = []; window.addEventListener('manor:sound', (e) => window.__heard.push(e.detail)); window.__MANOR__.setCamera(6.9, 1.6, -4.6, 6.9, 1.9, -11, 55); });
+    await page.mouse.move(cx, cy);
+
+    await page.keyboard.press('Digit2'); await sim(0.1);
+    check('2 does nothing before the revolver is found', (await S()).held === null);
+    await page.evaluate(() => { const M = window.__MANOR__; M.giveItem('flashlight'); M.giveItem('revolver_webley'); M.giveItem('ammo_revolver_455'); M.giveItem('ammo_revolver_455'); });
+
+    const boxes = {};
+    for (const kind of ['candle', 'flashlight', 'lantern', 'revolver_webley']) {
+      await page.evaluate((k) => window.__MANOR__.setHeld(k), kind); await sim(1.2);
+      boxes[kind] = await page.evaluate(() => {
+        const M = window.__MANOR__, b = M.heldScreenBox(), r = M.fpRig.right, v = M.viewmodelCam.position.clone();
+        const palm = r.bones.socket_prop.getWorldPosition(v), o = M.heldObject().position;
+        return { ...b, gap: palm.distanceTo(o), bones: Object.keys(r.bones).length, shown: r.root.visible };
+      });
+      await page.evaluate(() => window.__step(1, 16)); await page.shot(`arsenal-${kind}`);
+    }
+    check('every held thing has a box on screen, a glove and all 25 bones', Object.values(boxes).every((b) => b.shown && b.bones === 25 && b.x1 > -1 && b.x0 < 1 && b.y1 > -1 && b.y0 < 1 && b.gap < 0.32), boxes);
+
+    await page.evaluate(() => window.__MANOR__.setHeld('flashlight')); await sim(1);
+    const lit = await page.evaluate(() => window.__MANOR__.sharedUniforms.uHandCol.value.x);
+    await page.keyboard.press('KeyX'); await sim(0.4);
+    const shut = await page.evaluate(() => ({ x: window.__MANOR__.sharedUniforms.uHandCol.value.x, seen: window.__MANOR__.combat.lightVisibility(), angle: window.__MANOR__.heldObject().userData.shutterPivot.rotation.y }));
+    check('X hoods the lantern: no light, 0.08 seen', lit > 5 && shut.x === 0 && Math.abs(shut.seen - 0.08) < 1e-6 && shut.angle === 0, { lit, ...shut });
+    await page.mouse.click(cx, cy, { button: 'middle' }); await sim(0.4);
+    await page.mouse.down({ button: 'right' }); await sim(1);
+    const beam = await page.evaluate(() => ({ glare: window.__MANOR__.getBullseyeGlareState().active, x: window.__MANOR__.sharedUniforms.uHandCol.value.x, fov: window.__MANOR__.viewmodelCam.fov, state: window.__MANOR__.getFeelState().stance }));
+    check('middle mouse opens it, right mouse brightens the beam by 35%', beam.glare && Math.abs(beam.x / lit - 1.35) < 0.02, beam);
+    await page.mouse.up({ button: 'right' }); await sim(0.6);
+
+    await page.keyboard.press('Digit2'); await sim(1);
+    const drawn = await S();
+    check('2 draws the revolver, six in, eight spare', drawn.held === 'revolver_webley' && drawn.gun.loaded === 6 && drawn.gun.reserve === 8, drawn.gun);
+    await page.mouse.click(cx, cy); await sim(0.3);
+    check('an unlocked, unaimed click does not fire', (await S()).gun.loaded === 6);
+    await page.keyboard.press('KeyR'); await sim(0.3);
+    check('R on a full gun looks it over', (await S()).gun.phase === 'inspect');
+    await sim(2);
+    await page.mouse.down({ button: 'right' }); await sim(1.3);
+    const aimed = { ...(await S()), hud: await page.evaluate(() => ({ reticle: document.querySelector('.aim-reticle').classList.contains('on'), pips: document.querySelectorAll('.aim-pips.on i.full').length })) };
+    const fov = await page.evaluate(() => window.__MANOR__.fov());
+    check('aiming settles to 0.35 degrees with four hairlines and six pips', Math.abs(aimed.spread - 0.35) < 0.01 && aimed.hud.reticle && aimed.hud.pips === 6 && Math.abs(fov - 41) < 0.2, { spread: aimed.spread, ...aimed.hud, fov });
+    let peak = 0, light = 0;
+    await page.mouse.down(); 
+    for (let i = 0; i < 9; i++) { await page.step(1); const s = await S(); peak = Math.max(peak, s.recoil.pitch * 57.2958); light = Math.max(light, s.muzzle[0]); if (i === 6) await page.shot('arsenal-shot'); }
+    await page.mouse.up(); await sim(0.6);
+    const shot = await S(), heard = await page.evaluate(() => window.__heard.at(-1));
+    check('a shot: flash, 4.6 degree kick, mark on the wall, heard for 24 m', shot.gun.loaded === 5 && light > 8 && Math.abs(peak - 4.6) < 0.5 && shot.marks >= 1 && heard?.radius === 24, { peak, light, marks: shot.marks, hit: shot.shots.at(-1), heard });
+    for (let i = 0; i < 3; i++) { await page.mouse.click(cx, cy); await sim(0.65); }
+    await page.mouse.up({ button: 'right' }); await sim(0.2);
+    check('four shots leave two', (await S()).gun.loaded === 2);
+
+    await page.keyboard.press('KeyR'); await sim(0.75 + 1.04 + 0.2);
+    const mid = await S(); await page.evaluate(() => window.__step(1, 16)); await page.shot('arsenal-reload');
+    await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW'); await sim(0.2);
+    await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft'); await sim(0.8);
+    const cut = await S();
+    check('breaking into a run stops the reload and keeps the two rounds that were in', mid.gun.phase === 'round' && mid.leftClip && cut.gun.loaded === 4 && cut.gun.reserve === 6 && cut.gun.phase === 'idle', { mid: mid.gun, cut: cut.gun, cases: mid.cases });
+
+    await page.keyboard.press('KeyV'); await sim(0.2);
+    const push = await S(); await page.evaluate(() => window.__step(1, 16)); await page.shot('arsenal-shove');
+    const parry = await page.evaluate(() => window.__MANOR__.combat.checkParry({ from: [6.9, 1.4, -11] }));
+    await sim(0.7); await page.keyboard.press('KeyV'); await sim(0.05); const again = await S();
+    check('V puts the left palm out, and early on it parries', push.leftClip === 'fp_shove_parry' && parry && again.shove.t >= 0, { t: push.shove.t, parry, again: again.shove });
+    await sim(0.7); await page.keyboard.press('KeyV'); await sim(0.05);
+    check('a miss has to be waited out', (await S()).shove.t < 0 && (await S()).shove.cooldown > 0.5);
+
+    const heal = await page.evaluate(() => { const M = window.__MANOR__; M.giveItem('laudanum_tonic'); M.combat.setHp(30); const ok = M.combat.drinkTonic(); return { ok, hp: M.combat.hp(), bag: M.interact().bag }; });
+    check('tonic gives 55 health back and the empty slot goes', heal.ok && heal.hp === 85 && !heal.bag.includes('laudanum_tonic'), heal);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress')));
+    check('rounds, spares and health are saved', saved.guns.revolver_webley.loaded === 4 && saved.stacks.ammo_revolver_455 === 6 && saved.hp === 85, { guns: saved.guns, stacks: saved.stacks });
+    check('no console errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
   /** Every sound file and every impulse response downloads and decodes. */
   async audio() {
     const page = await boot('?capture=1');

@@ -9,7 +9,7 @@ export const STANCES = {
   walk:      { key: 'walk',      fwd: 1.30, side: 1.04, back: 0.85, eye: 1.60, step: 0.66 },
   jog:       { key: 'jog',       fwd: 2.55, side: 1.91, back: 0.85, eye: 1.56, step: 0.88 }, // backpedal is never a jog
   crouch:    { key: 'crouch',    fwd: 0.85, side: 0.72, back: 0.64, eye: 1.02, step: 0.50 },
-  ads:       { key: 'ads',       fwd: 0.72, side: 0.62, back: 0.55, eye: 1.60, step: 0.48 }, // placeholder until weapons exist
+  ads:       { key: 'ads',       fwd: 0.72, side: 0.62, back: 0.55, eye: 1.60, step: 0.48 }, // the revolver's; other tools scale it
   crouchAds: { key: 'crouchAds', fwd: 0.52, side: 0.45, back: 0.40, eye: 1.02, step: 0.42 },
 };
 export const EYE_REF = 1.60; // stance eye heights are fractions of the player's eye-height setting, taken at this height
@@ -86,6 +86,7 @@ export const VIEWMODEL = {
   candle:     { kPos: 0.011, kRot: 0.042, w0: 10.5, zeta: 0.68, pos: 0.055, rotDeg: 7,  upright: 0.92, aimable: false },
   lantern:    { kPos: 0.015, kRot: 0.065, w0: 7.2,  zeta: 0.42, pos: 0.080, rotDeg: 14, upright: 0.88, aimable: false, pendulum: 0.5, pivotY: 0.28 },
   flashlight: { kPos: 0.009, kRot: 0.036, w0: 12.0, zeta: 0.78, pos: 0.045, rotDeg: 6,  upright: 0,    aimable: true }, // the bull's-eye
+  gun:        { kPos: 0.010, kRot: 0.040, w0: 11.0, zeta: 0.72, pos: 0.050, rotDeg: 7,  upright: 0,    aimable: true },
 };
 export const VIEWMODEL_ADS = { lag: 0.35, w0: 1.35, zeta: 0.90, pos: 0.018, rotDeg: 2.5 };
 export const VIEW_RATE_MAX = 12;  // rad/s, cap on the view's turn speed fed to the springs
