@@ -32,7 +32,7 @@ export function getFloorMaterial(x, z, roomId) {
     return 'wood';
   }
   const dx = x - PARLOR_RUG.cx, dz = z - PARLOR_RUG.cz;
-  return dx * dx + dz * dz <= 3.312 ? 'rug' : 'wood';
+  return dx * dx + dz * dz <= PARLOR_RUG.r2 ? 'rug' : 'wood';
 }
 
 /** Which acoustic room a point is in: 'hall' | 'study' | 'parlor'. Same split as the floor zones. */

@@ -33,7 +33,6 @@ const SECTIONS = [
 // The legend follows the mode. In Gameplay Mode the plain letters belong to play and the dev toggles sit behind Alt.
 const KEYS_COMMON_TOP = [
   ['W A S D', 'Walk'], ['Shift + W', 'Jog (forward only)'], ['Ctrl (hold)', 'Crouch'],
-  ['Q or S + Space', 'Quick-turn 180°'],
 ];
 const KEYS_COMMON_BOTTOM = [
   ['Drag', 'Look around'], ['Double-click', 'Mouse look (Esc to leave)'],
@@ -42,6 +41,7 @@ const KEYS_COMMON_BOTTOM = [
 ];
 const KEYS_GAMEPLAY = [
   ...KEYS_COMMON_TOP,
+  ['Q or S + Space', 'Quick-turn 180°'],
   ['C', 'Crouch (toggle)'], ['R', 'Reload (placeholder)'], ['V or Space', 'Shove / parry (placeholder)'],
   ...KEYS_COMMON_BOTTOM,
   ['Alt + 1 – 8', 'Viewpoints'], ['Alt + C / R / V', 'Contact shadows / film grade / render pass'],
@@ -49,7 +49,7 @@ const KEYS_GAMEPLAY = [
 ];
 const KEYS_INSPECTOR = [
   ...KEYS_COMMON_TOP,
-  ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry (placeholder)'],
+  ['S + Space', 'Quick-turn 180°'], ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry (placeholder)'],
   ...KEYS_COMMON_BOTTOM,
   ['1 – 8', 'Viewpoints'], ['C / R / V', 'Contact shadows / film grade / render pass'],
   ['G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Back to gameplay mode'],

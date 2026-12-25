@@ -420,7 +420,13 @@ export function createSound() {
       ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
       buildGraph();
       apply();
-      irFor(roomId).then((buf) => loadSlot(bus.slots[bus.active], roomId, buf));
+      const initRoom = roomId;
+      const initToken = roomToken;
+      irFor(initRoom).then((buf) => {
+        const slot = bus.slots[bus.active];
+        if (roomToken !== initToken || roomId !== initRoom || slot.room === initRoom || irSource.get(slot.room) === 'file') return;
+        loadSlot(slot, initRoom, buf);
+      });
       applyTension(true);
       load().catch((err) => console.warn('[sound] loading failed:', err));
     }
@@ -613,14 +619,18 @@ export function createSound() {
     src.start();
 
     // Gunshots in a big room are followed by a pre-rendered reflection tail.
+    let tailTimer = null;
     if (m.tail) {
       const tail = `${m.tail}-${HALL_LIKE.has(room) ? 'hall' : 'study'}`;
-      setTimeout(() => play(tail, { gain: o.gain ?? 1 }), 65 + Math.random() * 75);
+      tailTimer = setTimeout(() => { tailTimer = null; play(tail, { gain: o.gain ?? 1 }); }, 65 + Math.random() * 75);
     }
 
     return {
       name,
-      stop: () => { if (voices.includes(voice)) fadeOutVoice(voice); },
+      stop: () => {
+        if (tailTimer !== null) { clearTimeout(tailTimer); tailTimer = null; }
+        if (voices.includes(voice)) fadeOutVoice(voice);
+      },
       setPosition: (pos) => { if (voice.panner) setPannerPos(voice.panner, pos); },
       setOcclusion: (level) => {
         if (!voice.occ) return;

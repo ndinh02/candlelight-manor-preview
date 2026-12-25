@@ -956,7 +956,10 @@ async function init() {
     if (isCtrlKey(e)) { ctrlHeld = true; return; }  // hold Ctrl to crouch
     if (e.altKey) { altChord(e); return; }
     if (e.ctrlKey) {                                // Ctrl+letter stays the browser's; Ctrl+WASD still walks, crouched
-      if (/^Key[WASD]$/.test(e.code)) keys.add(e.code);
+      if (/^Key[WASD]$/.test(e.code)) {
+        if (!interact?.isExamining() && !uiOpen()) e.preventDefault();
+        keys.add(e.code);
+      }
       return;
     }
     if (puzzle?.handleKey(e) || interact?.handleKey(e) || bag?.handleKey(e)) { keys.clear(); return; }

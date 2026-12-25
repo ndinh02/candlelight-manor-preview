@@ -1,1 +1,117 @@
-{}
+{
+  "footstep-stone": [
+    "starter/footstep-stone-01.wav",
+    "starter/footstep-stone-02.wav",
+    "starter/footstep-stone-03.wav"
+  ],
+  "footstep-stone-jog": [
+    "starter/footstep-stone-jog-01.wav",
+    "starter/footstep-stone-jog-02.wav",
+    "starter/footstep-stone-jog-03.wav"
+  ],
+  "footstep-stone-crouch": [
+    "starter/footstep-stone-crouch-01.wav",
+    "starter/footstep-stone-crouch-02.wav",
+    "starter/footstep-stone-crouch-03.wav"
+  ],
+  "footstep-wood": [
+    "starter/footstep-wood-01.wav",
+    "starter/footstep-wood-02.wav",
+    "starter/footstep-wood-03.wav"
+  ],
+  "footstep-wood-jog": [
+    "starter/footstep-wood-jog-01.wav",
+    "starter/footstep-wood-jog-02.wav",
+    "starter/footstep-wood-jog-03.wav"
+  ],
+  "footstep-wood-crouch": [
+    "starter/footstep-wood-crouch-01.wav",
+    "starter/footstep-wood-crouch-02.wav",
+    "starter/footstep-wood-crouch-03.wav"
+  ],
+  "footstep-rug": [
+    "starter/footstep-rug-01.wav",
+    "starter/footstep-rug-02.wav",
+    "starter/footstep-rug-03.wav"
+  ],
+  "footstep-rug-jog": [
+    "starter/footstep-rug-jog-01.wav",
+    "starter/footstep-rug-jog-02.wav",
+    "starter/footstep-rug-jog-03.wav"
+  ],
+  "footstep-rug-crouch": [
+    "starter/footstep-rug-crouch-01.wav",
+    "starter/footstep-rug-crouch-02.wav",
+    "starter/footstep-rug-crouch-03.wav"
+  ],
+  "footstep": [
+    "starter/footstep-stone-01.wav",
+    "starter/footstep-stone-02.wav",
+    "starter/footstep-stone-03.wav"
+  ],
+  "land-soft": "starter/land-soft.wav",
+  "crouch-cloth": "starter/crouch-cloth.wav",
+  "ambience": "starter/ambience.wav",
+  "ambience-hall": "starter/ambience-hall.wav",
+  "ambience-study": "starter/ambience-study.wav",
+  "ambience-parlor": "starter/ambience-parlor.wav",
+  "ambience-safe-room": "starter/ambience-safe-room.wav",
+  "pickup": "starter/pickup.wav",
+  "examine-open": "starter/examine-open.wav",
+  "examine-close": "starter/examine-close.wav",
+  "bag-open": "starter/bag-open.wav",
+  "bag-close": "starter/bag-close.wav",
+  "note-added": "starter/note-added.wav",
+  "equip-candle": "starter/equip-candle.wav",
+  "equip-flashlight": "starter/equip-bullseye_lantern.wav",
+  "equip-bullseye_lantern": "starter/equip-bullseye_lantern.wav",
+  "equip-lantern": "starter/equip-lantern.wav",
+  "shutter-open": "starter/shutter-open.wav",
+  "shutter-close": "starter/shutter-close.wav",
+  "lantern-creak": "starter/lantern-creak.wav",
+  "door-locked": "starter/door-locked.wav",
+  "pick-use": "starter/pick-use.wav",
+  "drawer-open": "starter/drawer-open.wav",
+  "dial-click": "starter/dial-click.wav",
+  "box-wrong": "starter/box-wrong.wav",
+  "box-open": "starter/box-open.wav",
+  "key-turn": "starter/key-turn.wav",
+  "door-open": "starter/door-open.wav",
+  "equip-revolver": "starter/equip-revolver.wav",
+  "revolver-fire": [
+    "starter/revolver-fire-01.wav",
+    "starter/revolver-fire-02.wav"
+  ],
+  "revolver-dry": "starter/revolver-dry.wav",
+  "revolver-open": "starter/revolver-open.wav",
+  "revolver-shell": "starter/revolver-shell.wav",
+  "revolver-close": "starter/revolver-close.wav",
+  "shove-whoosh": "starter/shove-whoosh.wav",
+  "shove-hit": "starter/shove-hit.wav",
+  "parry-clang": "starter/parry-clang.wav",
+  "bullet-impact-stone": "starter/bullet-impact-stone.wav",
+  "bullet-impact-wood": "starter/bullet-impact-wood.wav",
+  "bullet-impact-flesh": "starter/bullet-impact-flesh.wav",
+  "bullet-impact-metal": "starter/bullet-impact-metal.wav",
+  "enemy-wax-step": [
+    "starter/enemy-wax-step-01.wav",
+    "starter/enemy-wax-step-02.wav"
+  ],
+  "enemy-wax-groan": "starter/enemy-wax-groan.wav",
+  "enemy-wax-attack": "starter/enemy-wax-attack.wav",
+  "enemy-wax-stagger": "starter/enemy-wax-stagger.wav",
+  "enemy-wax-down": "starter/enemy-wax-down.wav",
+  "heartbeat-slow": "starter/heartbeat-slow.wav",
+  "heartbeat-fast": "starter/heartbeat-fast.wav",
+  "player-breath-tense": "starter/player-breath-tense.wav",
+  "player-hurt": "starter/player-hurt.wav",
+  "sting-spotted": "starter/sting-spotted.wav",
+  "sting-safe-room": "starter/sting-safe-room.wav",
+  "door-slam-far": "starter/door-slam-far.wav",
+  "reverbs": {
+    "hall": "starter/ir/hall.wav",
+    "study": "starter/ir/study.wav",
+    "parlor": "starter/ir/parlor.wav",
+    "safe_room": "starter/ir/safe_room.wav"
+  }
+}
