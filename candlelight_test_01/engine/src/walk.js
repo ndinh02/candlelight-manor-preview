@@ -7,7 +7,7 @@ import * as THREE from 'three';
  */
 
 const CELL = 0.03;
-const BOUNDS = { x0: -13.6, x1: 10.0, z0: -11.5, z1: 0.1 };
+const BOUNDS = { x0: -13.6, x1: 10.0, z0: -18.6, z1: 0.1 };
 const BAND_LO = 0.15; // lower than this is stepped over: rugs, hearth slab, flat debris
 const BAND_HI = 1.75; // higher than this is walked under: lintels, ceilings, hanging lamps
 export const BODY_RADIUS = 0.22;
@@ -19,6 +19,7 @@ const NZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / CELL);
 // east wing north of z = -5.20 and the parlor alcove is the part south of it.
 const WING_X = 3.92;
 const WEST_X = -3.92, CLOISTER_X = -7.36, ATELIER_Z = -5.72; // Wing 2: cloister, then the safe room (south) and the atelier (north)
+const NORTH_Z = -11.52; // Wing 3 lies beyond it: glasshouse, rotunda, reliquary
 const SAFE_RUG = { x0: -10.95, x1: -8.75, z0: -4.05, z1: -2.55 }, SAFE_HEARTH = { x1: -10.89, z0: -4.23, z1: -2.37 };
 const STUDY_PARLOR_Z = -5.20;
 const STUDY_RUG = { x0: 5.25, x1: 8.65, z0: -10.50, z1: -6.00 };           // 3.40 x 4.50 m, centred (6.95, -8.25)
@@ -27,6 +28,7 @@ const PARLOR_RUG = { cx: 6.64, cz: -2.55, r2: 1.82 * 1.82 };               // ro
 
 /** What the floor is made of at (x, z). */
 export function getFloorMaterial(x, z) {
+  if (z < NORTH_Z) return 'stone';
   if (x < CLOISTER_X && z > ATELIER_Z) {
     if (x >= SAFE_RUG.x0 && x <= SAFE_RUG.x1 && z >= SAFE_RUG.z0 && z <= SAFE_RUG.z1) return 'rug';
     return x <= SAFE_HEARTH.x1 && z >= SAFE_HEARTH.z0 && z <= SAFE_HEARTH.z1 ? 'stone' : 'wood';
@@ -41,8 +43,9 @@ export function getFloorMaterial(x, z) {
   return dx * dx + dz * dz <= PARLOR_RUG.r2 ? 'rug' : 'wood';
 }
 
-/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor' | 'cloister' | 'safe_room' | 'atelier'. */
+/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor' | 'cloister' | 'safe_room' | 'atelier' | 'conservatory' | 'rotunda' | 'reliquary'. */
 export function getRoomAt(x, z) {
+  if (z < NORTH_Z) return x < CLOISTER_X ? 'conservatory' : x < WING_X ? 'rotunda' : 'reliquary';
   if (x < CLOISTER_X) return z > ATELIER_Z ? 'safe_room' : 'atelier';
   if (x < WEST_X) return 'cloister';
   if (x < WING_X) return 'hall';

@@ -119,6 +119,11 @@
   "moonlight-wind": "starter/moonlight-wind.wav",
   "watch-tick": "starter/watch-tick.wav",
   "door-bolt": "starter/door-bolt.wav",
+  "winch-ratchet": "starter/winch-ratchet.wav",
+  "clock-toll": "starter/clock-toll.wav",
+  "bell-bronze": "starter/bell-bronze.wav",
+  "bell-dull": "starter/bell-dull.wav",
+  "sluice-drain": "starter/sluice-drain.wav",
   "reverbs": {
     "hall": "starter/ir/hall.wav",
     "study": "starter/ir/study.wav",

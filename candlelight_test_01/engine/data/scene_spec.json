@@ -7627,7 +7627,7 @@
       "id": "zone_g",
       "name": "Clockwork & Bell Rotunda",
       "wing": 3,
-      "enabled": false,
+      "enabled": true,
       "safe_room": false,
       "min": [
         -7.24,
@@ -7645,7 +7645,7 @@
       "id": "zone_h",
       "name": "Moonlit Conservatory & Cistern Loggia",
       "wing": 3,
-      "enabled": false,
+      "enabled": true,
       "safe_room": false,
       "min": [
         -13.44,
@@ -7663,7 +7663,7 @@
       "id": "zone_i",
       "name": "Horologist's Reliquary & Chime Vault",
       "wing": 3,
-      "enabled": false,
+      "enabled": true,
       "safe_room": false,
       "min": [
         4.04,
@@ -7775,6 +7775,79 @@
       "height": 2.4,
       "state": "locked",
       "keyId": "mason_key"
+    },
+    {
+      "id": "portal_ag",
+      "rooms": [
+        "zone_a",
+        "zone_g"
+      ],
+      "axis": "z",
+      "wall": -11.52,
+      "lo": -0.925,
+      "hi": 0.925,
+      "height": 3.25,
+      "state": "bolted",
+      "unboltSide": "zone_g"
+    },
+    {
+      "id": "portal_gh",
+      "rooms": [
+        "zone_g",
+        "zone_h"
+      ],
+      "axis": "x",
+      "wall": -7.36,
+      "lo": -16.0,
+      "hi": -14.2,
+      "height": 2.9,
+      "state": "closed"
+    },
+    {
+      "id": "portal_gi",
+      "rooms": [
+        "zone_g",
+        "zone_i"
+      ],
+      "axis": "x",
+      "wall": 3.92,
+      "lo": -16.2,
+      "hi": -14.8,
+      "height": 2.6,
+      "state": "locked",
+      "relics": [
+        "escapement_wheel",
+        "chime_clapper"
+      ]
+    },
+    {
+      "id": "portal_fh",
+      "rooms": [
+        "zone_f",
+        "zone_h"
+      ],
+      "axis": "z",
+      "wall": -11.52,
+      "lo": -11.0,
+      "hi": -9.9,
+      "height": 2.3,
+      "state": "bolted",
+      "unboltSide": "zone_h"
+    },
+    {
+      "id": "portal_bi",
+      "rooms": [
+        "zone_b",
+        "zone_i"
+      ],
+      "axis": "z",
+      "wall": -11.52,
+      "lo": 8.32,
+      "hi": 9.32,
+      "height": 2.25,
+      "state": "bolted",
+      "unboltSide": "zone_i",
+      "hidden": true
     },
     {
       "id": "portal_exit",
@@ -7898,6 +7971,60 @@
       "format": "rgba16f",
       "sh_order": 1,
       "dynamic": false
+    },
+    "zone_g": {
+      "nx": 27,
+      "ny": 17,
+      "nz": 17,
+      "min": [
+        -7.14,
+        0.12,
+        -18.34
+      ],
+      "max": [
+        3.7,
+        7.04,
+        -11.74
+      ],
+      "format": "rgba16f",
+      "sh_order": 1,
+      "dynamic": false
+    },
+    "zone_h": {
+      "nx": 15,
+      "ny": 13,
+      "nz": 17,
+      "min": [
+        -13.34,
+        0.12,
+        -18.34
+      ],
+      "max": [
+        -7.58,
+        5.04,
+        -11.74
+      ],
+      "format": "rgba16f",
+      "sh_order": 1,
+      "dynamic": false
+    },
+    "zone_i": {
+      "nx": 14,
+      "ny": 11,
+      "nz": 17,
+      "min": [
+        4.14,
+        0.12,
+        -18.34
+      ],
+      "max": [
+        9.74,
+        4.24,
+        -11.74
+      ],
+      "format": "rgba16f",
+      "sh_order": 1,
+      "dynamic": false
     }
   },
   "zone_d_lights": {
@@ -8000,6 +8127,129 @@
         1.0
       ],
       "power": 0.2
+    }
+  },
+  "zone_g_lights": {
+    "braziers": [
+      {
+        "pos": [
+          2.45,
+          0.98,
+          -13.0
+        ],
+        "kelvin": 2080.0,
+        "power": 3.6,
+        "phase": 0.7
+      },
+      {
+        "pos": [
+          -5.75,
+          0.98,
+          -17.05
+        ],
+        "kelvin": 2050.0,
+        "power": 3.2,
+        "phase": 2.3
+      }
+    ],
+    "winch_lantern": {
+      "pos": [
+        -3.35,
+        2.05,
+        -17.55
+      ],
+      "kelvin": 2250.0,
+      "power": 1.7,
+      "phase": 4.1
+    }
+  },
+  "zone_h_lights": {
+    "sconces": [
+      {
+        "pos": [
+          -12.3,
+          1.78,
+          -11.92
+        ],
+        "kelvin": 2150.0,
+        "power": 0.85,
+        "phase": 1.9
+      },
+      {
+        "pos": [
+          -7.76,
+          1.94,
+          -17.35
+        ],
+        "kelvin": 2150.0,
+        "power": 0.75,
+        "phase": 3.7
+      }
+    ],
+    "moon_glass": {
+      "dir": [
+        0.74,
+        -0.655,
+        0.15
+      ],
+      "sill": 1.05,
+      "kelvin": 7000.0,
+      "rgb": [
+        0.62,
+        0.76,
+        1.0
+      ],
+      "power": 0.42,
+      "sky": 0.055,
+      "shadow_from": [
+        -14.7,
+        6.6,
+        -15.95
+      ]
+    }
+  },
+  "zone_i_lights": {
+    "votives": [
+      {
+        "pos": [
+          7.05,
+          0.34,
+          -16.09
+        ],
+        "kelvin": 2050.0,
+        "power": 1.25,
+        "phase": 0.2
+      },
+      {
+        "pos": [
+          7.96,
+          0.34,
+          -14.51
+        ],
+        "kelvin": 2100.0,
+        "power": 1.25,
+        "phase": 2.0
+      },
+      {
+        "pos": [
+          6.14,
+          0.34,
+          -14.51
+        ],
+        "kelvin": 2020.0,
+        "power": 1.25,
+        "phase": 3.9
+      }
+    ],
+    "ledger_lamp": {
+      "pos": [
+        9.02,
+        1.62,
+        -17.35
+      ],
+      "kelvin": 2300.0,
+      "power": 1.7,
+      "phase": 5.1
     }
   }
 }

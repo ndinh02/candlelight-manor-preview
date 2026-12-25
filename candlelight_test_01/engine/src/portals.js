@@ -12,7 +12,7 @@ import * as THREE from 'three';
 const WALL = 0.24, HOLD = 0.05, MAX_DEPTH = 3, FRAME = 0.22;
 const STATES = new Set(['open', 'closed', 'locked', 'bolted']);
 /** Order of uPortalRect / uPortalOpen in shaders.js (doorwayVisibility). */
-const LIT = ['portal_ab', 'portal_ad', 'portal_de', 'portal_df', 'portal_ef'];
+const LIT = ['portal_ab', 'portal_ad', 'portal_de', 'portal_df', 'portal_ef', 'portal_dg', 'portal_ag', 'portal_gh', 'portal_gi', 'portal_fh', 'portal_bi'];
 
 export function createPortals(spec) {
   const rooms = new Map(spec.rooms.filter((r) => r.enabled).map((r) => [r.id, r]));
@@ -26,6 +26,7 @@ export function createPortals(spec) {
   const uniforms = {
     uRegionCuts: { value: new THREE.Vector4(
       portals.get('portal_ab').wall, portals.get('portal_ad').wall, portals.get('portal_de').wall, portals.get('portal_ef').wall) },
+    uNorthCut: { value: portals.get('portal_dg').wall },
     uPortalRect: { value: LIT.map((id) => { const p = portals.get(id); return new THREE.Vector4(p.wall, p.lo, p.hi, p.height); }) },
     uPortalOpen: { value: LIT.map((id) => portals.get(id).open) },
   };

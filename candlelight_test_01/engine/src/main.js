@@ -21,7 +21,9 @@ import { createGiStream } from './giStream.js';
 import { batchStatic, batchModel } from './batch.js';
 import { buildWing2, makeSlateTexture, makeWritingTexture } from './wing2Builder.js';
 import { buildDoors, createWing2 } from './wing2.js';
-import { drawRequisition, drawLedgerPage } from './writing.js';
+import { createWing3 } from './wing3Puzzles.js';
+import { buildWing3, buildWing3Doors } from './wing3Builder.js';
+import { drawRequisition, drawLedgerPage, drawLogA, drawLogB, drawConfessionA, drawConfessionB, drawDial } from './writing.js';
 import { ITEM, TARGET, CAMPAIGN_MODE } from './puzzleConfig.js';
 import { createWorldEvents } from './worldEvents.js';
 import { createIntro, INTRO } from './introBeat.js';
@@ -54,6 +56,8 @@ import {
   createEmberBedMaterial,
   createShadowDepthMaterial,
   createGtaoMaterial,
+  createNightSkyMaterial,
+  MOON_KEY,
   createGtaoBlurMaterial,
   createContactShadowMaterial,
   patchManorPhysicalMaterial,
@@ -238,6 +242,8 @@ async function init() {
   const canvas = document.getElementById('viewport');
   // Keeping the drawing buffer costs a full-screen copy per frame on tiled GPUs, so only screenshot tools ask for it.
   const query = new URLSearchParams(location.search);
+  // The short game ends at the hall's front door. ?mode=full is the whole house: three wings, and a different key.
+  const fullCampaign = ({ full: 'full', demo: 'demo' }[query.get('mode')] ?? (query.get('campaign') === 'full' ? 'full' : CAMPAIGN_MODE)) === 'full';
   const captureMode = query.has('capture');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: captureMode, powerPreference: 'high-performance' });
   // The composite pass does AgX and the display curve, once. three must add neither.
@@ -324,6 +330,12 @@ async function init() {
     ...spec.zone_e_lights.hearth_emitters.map((l) => ({ ...l, kind: 'hearth' })),
     { ...spec.zone_e_lights.desk_lamp, kind: 'parlor_candle' },
     { ...spec.zone_f_lights.bench_lantern, kind: 'parlor_candle' },
+    // Wing 3 (18-19, 20, 21-22, 23-25, 26)
+    ...spec.zone_g_lights.braziers.map((l) => ({ ...l, kind: 'hearth' })),
+    { ...spec.zone_g_lights.winch_lantern, kind: 'parlor_candle' },
+    ...spec.zone_h_lights.sconces.map((l) => ({ ...l, kind: 'sconce' })),
+    ...spec.zone_i_lights.votives.map((l) => ({ ...l, kind: 'parlor_candle' })),
+    { ...spec.zone_i_lights.ledger_lamp, kind: 'parlor_candle' },
   ];
   const studyPosArr = studyLightDefs.map((l) => new THREE.Vector3(...l.pos));
   const studyBaseColArr = studyLightDefs.map((l) => kelvinToFireColor(l.kelvin).multiplyScalar(l.power));
@@ -381,6 +393,9 @@ async function init() {
     uMoonOrigin: { value: new THREE.Vector3() },
     uMoonExtent: { value: new THREE.Vector3(1, 1, 1) },
     uMoonBars: { value: 1 },
+    uGlassMin: { value: new THREE.Vector3(...spec.rooms.find((r) => r.id === 'zone_h').min) },
+    uGlassMax: { value: new THREE.Vector3(...spec.rooms.find((r) => r.id === 'zone_h').max) },
+    uGlassSill: { value: spec.zone_h_lights.moon_glass.sill },
     uVplPos: { value: new THREE.Vector3() },
     uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
     uVplCol: { value: new THREE.Vector3() },
@@ -596,6 +611,23 @@ async function init() {
     ledgerPage: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 512, '#cdbb98', drawLedgerPage), normalStrength: 0.15, roughScale: 0.95 }),
     requisition: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 532, '#4b4a49', drawRequisition), normalStrength: 0.4, roughScale: 0.8 }),
     sootSlate: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, reveal: makeSlateTexture(), revealChalk: 1, normalStrength: 0.6, roughScale: 0.62, tint: 0x3a3634 }),
+    // Wing 3: pale and black stone, wet floors, lead, old bronze.
+    paleSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.62, tint: 0x857762 }),
+    basaltSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.55, tint: 0x24221f }),
+    wetBasalt: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.2, roughScale: 0.36, tint: 0x2b2c2d }),
+    terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.95, tint: 0x7a4630 }),
+    deadVine: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 1.0, tint: 0x3b3226 }),
+    leadGrey: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.55, tint: 0x4d4c4b }),
+    dirtyGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x10161d, metalness: 0, roughness: 0.16 }), sharedUniforms),
+    blackWater: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.22, roughScale: 0.10, tint: 0x0b0f10 }),
+    silverBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x8e8a80, metalness: 1, roughness: 0.38 }), sharedUniforms),
+    cutCrystal: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0xaebccc, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04 }), sharedUniforms),
+    dialFace: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(512, 512, '#c9b891', drawDial), normalStrength: 0.1, roughScale: 0.55 }),
+    logPageA: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#cdbb98', drawLogA), normalStrength: 0.15, roughScale: 0.95 }),
+    logPageB: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#cdbb98', drawLogB), normalStrength: 0.15, roughScale: 0.95 }),
+    confessionA: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#d2c3a4', drawConfessionA), normalStrength: 0.15, roughScale: 0.95 }),
+    confessionB: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#d2c3a4', drawConfessionB), normalStrength: 0.15, roughScale: 0.95 }),
+    nightSky: createNightSkyMaterial(sharedUniforms),
     moonSky: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.76, 1.0).multiplyScalar(0.55) }),
     antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
     darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBronze, false),
@@ -621,6 +653,7 @@ async function init() {
     amberGlass: createAmberGlassMaterial(sharedUniforms),
   };
   for (const [name, mat] of Object.entries(materials)) mat.name ||= name; // how physics tells wood from stone
+  materials.nightSky.uniforms.uSkyMoonDir.value.set(...spec.zone_h_lights.moon_glass.dir).normalize();
   materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
 
   // =========================================================================
@@ -635,7 +668,8 @@ async function init() {
   const viewmodelScene = new THREE.Scene();
   const viewmodelCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
 
-  opaqueScene.add(buildGrandChamber(materials));
+  const portalSpec = Object.fromEntries(spec.portals.map((p) => [p.id, p]));
+  opaqueScene.add(buildGrandChamber(materials, { northDoor: fullCampaign ? portalSpec.portal_ag : null }));
 
   const chandelier = buildCollapsedChandelier(spec, materials);
   const { opaqueGroup, flameGroup, crystalGroup } = chandelier;
@@ -643,13 +677,19 @@ async function init() {
   flameScene.add(flameGroup);
   crystalScene.add(crystalGroup);
 
-  const studyParlor = buildStudyAndParlor(spec, materials);
+  const studyParlor = buildStudyAndParlor(spec, materials, { secretDoor: fullCampaign ? portalSpec.portal_bi : null });
   opaqueScene.add(studyParlor.opaqueGroup);
   flameScene.add(studyParlor.flameGroup);
 
   const wing2Rooms = buildWing2(spec, materials, sharedUniforms);
   opaqueScene.add(wing2Rooms.root);
   flameScene.add(wing2Rooms.flameGroup);
+  // Wing 3 is only in the house when there is a way into it: the demo ends in the hall.
+  const wing3Rooms = fullCampaign ? buildWing3(spec, materials, {
+    marble: (albedo) => createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo, normalStrength: 0.4, roughScale: 0.5 }),
+    brassPlate: (albedo) => createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo, normalStrength: 0.3, roughScale: 0.4 }),
+  }) : null;
+  if (wing3Rooms) { opaqueScene.add(wing3Rooms.root); flameScene.add(wing3Rooms.flameGroup); }
 
   // Interactive Handheld Candle / Chamberstick. What is held lives in the viewmodel scene, with the hands.
   const handheld = buildHandheldCandle(materials);
@@ -759,6 +799,7 @@ async function init() {
   let intro = null, events = null;
   const ROOM_SPOTS = {
     zone_a: [0.0, -1.2, 0], zone_b: [8.4, -6.4, 0.6], zone_c: [6.2, -4.4, Math.PI], zone_d: [-5.7, -9.0, Math.PI], zone_e: [-8.6, -3.8, 1.3], zone_f: [-9.6, -6.6, 0.6],
+    zone_g: [-5.4, -12.6, 0.5], zone_h: [-8.2, -14.9, 1.4], zone_i: [4.8, -15.5, -1.57],
   };
   let enemies = null, defeat = null, hitStun = 0;
   const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active() || !!defeat?.active();
@@ -1095,7 +1136,8 @@ async function init() {
     ssaoRT.setSize(halfW, halfH);
     ssaoBlurRT.setSize(halfW, halfH);
     gtaoMat.uniforms.uResolution.value.set(halfW, halfH);
-    materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
+    materials.nightSky.uniforms.uSkyMoonDir.value.set(...spec.zone_h_lights.moon_glass.dir).normalize();
+  materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
     compositeMat.uniforms.uResolution.value.set(rtW, rtH);
   });
 
@@ -1188,13 +1230,13 @@ async function init() {
   // The handheld shadow is redrawn every frame. Drawing opaqueScene there costs one call per
   // prop, so static casters are merged once into one position-only mesh per region (a region is a space with walls all
   // round it: the hall, the study with the parlour, the cloister, the safe room, the atelier).
-  const REGION = { zone_a: 0, zone_b: 1, zone_c: 1, zone_d: 2, zone_e: 3, zone_f: 4 }; // regionOf() in shaders.js
+  const REGION = { zone_a: 0, zone_b: 1, zone_c: 1, zone_d: 2, zone_e: 3, zone_f: 4, zone_g: 5, zone_h: 6, zone_i: 7 }; // regionOf() in shaders.js
   const regionAt = (x, z) => REGION[portals.locate(x, z)];
   const doorProxies = []; // [proxy, leaf]: door leaves swing, so theirs follow them
   function buildHandShadowScene() {
     opaqueScene.updateMatrixWorld(true);
     const scene = new THREE.Scene();
-    const zones = [0, 1, 2, 3, 4].map(() => ({ pos: [], idx: [] }));
+    const zones = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ pos: [], idx: [] }));
     const world = new THREE.Matrix4();
     const v = new THREE.Vector3();
     const append = (geo, matrix) => {
@@ -1211,7 +1253,7 @@ async function init() {
       for (let i = 0; i < n; i++) zone.idx.push(base + (geo.index ? geo.index.getX(i) : i));
     };
     const visit = (o) => {
-      if (o === handheld.root || !o.visible) return;
+      if (o === handheld.root || !o.visible || o.material?.userData.night) return; // the sky casts nothing
       if (o.userData.doorLeaf) {
         // One proxy for the whole leaf, in the leaf's own space.
         const inv = o.matrixWorld.clone().invert(), pos = [], idx = [];
@@ -1322,13 +1364,13 @@ async function init() {
   }
 
   /** Room key lights that take turns in the second cube slot: index in uStudyLightsPos, by region. The hall borrows the parlour's. */
-  const KEY_LIGHT = [9, 9, 11, 14, 17];
+  const KEY_LIGHT = [9, 9, 11, 14, 17, 18, MOON_KEY, 26];
   let keyRegion = 0;
   function bakeKeyLight(region) {
     if (KEY_LIGHT[region] === KEY_LIGHT[keyRegion]) { keyRegion = region; return; }
     keyRegion = region;
     const home = region || 1; // the hall sees the parlour's pendant
-    const pos = sharedUniforms.uParlorShadowPos.value.copy(studyPosArr[KEY_LIGHT[region]]);
+    const pos = sharedUniforms.uParlorShadowPos.value.fromArray(KEY_LIGHT[region] === MOON_KEY ? spec.zone_h_lights.moon_glass.shadow_from : studyLightDefs[KEY_LIGHT[region]].pos);
     if (region === 3) pos.copy(studyPosArr[14]).add(studyPosArr[15]).multiplyScalar(0.5);
     for (const m of handShadowScene.children) m.visible = m.userData.regions.includes(home) && m.userData.regions.length === 1;
     renderShadowCube(1, pos, 0.34, 11.0, handShadowScene);
@@ -1344,6 +1386,9 @@ async function init() {
     ...spec.zone_d_lights.sconces.map((l) => ['zone_d', ...l.pos, 0.20 * l.power]),
     ['zone_e', -11.31, 0.78, -3.30, 0.95], ['zone_e', ...spec.zone_e_lights.desk_lamp.pos, 0.30],
     ['zone_f', ...spec.zone_f_lights.bench_lantern.pos, 0.60],
+    ...spec.zone_g_lights.braziers.map((l) => ['zone_g', ...l.pos, 0.80]), ['zone_g', ...spec.zone_g_lights.winch_lantern.pos, 0.40],
+    ...spec.zone_h_lights.sconces.map((l) => ['zone_h', ...l.pos, 0.14]),
+    ...spec.zone_i_lights.votives.map((l) => ['zone_i', ...l.pos, 0.42]), ['zone_i', ...spec.zone_i_lights.ledger_lamp.pos, 0.35],
   ];
   function placeLightPools() {
     const near = LIGHT_POOLS.filter(([id]) => portals.visible.has(id)).sort((a, b) => portals.depthOf.get(a[0]) - portals.depthOf.get(b[0]));
@@ -1360,30 +1405,36 @@ async function init() {
 
   // Everything that never moves and is never looked at on its own becomes one mesh per room and material.
   const { cabinetDoors } = wing2Rooms.d, { ledger, trunk, keys: keyBoard } = wing2Rooms.e, { mold, slate, block } = wing2Rooms.f;
-  const ownThings = new Set([hallDoor.group, opaqueGroup, cabinetDoors, wing2Rooms.d.statue, wing2Rooms.d.requisition, wing2Rooms.d.portraits[1], ledger, trunk, keyBoard, mold.group, slate, block]);
+  // What the winch, the bells, the water and the collar move, or the player looks at by itself.
+  const w3 = wing3Rooms, wing3Movers = w3 ? [w3.g.winch, w3.g.weight, w3.g.chain, ...w3.g.wheels.map(([w]) => w), w3.g.log, w3.h.water, w3.h.heliostat, ...w3.h.bells.map((b) => b.group), w3.i.collar, w3.i.book, w3.i.lever] : [];
+  const ownThings = new Set([hallDoor.group, opaqueGroup, cabinetDoors, wing2Rooms.d.statue, wing2Rooms.d.requisition, wing2Rooms.d.portraits[1], ledger, trunk, keyBoard, mold.group, slate, block, ...wing3Movers]);
   const onItsOwn = (o) => ownThings.has(o) || !!o.userData.examine || !!o.userData.dynamicShadowCaster || !!PROP_GLB_OVERRIDES[o.name];
+  const wing3Parts = new Set(w3 ? [w3.g.crank, w3.g.drum, w3.g.hatch, w3.h.arm, ...w3.h.bells.map((b) => b.swing), ...w3.i.jaws, w3.i.key, w3.i.stick] : []);
   const joined = batchStatic(opaqueScene, { skip: onItsOwn, zoneOf: (x, z) => portals.locate(x, z) });
-  for (const o of ownThings) if (o !== hallDoor.group && o !== opaqueGroup && o !== cabinetDoors) batchStatic(o, { skip: (k) => k === mold.near || k === mold.key || mold.pins.includes(k) });
+  for (const o of ownThings) if (o !== hallDoor.group && o !== opaqueGroup && o !== cabinetDoors) batchStatic(o, { skip: (k) => k === mold.near || k === mold.key || mold.pins.includes(k) || wing3Parts.has(k) });
+  for (const o of wing3Parts) batchModel(o);
   for (const o of [mold.near, mold.far, mold.key, hallDoor.leaf, hallDoor.lock, hallDoor.knocker]) batchModel(o);
 
   // Doors are hung after that: they are left out of the walk map, so it knows the rooms behind them.
-  const doors = buildDoors(spec, materials);
+  const doors = buildDoors(spec, materials, wing3Rooms ? buildWing3Doors(spec, materials, studyParlor) : null);
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
   for (const d of doors.values()) opaqueScene.add(d.group);
-  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...[...doors.values()].map((d) => d.leaf)] });
+  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...[...doors.values()].flatMap((d) => d.leaves)] });
   physics.addSolidMover(hallDoor.leaf);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
-  const progress = loadProgress();
+  const progress = loadProgress(fullCampaign);
   // ?wing2=1 opens the west door from the start, and the revolver waits in the cloister's cabinet instead of the study.
   const wing2Open = query.has('wing2') && query.get('wing2') !== '0';
-  const fullCampaign = CAMPAIGN_MODE === 'full' || query.get('campaign') === 'full';
   const [sx, sy, sz] = wing2Rooms.d.cabinetShelf;
   const items = buildItems(materials, sharedUniforms, handheld.root, wing2Open || fullCampaign ? {
     revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 }, ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
-  } : {});
+    ...(fullCampaign ? {
+      winch_crank: { pos: [-8.00, 1.095, -12.19], rotY: 0 }, crystal_prism: { pos: [-12.42, 0.882, -13.10], rotY: 0.5 },
+    } : {}),
+  } : {}, { full: fullCampaign });
   for (const def of items) if (def.place) { batchModel(def.object); physics.addMover(def.object); }
   // Things the player already took in an earlier visit are not placed again.
   const isGone = (def) => progress.taken.includes(def.id) || progress.bag.includes(def.id);
@@ -1434,7 +1485,7 @@ async function init() {
     const def = items.find((d) => d.id === id);
     if (def && !def.startInBag) bag.add(def, false);
   }
-  puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress });
+  puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress, full: fullCampaign });
   for (const o of puzzle.movers) physics.addMover(o);
   combat = createCombat({
     hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, revolverModel,
@@ -1443,13 +1494,24 @@ async function init() {
   hpNorm = combat.hp() / MAX_HP;
 
   if (wing2Open && !progress.portals.portal_ad) progress.portals.portal_ad = 'open';
-  const wing2 = createWing2({ rooms: wing2Rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere: wing2Open || fullCampaign });
+  const wing2 = createWing2({ rooms: wing2Rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere: wing2Open || fullCampaign, full: fullCampaign });
   if (fullCampaign) puzzle.addRules(ITEM.key, { [TARGET.westDoor]() { sound.play('key-turn'); wing2.setDoor('portal_ad', 'open'); return true; } });
   sound.setMuffle((p) => portals.muffle(portals.locate(p.x ?? p[0], p.z ?? p[2]), portals.room()));
   events = createWorldEvents({
     progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor: doors.get('portal_ad'), impulseCurtain: studyParlor.impulseCurtain,
     isShut: () => portals.portals.get('portal_ad').state === 'locked',
   });
+  let wing3 = null;
+  if (wing3Rooms) {
+    const moonDir = new THREE.Vector3(...spec.zone_h_lights.moon_glass.dir).normalize();
+    wing3 = createWing3({ rooms: wing3Rooms, portals, wing2, progress, puzzle, interact, bag, sound, events, items, scene: opaqueScene, glowScene: flameScene, moonDir });
+    Object.assign(wing2.wing3, { relicLine: wing3.relicLine, bookcaseLine: wing3.bookcaseLine });
+    for (const o of wing3Movers) physics.addMover(o);
+    // The first time the glasshouse is opened, the eye needs a moment.
+    portals.onChange(() => {
+      if (portals.portals.get('portal_gh').state === 'open' && !progress.worldEvents.EVT_MOONLIGHT_THRESHOLD) events.trigger('EVT_MOONLIGHT_THRESHOLD', { glasshouse: true, at: [-10.5, 3.5, -15.4] });
+    });
+  }
   // ---------------------------------------------------------------------------------------------------- the household
   const nav = createNav({ portals, walkMap });
   const servantUrl = ARCHETYPES.wax_servant.glb;
@@ -1621,6 +1683,7 @@ async function init() {
   window.__MANOR__.puzzleState = () => puzzle.snapshot();
   window.__MANOR__.giveItem = (id) => puzzle.give(id);
   window.__MANOR__.puzzle = puzzle;
+  window.__MANOR__.wing3 = wing3;
   window.__MANOR__.portraitClue = portraitClueState;
   window.__MANOR__.portraitReveal = revealAmount;
   // Test hook: the held object's bounds on screen, in normalised device coordinates (-1..1), or null when nothing is held.
@@ -2127,9 +2190,11 @@ async function init() {
     compositeMat.uniforms.uExposure.value = exposure * mood.exposure;
     wing2.update(dt, {
       x: live ? player.x : camera.position.x, z: live ? player.z : camera.position.z, walking: live && !intro?.active(),
-      moonBusy: 'EVT_MOONLIGHT_THRESHOLD' in events.state().running,
+      moonBusy: 'EVT_MOONLIGHT_THRESHOLD' in events.state().running && !events.state().behindGlass, moonLevel: mood.moon,
       torch: { held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
     });
+
+    wing3?.update(dt);
 
     if (enemies.count()) {
       const resting = interact.isExamining() || uiOpen(); // time stands still for them while a panel is open
@@ -2152,7 +2217,7 @@ async function init() {
     for (let i = 0; i < NUM_SPEC_CANDLES; i++) {
       const ph = repCandles[i].phase;
       const fl = 1.0 + 0.065 * Math.sin(t * 6.2 + ph) + 0.038 * Math.sin(t * 14.8 + ph * 2.1);
-      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl * flameScale);
+      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl * flameScale * events.levels.flames);
     }
 
     // Animate Zone B & Zone C lights + live 4-bounce dynamic hearth fire GI channel!
@@ -2173,7 +2238,7 @@ async function init() {
       } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
         fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
       }
-      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale);
+      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale * events.levels.flames);
     }
 
     // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.

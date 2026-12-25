@@ -368,10 +368,9 @@ ROOMS = [
     ("zone_d", "Portrait & Servants' Cloister", (-7.24, -4.04), (-11.40, -1.00), 2.55, 3.60, 2, {}),
     ("zone_e", "Steward's Hearth Room", (-12.04, -7.48), (-5.60, -1.00), 3.10, 3.10, 2, {"safe_room": True}),
     ("zone_f", "Mason's Atelier & Workshop", (-13.44, -7.48), (-11.40, -5.84), 4.10, 4.10, 2, {}),
-    # Wing 3 is reserved: nothing is built or baked for it yet.
-    ("zone_g", "Clockwork & Bell Rotunda", (-7.24, 3.80), (-18.44, -11.64), 5.20, 7.20, 3, {"enabled": False}),
-    ("zone_h", "Moonlit Conservatory & Cistern Loggia", (-13.44, -7.48), (-18.44, -11.64), 5.20, 5.20, 3, {"enabled": False}),
-    ("zone_i", "Horologist's Reliquary & Chime Vault", (4.04, 9.84), (-18.44, -11.64), 4.40, 4.40, 3, {"enabled": False}),
+    ("zone_g", "Clockwork & Bell Rotunda", (-7.24, 3.80), (-18.44, -11.64), 5.20, 7.20, 3, {}),
+    ("zone_h", "Moonlit Conservatory & Cistern Loggia", (-13.44, -7.48), (-18.44, -11.64), 5.20, 5.20, 3, {}),
+    ("zone_i", "Horologist's Reliquary & Chime Vault", (4.04, 9.84), (-18.44, -11.64), 4.40, 4.40, 3, {}),
 ]
 
 PROBE_SPACING = 0.42
@@ -398,6 +397,11 @@ def build_portals():
         portal("portal_df", ["zone_d", "zone_f"], "x", -7.36, -10.40, -9.20, 2.50, "closed"),
         portal("portal_ef", ["zone_e", "zone_f"], "z", -5.72, -10.20, -9.10, 2.35, "bolted", unboltSide="zone_f"),
         portal("portal_dg", ["zone_d", "zone_g"], "z", -11.52, -6.20, -5.00, 2.40, "locked", keyId="mason_key"),
+        portal("portal_ag", ["zone_a", "zone_g"], "z", -11.52, -0.925, 0.925, 3.25, "bolted", unboltSide="zone_g"),
+        portal("portal_gh", ["zone_g", "zone_h"], "x", -7.36, -16.00, -14.20, 2.90, "closed"),
+        portal("portal_gi", ["zone_g", "zone_i"], "x", 3.92, -16.20, -14.80, 2.60, "locked", relics=["escapement_wheel", "chime_clapper"]),
+        portal("portal_fh", ["zone_f", "zone_h"], "z", -11.52, -11.00, -9.90, 2.30, "bolted", unboltSide="zone_h"),
+        portal("portal_bi", ["zone_b", "zone_i"], "z", -11.52, 8.32, 9.32, 2.25, "bolted", unboltSide="zone_i", hidden=True),
         portal("portal_exit", ["zone_a", "exterior"], "z", 0.00, -0.52, 0.52, 2.28, "locked"),
     ]
 
@@ -442,6 +446,36 @@ def build_wing2_lights():
                 "pos": [-13.40, 3.34, -7.05], "dir": [0.62, -0.72, -0.27], "half_width": 0.10, "half_height": 0.46,
                 "reach": 7.5, "kelvin": 7000.0, "rgb": [0.62, 0.76, 1.0], "power": 0.20,
             },
+        },
+    }
+
+
+def build_wing3_lights():
+    """Braziers in the rotunda, 7000 K moonlight through the whole glasshouse, a ring of votives in the reliquary."""
+    return {
+        "zone_g_lights": {
+            "braziers": [
+                {"pos": [2.45, 0.98, -13.00], "kelvin": 2080.0, "power": 3.6, "phase": 0.7},
+                {"pos": [-5.75, 0.98, -17.05], "kelvin": 2050.0, "power": 3.2, "phase": 2.3},
+            ],
+            "winch_lantern": {"pos": [-3.35, 2.05, -17.55], "kelvin": 2250.0, "power": 1.7, "phase": 4.1},
+        },
+        "zone_h_lights": {
+            "sconces": [
+                {"pos": [-12.30, 1.78, -11.92], "kelvin": 2150.0, "power": 0.85, "phase": 1.9},
+                {"pos": [-7.76, 1.94, -17.35], "kelvin": 2150.0, "power": 0.75, "phase": 3.7},
+            ],
+            # Everything above `sill` on the west wall, and the whole roof, is glass. `dir` is the way the light travels.
+            "moon_glass": {"dir": [0.74, -0.655, 0.15], "sill": 1.05, "kelvin": 7000.0, "rgb": [0.62, 0.76, 1.0], "power": 0.42,
+                           "sky": 0.055, "shadow_from": [-14.70, 6.60, -15.95]},
+        },
+        "zone_i_lights": {
+            "votives": [
+                {"pos": [7.05, 0.34, -16.09], "kelvin": 2050.0, "power": 1.25, "phase": 0.2},
+                {"pos": [7.96, 0.34, -14.51], "kelvin": 2100.0, "power": 1.25, "phase": 2.0},
+                {"pos": [6.14, 0.34, -14.51], "kelvin": 2020.0, "power": 1.25, "phase": 3.9},
+            ],
+            "ledger_lamp": {"pos": [9.02, 1.62, -17.35], "kelvin": 2300.0, "power": 1.7, "phase": 5.1},
         },
     }
 
@@ -508,6 +542,7 @@ def main():
         "portals": build_portals(),
         "gi_chunks": build_gi_chunks(rooms),
         **build_wing2_lights(),
+        **build_wing3_lights(),
     }
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)

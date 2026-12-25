@@ -106,6 +106,47 @@ const SOUNDS = {
     add(o, struck(0.3, [[960, 0.3, 0.03], [2210, 0.2, 0.02]]), 0.40, 0.35);
     return finish(o, 0.85);
   },
+  // Three turns of an iron winch: a pawl falling over its teeth, the drum complaining, a chain paying out.
+  'winch-ratchet'() {
+    const o = buf(2.7), r = rng(81);
+    for (let k = 0; k < 14; k++) {
+      const at = 0.06 + k * 0.165 + r() * 0.012, g = 0.65 + r() * 0.35;
+      add(o, struck(0.22, [[410, 0.8, 0.028], [1130, 0.7, 0.020], [2380, 0.45, 0.012], [118, 0.9, 0.045]], 0.0004), at, g);
+      add(o, struck(0.10, [[1740 + r() * 500, 0.35, 0.02], [3010, 0.2, 0.012]], 0.0004), at + 0.05 + r() * 0.03, 0.5);
+    }
+    add(o, shape(svf(noise(2.7, 82), (t) => 260 + 60 * Math.sin(t * 9), 12), (t) => smooth(0, 0.3, t) * (1 - smooth(2.2, 2.6, t)) * (0.6 + 0.4 * Math.sin(t * 38))), 0, 0.8);
+    return finish(o, 0.8);
+  },
+  // A great clock's hour bell heard from under it: hammer, strike note, and a hum that outlasts both.
+  'clock-toll'() {
+    const f = 98, o = struck(4.6, [[f * 0.5, 0.75, 2.6], [f, 0.9, 1.9], [f * 1.193, 0.5, 1.3], [f * 1.506, 0.34, 0.9], [f * 2.0, 0.55, 0.8], [f * 2.52, 0.24, 0.45], [f * 3.01, 0.22, 0.35], [f * 4.17, 0.16, 0.20], [f * 5.43, 0.12, 0.13]], 0.002);
+    for (let i = 0; i < o.length; i++) o[i] *= 1 + 0.10 * Math.sin(TAU * 1.3 * i / SR);
+    add(o, shape(noise(0.03, 91), (t) => Math.exp(-t / 0.005)), 0, 0.25);
+    return finish(o, 0.85);
+  },
+  // A hand bell of bronze, struck once and left alone.
+  'bell-bronze'() {
+    const f = 620, o = struck(3.4, [[f * 0.502, 0.45, 1.5], [f, 0.9, 1.05], [f * 1.003, 0.4, 1.2], [f * 1.19, 0.4, 0.8], [f * 1.505, 0.25, 0.6], [f * 2.0, 0.5, 0.55], [f * 2.67, 0.22, 0.3], [f * 3.02, 0.2, 0.2], [f * 4.1, 0.12, 0.1]], 0.0008);
+    return finish(o, 0.6);
+  },
+  // The same bell with a hand laid on it.
+  'bell-dull'() {
+    const o = struck(0.5, [[311, 0.7, 0.06], [620, 0.6, 0.045], [738, 0.4, 0.035], [1240, 0.35, 0.02], [150, 0.5, 0.05]], 0.001);
+    return finish(add(o, shape(svf(noise(0.2, 95), 500, 2), (t) => Math.exp(-t / 0.03)), 0, 0.5), 0.55);
+  },
+  // An iron gate lifts somewhere below, and a basin empties itself.
+  'sluice-drain'() {
+    const o = buf(5.4), r = rng(101);
+    add(o, struck(0.9, [[88, 1, 0.16], [207, 0.6, 0.10], [530, 0.3, 0.06], [1210, 0.15, 0.03]], 0.002), 0.05, 0.6);
+    const w = add(svf(noise(5.4, 102), (t) => 520 + 180 * Math.sin(t * 3.1) + 260 * t / 5, 1.4), svf(noise(5.4, 103), 1900, 1.1), 0, 0.35);
+    add(o, shape(w, (t) => smooth(0.25, 1.1, t) * (1 - smooth(4.2, 5.3, t)) * (0.8 + 0.2 * Math.sin(t * 7.3))), 0, 0.9);
+    for (let k = 0; k < 46; k++) {
+      const at = 0.6 + r() * 4.4, f0 = 160 + r() * 420 + at * 40, b = buf(0.14); let p = 0;
+      for (let i = 0; i < b.length; i++) { const t = i / SR; p += f0 * (1 + 3.2 * t) / SR; b[i] = Math.sin(TAU * p) * Math.exp(-t / 0.035) * Math.min(1, t / 0.004); }
+      add(o, b, at, 0.10 + 0.22 * r() * smooth(2.5, 4.8, at));
+    }
+    return finish(o, 0.7);
+  },
 };
 const VARIANTS = { 'door-footstep-wet': 3 };
 

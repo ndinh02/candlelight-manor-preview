@@ -12,6 +12,8 @@ export const EVENTS = {
   EVT_DOOR_FOOTSTEPS: { seconds: 4.2 },     // hall: someone on the other side of the west door
   EVT_PORTRAIT_WHISPER: { seconds: 3.0 },   // parlour: a draught where there is none
   EVT_MOONLIGHT_THRESHOLD: { seconds: Infinity }, // Wing 3's glasshouse door. Never fires by itself in Wing 1.
+  EVT_WINCH_TOLL: { seconds: 17 },          // rotunda: the great clock counts to eleven and stops, as it always has
+  EVT_MIDNIGHT_UNBIND: { seconds: 15 },     // reliquary: it goes on to twelve, and every flame in the house bows
 };
 
 export const WEST_DOOR = { x: -3.8, z: -9.2, near: 2.2 };
@@ -91,8 +93,8 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
   const running = new Map(); // id -> seconds since it began
   const cues = [];           // sounds and dust still to come: { id, at, run }
   const dust = createDust(dustScene);
-  const out = { hearth: 1, pendant: 1, exposure: 1 };
-  let room = null, whisper = 0, pickTaken = false, moon = 0;
+  const out = { hearth: 1, pendant: 1, exposure: 1, flames: 1, moon: 1 };
+  let room = null, whisper = 0, pickTaken = false, moon = 0, behindGlass = false;
 
   const at = (id, seconds, run) => cues.push({ id, at: seconds, run });
   const say = (name, pos, o = {}) => sound.play(name, { pos, priority: 2, ...o });
@@ -117,7 +119,19 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
       say('portrait-whisper', [6.65, 2.0, -0.25]);
       impulseCurtain(0.08);
     },
+    EVT_WINCH_TOLL() {
+      for (let i = 0; i < 11; i++) at('EVT_WINCH_TOLL', 0.7 + i * 1.35, () => say('clock-toll', [-2.9, 4.6, -18.0], { gain: 1 - i * 0.035, jitter: 0 }));
+      dust.burst([-2.9, 4.8, -17.9], 90, { spread: [1.6, 0.2, 0.7], fall: 0.6, life: 6, size: 1.2 });
+    },
+    EVT_MIDNIGHT_UNBIND() {
+      say('watch-tick', [7.05, 1.0, -15.04]);
+      for (let i = 0; i < 12; i++) at('EVT_MIDNIGHT_UNBIND', 2.0 + i * 0.92, () => say('clock-toll', [7.05, 1.6, -15.04], { pitch: i === 11 ? 0.84 : 0.94, gain: 0.8, jitter: 0 }));
+      at('EVT_MIDNIGHT_UNBIND', 2.0, () => dust.burst([6.9, 4.4, -15.0], 120, { spread: [1.8, 0.3, 1.8], fall: 0.7, life: 5.5, size: 1.2 }));
+      at('EVT_MIDNIGHT_UNBIND', 13.2, () => say('door-slam-far', [0, 1.5, -1], { gain: 0.8 }));
+    },
     EVT_MOONLIGHT_THRESHOLD(o) {
+      behindGlass = !!o.glasshouse;
+      if (behindGlass) { say('moonlight-wind', o.at); return; } // the glasshouse has a moon of its own (wing2.js); this only lets the eye adjust
       // Into the hall from high on its west side, unless the caller says where the glass is.
       sharedUniforms.uMoonOrigin.value.set(...(o.origin ?? [-3.6, 4.3, -2.9]));
       sharedUniforms.uMoonDir.value.set(...(o.dir ?? [0.62, -0.74, 0.02])).normalize();
@@ -143,7 +157,7 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
     for (let i = cues.length - 1; i >= 0; i--) if (cues[i].id === id) cues.splice(i, 1);
     if (id === 'EVT_CHAIN_GROAN') chandelier.setSway(0, 0);
     if (id === 'EVT_DOOR_FOOTSTEPS') westDoor.setRattle(0, 0);
-    if (id === 'EVT_MOONLIGHT_THRESHOLD') { moon = 0; sharedUniforms.uMoonEnabled.value = 0; }
+    if (id === 'EVT_MOONLIGHT_THRESHOLD') { moon = 0; if (!behindGlass) sharedUniforms.uMoonEnabled.value = 0; }
   }
 
   window.addEventListener(EVENT.give, (e) => { if (e.detail?.id === ITEM.pick) pickTaken = true; });
@@ -160,7 +174,7 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
     whisper = reveal > 0.65 ? whisper + dt : 0;
     if (whisper >= 0.4) once('EVT_PORTRAIT_WHISPER');
 
-    out.hearth = out.pendant = out.exposure = 1;
+    out.hearth = out.pendant = out.exposure = out.flames = out.moon = 1;
     for (const [id, before] of running) {
       const t = before + dt;
       running.set(id, t);
@@ -174,8 +188,13 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
       } else if (id === 'EVT_PORTRAIT_WHISPER') out.pendant = 1 - 0.25 * smooth(0, 0.08, t) * (1 - smooth(0.9, 1.25, t));
       else if (id === 'EVT_MOONLIGHT_THRESHOLD') {
         moon = smooth(0, 1.2, t);
-        sharedUniforms.uMoonEnabled.value = moon;
+        if (behindGlass) out.moon = moon; else sharedUniforms.uMoonEnabled.value = moon;
         out.exposure = 1 - 0.14 * smooth(0.2, 0.9, t) * (1 - 0.6 * smooth(1.5, 4, t)); // the eye closes down, then settles
+      }
+      else if (id === 'EVT_MIDNIGHT_UNBIND') {
+        // Low and blue-less through the twelve strokes, bowing at each, then up again a little brighter than before.
+        const beat = (t - 2.0) / 0.92, on = beat >= 0 && beat < 12 ? Math.exp(-5 * (beat % 1)) : 0;
+        out.flames = 1 - 0.55 * smooth(0.6, 2.0, t) * (1 - smooth(12.6, 14.4, t)) * (0.75 + 0.45 * on) + 0.12 * smooth(12.8, 13.8, t) * (1 - smooth(14, 15, t));
       }
       if (t >= EVENTS[id].seconds) stop(id);
     }
@@ -189,6 +208,6 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
       for (const k of id ? [id] : Object.keys(EVENTS)) { stop(k); delete seen[k]; }
       save();
     },
-    state: () => ({ seen: { ...seen }, running: Object.fromEntries(running), hearth: out.hearth, pendant: out.pendant, exposure: out.exposure, moon, dust: dust.points.visible }),
+    state: () => ({ seen: { ...seen }, running: Object.fromEntries(running), hearth: out.hearth, pendant: out.pendant, exposure: out.exposure, moon, behindGlass, flames: out.flames, dust: dust.points.visible }),
   };
 }

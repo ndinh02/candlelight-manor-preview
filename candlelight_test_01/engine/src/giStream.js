@@ -8,7 +8,7 @@ import * as THREE from 'three';
  * WebGL2 context, which Float32 does not.
  */
 const CHANNELS = ['r', 'g', 'b', 'dyn'];
-export const GI_ROOMS = ['zone_a', 'zone_b', 'zone_c', 'zone_d', 'zone_e', 'zone_f']; // NUM_GI_ROOMS in shaders.js
+export const GI_ROOMS = ['zone_a', 'zone_b', 'zone_c', 'zone_d', 'zone_e', 'zone_f', 'zone_g', 'zone_h', 'zone_i']; // NUM_GI_ROOMS in shaders.js
 
 export function createGiStream(spec, { base = './data/gi/' } = {}) {
   const chunks = GI_ROOMS.map((id) => ({ id, ...spec.gi_chunks[id] }));

@@ -1,31 +1,44 @@
 import * as THREE from 'three';
 
 export const NUM_SPEC_CANDLES = 32;
-export const NUM_STUDY_LIGHTS = 18; // 0-5 study chandelier, 6-8 hearth, 9 pendant, 10 parlor candle, 11-13 cloister, 14-15 brazier, 16 ledger lamp, 17 atelier
-export const NUM_GI_ROOMS = 6;
+export const NUM_STUDY_LIGHTS = 27; // 0-5 study chandelier, 6-8 hearth, 9 pendant, 10 parlor candle, 11-13 cloister, 14-15 brazier, 16 ledger lamp, 17 atelier,
+// 18-19 rotunda braziers, 20 winch lantern, 21-22 glasshouse sconces, 23-25 votives, 26 confession lamp
+export const MOON_KEY = 100; // uKeySlotLight when the second shadow cube holds the moon's shadows in the glasshouse
+export const NUM_GI_ROOMS = 9;
 
 /** Moonlight through one tall window: parallel light inside a rectangle, with glazing bars. Off (0) all through Wing 1. */
 /** Which side of the thick walls a point is on, and whether light gets from one point to another through the doorways. */
 const PORTAL_GLSL = /* glsl */ `
 uniform vec4 uRegionCuts;    // x of the hall's east and west walls, x of the cloister's west wall, z between safe room and atelier
-uniform vec4 uPortalRect[5]; // wall plane, low edge, high edge, height: hall-study, hall-cloister, cloister-safe room, cloister-atelier, safe room-atelier
-uniform float uPortalOpen[5];
-// 0 hall, 1 study and parlor (one open space), 2 cloister, 3 safe room, 4 atelier
+uniform float uNorthCut;     // z of the long wall that Wing 3 lies behind
+uniform vec4 uPortalRect[11]; // wall plane, low edge, high edge, height: ab, ad, de, df, ef, dg, ag, gh, gi, fh, bi (LIT in portals.js)
+uniform float uPortalOpen[11];
+// 0 hall, 1 study and parlor (one open space), 2 cloister, 3 safe room, 4 atelier, 5 rotunda, 6 glasshouse, 7 reliquary
 int regionOf(vec3 p) {
+  if (p.z < uNorthCut) return p.x >= uRegionCuts.x ? 7 : p.x >= uRegionCuts.z ? 5 : 6;
   return p.x >= uRegionCuts.x ? 1 : p.x >= uRegionCuts.y ? 0 : p.x >= uRegionCuts.z ? 2 : p.z > uRegionCuts.w ? 3 : 4;
+}
+/** The doorway between two regions, or -1. Rooms that do not touch share no light. */
+int doorBetween(int lo, int hi) {
+  if (lo == 0) return hi == 1 ? 0 : hi == 2 ? 1 : hi == 5 ? 6 : -1;
+  if (lo == 1) return hi == 7 ? 10 : -1;
+  if (lo == 2) return hi <= 4 ? hi - 1 : hi == 5 ? 5 : -1;
+  if (lo == 3) return hi == 4 ? 4 : -1;
+  if (lo == 4) return hi == 6 ? 9 : -1;
+  return lo == 5 ? hi + 1 : -1;
 }
 float doorwayVisibility(vec3 p, vec3 lPos) {
   int a = regionOf(p), b = regionOf(lPos);
   if (a == b) return 1.0;
-  int lo = min(a, b), hi = max(a, b);
-  int k = hi == 1 ? 0 : (lo == 0 && hi == 2) ? 1 : lo == 2 ? hi - 1 : lo == 3 ? 4 : -1; // rooms that do not touch share no light
+  int k = doorBetween(min(a, b), max(a, b));
   if (k < 0) return 0.0;
   float open = uPortalOpen[k];
   if (open < 0.004) return 0.0;
   vec4 r = uPortalRect[k];
-  float dp = (k == 4 ? p.z : p.x) - r.x, dl = (k == 4 ? lPos.z : lPos.x) - r.x;
+  bool inZ = k >= 4 && k != 7 && k != 8; // the wall faces along z
+  float dp = (inZ ? p.z : p.x) - r.x, dl = (inZ ? lPos.z : lPos.x) - r.x;
   vec3 hit = mix(p, lPos, dp / (dp - dl));
-  float along = k == 4 ? hit.x : hit.z;
+  float along = inZ ? hit.x : hit.z;
   float edge = r.z - (r.z - r.y) * open; // the doors hang on their low edge, so the gap grows from the high one
   float aVis = smoothstep(edge - 0.06, edge + 0.10, along) * (1.0 - smoothstep(r.z - 0.10, r.z + 0.06, along));
   float yVis = smoothstep(-0.05, 0.05, hit.y) * (1.0 - smoothstep(r.w - 0.10, r.w + 0.06, hit.y));
@@ -39,8 +52,38 @@ uniform vec3 uMoonColor;
 uniform vec3 uMoonDir;    // the way the light travels
 uniform vec3 uMoonOrigin; // centre of the window
 uniform vec3 uMoonExtent; // half width, half height, reach
-uniform float uMoonBars;   // 1 for a glazed window, 0 for a bare slit
+uniform float uMoonBars;   // 1 for a glazed window, 0 for a bare slit, 2 for the whole glasshouse
+uniform vec3 uGlassMin;    // the glasshouse; its west wall is glass above uGlassSill, and so is its roof
+uniform vec3 uGlassMax;
+uniform float uGlassSill;
+/** Follows the ray back to the panes it came through, and leaves the shadows of the glazing bars. */
+float glasshouseMask(vec3 p) {
+  vec3 D = -uMoonDir;
+  float seen = 1.0;
+  if (p.x > uGlassMax.x) { // from the rotunda, through its glazed door
+    vec4 r = uPortalRect[7];
+    vec3 hit = p + D * ((r.x - p.x) / D.x);
+    float soft = 0.02 + 0.012 * (p.x - r.x);
+    float gap = (r.z - r.y) * 0.5 * uPortalOpen[7]; // its two leaves part in the middle
+    seen = (1.0 - smoothstep(gap - soft, gap + soft, abs(hit.z - (r.y + r.z) * 0.5))) * step(0.004, uPortalOpen[7]) * (1.0 - smoothstep(r.w - soft, r.w + soft, hit.y)) * step(p.z, uNorthCut);
+    if (seen < 0.002) return 0.0;
+    p = hit - vec3(0.13, 0.0, 0.0);
+  }
+  if (p.x < uGlassMin.x || p.z < uGlassMin.z || p.z > uGlassMax.z) return 0.0;
+  vec3 t = (vec3(uGlassMin.x, uGlassMax.y, D.z < 0.0 ? uGlassMin.z : uGlassMax.z) - p) / D;
+  float s = min(t.x, min(t.y, t.z));
+  if (s == t.z) return 0.0;
+  vec3 e = p + D * s;
+  bool roof = s == t.y;
+  float soft = 0.006 + 0.006 * s; // the moon is half a degree across
+  vec2 q = roof ? vec2(e.z - uGlassMin.z, e.x - uGlassMin.x) / vec2(0.68, 1.192) : vec2(e.z - uGlassMin.z, e.y - uGlassSill) / vec2(0.68, 1.0375);
+  vec2 g = (0.5 - abs(fract(q) - 0.5)) * vec2(0.68, 1.1);
+  vec2 bar = smoothstep(vec2(0.018, 0.022) - soft, vec2(0.018, 0.022) + soft, g);
+  float pane = fract(sin(dot(floor(q) + (roof ? 0.0 : 7.0), vec2(12.99, 78.23))) * 43758.5);
+  return seen * bar.x * bar.y * (roof ? 1.0 : smoothstep(uGlassSill - soft, uGlassSill + soft, e.y)) * mix(0.62, 1.0, pane); // some panes are dirtier than others
+}
 float moonMask(vec3 p) {
+  if (uMoonBars > 1.5) return glasshouseMask(p);
   vec3 rel = p - uMoonOrigin;
   float along = dot(rel, uMoonDir);
   if (along < 0.0) return 0.0;
@@ -121,6 +164,7 @@ uniform vec3 uMuzzleCol;
 uniform vec3 uTaperPos;
 uniform vec3 uTaperCol;
 
+${PORTAL_GLSL}
 ${MOON_GLSL}
 
 // Real-Time & Pre-Baked Key-Light Shadow Maps (2 samplers). Both static cube maps share one RGBA8 cube, 16 bits
@@ -234,7 +278,6 @@ float evalDebugKeyShadow(vec3 worldPos, vec3 N, float chShad, float handShad) {
   return keyS;
 }
 
-${PORTAL_GLSL}
 // Perturb world normal using tangent-space OpenGL (+Y) normal map via screen-space derivatives
 vec3 perturbNormal(vec3 worldPos, vec3 worldN, vec2 uv, vec3 mapN, float strength) {
   vec3 q0 = dFdx(worldPos);
@@ -331,7 +374,7 @@ void evalStudyParlorLights(
     evalPointBRDF(
       worldPos, N, V, albedo, roughness, metallic, F0,
       // Hearth emitters (6..8) stand in for a fire ~0.4m wide; as tight points they blow out the adjacent limestone into bloom
-      uStudyLightsPos[i], uStudyLightsCol[i] * s, (i >= 6 && i <= 8) ? 0.42 : (i == 14 || i == 15) ? 0.16 : 0.018,
+      uStudyLightsPos[i], uStudyLightsCol[i] * s, (i >= 6 && i <= 8) ? 0.42 : (i == 14 || i == 15 || i == 18 || i == 19) ? 0.16 : 0.018,
       outDiff, outSpec
     );
   }
@@ -361,6 +404,7 @@ void evalStudyParlorLights(
   }
   if (uMoonEnabled > 0.001) {
     float m = moonMask(worldPos + N * 0.01) * uMoonEnabled;
+    if (uKeySlotLight == ${MOON_KEY} && uMoonBars > 1.5) m *= parlorShad;
     // One metre up the ray stands in for the moon: the same direction everywhere, and no falloff.
     if (m > 0.001) evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, worldPos - uMoonDir, uMoonColor * m * 3.2, 0.0, outDiff, outSpec);
   }
@@ -600,7 +644,7 @@ void manorRoomDirect(
 ) {
   vec3 d = vec3(0.0), s = vec3(0.0);
   int here = regionOf(P);
-  if (here == 0 || here == 1 || (here == 2 && uPortalOpen[1] > 0.004)) for (int i = 0; i < NUM_CANDLES; i++) {
+  if (here == 0 || here == 1 || (here == 2 && uPortalOpen[1] > 0.004) || (here == 5 && uPortalOpen[6] > 0.004)) for (int i = 0; i < NUM_CANDLES; i++) {
     evalPointBRDF(P, N, V, albedo, rough, metal, F0, uCandlePos[i], uCandleCol[i], softR2, d, s);
   }
   diff += d * chShadow;
@@ -1595,7 +1639,7 @@ ${MOON_GLSL}
           }
 
           accum += scatter * density * stepLen;
-          if (uMoonEnabled > 0.001) accum += uMoonColor * (moonMask(p) * uMoonEnabled * (0.35 + 0.9 * n) * 0.020 * stepLen);
+          if (uMoonEnabled > 0.001) accum += uMoonColor * (moonMask(p) * uMoonEnabled * (0.35 + 0.9 * n) * (uMoonBars > 1.5 ? 0.0065 : 0.020) * stepLen);
         }
 
         fragColor = vec4(accum, 1.0);
@@ -2377,3 +2421,46 @@ export function createContactShadowMaterial(sharedUniforms) {
 }
 
 
+
+/** The night behind the conservatory's old glass: a low moon, thin cloud, rain-spotted panes. Opaque: there is no outside. */
+export function createNightSkyMaterial(sharedUniforms) {
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { uTime: sharedUniforms.uTime, uCameraPos: sharedUniforms.uCameraPos, uSkyMoonDir: { value: new THREE.Vector3(0, -1, 0) } },
+    vertexShader: /* glsl */ `
+      out vec3 vWorld;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      in vec3 vWorld;
+      uniform float uTime;
+      uniform vec3 uCameraPos;
+      uniform vec3 uSkyMoonDir; // the way the light travels
+      out vec4 fragColor;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+      void main() {
+        vec3 d = normalize(vWorld - uCameraPos);
+        float c = dot(d, -uSkyMoonDir);
+        vec2 cl = d.xz / max(0.25, d.y + 0.35);
+        float cloud = smoothstep(0.35, 0.80, fbm(cl * 1.7 + uTime * 0.004));
+        vec3 col = mix(vec3(0.010, 0.017, 0.030), vec3(0.020, 0.030, 0.046), cloud);
+        col += vec3(0.62, 0.76, 1.0) * (0.085 * pow(max(c, 0.0), 14.0) + 0.30 * pow(max(c, 0.0), 160.0)) * (0.55 + 0.45 * cloud);
+        float disc = smoothstep(0.99925, 0.99955, c);
+        col += vec3(0.80, 0.88, 1.0) * disc * 2.6 * (0.80 + 0.35 * vn(d.zy * 90.0)) * (1.0 - 0.45 * cloud);
+        // Bare branches at the foot of it, out of focus.
+        float tree = fbm(vec2(atan(d.z, -d.x) * 9.0, d.y * 7.0)) * 0.55 + 0.10;
+        col *= smoothstep(tree - 0.10, tree + 0.12, d.y + 0.12);
+        // The glass itself: grime toward the bars, streaks, and what light the dirt catches.
+        vec2 g = abs(d.y) > 0.0 && vWorld.y > 5.15 ? vWorld.zx : vWorld.zy;
+        float grime = fbm(g * vec2(9.0, 2.2)) * 0.55 + fbm(g * 24.0) * 0.45;
+        col = col * mix(1.0, 0.42, smoothstep(0.35, 0.75, grime)) + vec3(0.62, 0.76, 1.0) * 0.010 * grime;
+        fragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  mat.userData.night = true;
+  return mat;
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createManorSurfaceMaterial } from './shaders.js';
 import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
+import { buildCrank, buildPrism, buildEscapementWheel, buildClapper, buildSignetKey } from './wing3Builder.js';
 import { ITEM, CLUE, announceClue } from './puzzleConfig.js';
 import { buildPick } from './pickModel.js';
 import { STACKS } from './weapons.js';
@@ -51,6 +52,7 @@ function buildWatchFaceMaterial(sharedUniforms) {
     const a = (i / 12) * Math.PI * 2;
     g.fillText(n, Math.sin(a) * 94, -Math.cos(a) * 94);
   });
+  const blank = g.getImageData(0, 0, 256, 256);
   const hand = (turn, length, width) => {
     g.save();
     g.rotate(turn * Math.PI * 2);
@@ -62,21 +64,30 @@ function buildWatchFaceMaterial(sharedUniforms) {
     g.stroke();
     g.restore();
   };
-  hand((11 + 47 / 60) / 12, 56, 7);
-  hand(47 / 60, 80, 4);
-  g.beginPath();
-  g.arc(0, 0, 8, 0, Math.PI * 2);
-  g.fill();
+  /** 0: thirteen minutes to midnight, where every clock in the house stands. 1: midnight. */
+  const setHands = (t) => {
+    const m = 47 + 13 * t;
+    g.putImageData(blank, 0, 0);
+    hand((11 + m / 60) / 12, 56, 7);
+    hand(m / 60, 80, 4);
+    g.beginPath();
+    g.arc(0, 0, 8, 0, Math.PI * 2);
+    g.fill();
+    if (mat) albedo.needsUpdate = true;
+  };
+  let mat = null;
+  setHands(0);
 
   const albedo = new THREE.CanvasTexture(c);
   albedo.colorSpace = THREE.NoColorSpace;
-  const mat = createManorSurfaceMaterial(sharedUniforms, {
+  mat = createManorSurfaceMaterial(sharedUniforms, {
     albedo,
     normal: flatTexture(128, 128, 255),
     roughness: flatTexture(150, 150, 150),
     ao: flatTexture(255, 255, 255),
     normalStrength: 0,
   });
+  mat.setHands = setHands;
   return mat;
 }
 
@@ -386,8 +397,17 @@ function lying(gun) {
   return g;
 }
 
+/** A model turned over and set down: `rot` in its own frame, `y` to bring its lowest point to the table. */
+function resting(object, rot, y) {
+  object.rotation.set(...rot);
+  object.position.y = y;
+  const g = new THREE.Group();
+  g.add(object);
+  return g;
+}
+
 /** `places`: { id: { pos, rotY } } moves an item from its usual spot. */
-export function buildItems(materials, sharedUniforms, candleSource, places = {}) {
+export function buildItems(materials, sharedUniforms, candleSource, places = {}, { full = false } = {}) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
   const defs = [
     {
@@ -426,6 +446,7 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {})
       id: 'watch', name: 'Pocket watch',
       text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
       onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel stopped the hour the door shut. The letter calls it the only honest clock in the house.'),
+      setHands: faceMat.setHands,
       object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
       view: { yaw: 0, pitch: 1.25 },
     },
@@ -474,6 +495,33 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {})
       object: buildTonic(materials), place: { pos: [4.95, 0.668, -1.94], rotY: 0.4 }, view: { yaw: 0.4, pitch: 0.2 },
     },
   ];
+  if (full) defs.push(
+    {
+      id: ITEM.winch_crank, name: 'Iron crank',
+      text: 'A crank with a square end and a grip worn to the shape of one man\'s hand. It has been carried a long way from whatever it turned.',
+      object: buildCrank(materials), view: { yaw: 0.5, pitch: 0.4 },
+    },
+    {
+      id: ITEM.crystal_prism, name: 'Cut crystal',
+      text: 'A pear of old crystal, heavy and very clear. Hold it to a window and it hands the light on, bent.',
+      object: resting(buildPrism(materials), [0, 0, 1.42], 0.029), view: { yaw: 0.4, pitch: 0.2 },
+    },
+    {
+      id: ITEM.escapement_wheel, name: 'Escapement wheel',
+      text: 'The last wheel of a great clock, the one that lets the hours out one at a time. Its teeth are hooked like claws.',
+      object: buildEscapementWheel(materials), view: { yaw: 0.3, pitch: 0.2 },
+    },
+    {
+      id: ITEM.chime_clapper, name: 'Bell clapper',
+      text: 'An iron tongue out of a bell, bright at the end where it has spoken. It is cold from the water.',
+      object: buildClapper(materials), view: { yaw: 0.4, pitch: 0.2 },
+    },
+    {
+      id: ITEM.hare_signet_key, name: 'Hare signet key',
+      text: 'A heavy brass key. The bow is a leaping hare, and the house\'s seal is cut into the end of the shaft.',
+      object: buildSignetKey(materials), view: { yaw: 0.3, pitch: 0.2 },
+    },
+  );
   for (const def of defs) {
     if (places[def.id]) def.place = places[def.id];
     if (!def.place) continue;

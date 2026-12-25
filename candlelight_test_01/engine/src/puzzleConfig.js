@@ -6,7 +6,7 @@
 /** The box's four-digit code: the time the pocket watch stopped (11:47). */
 export const CODE = '1147';
 
-/** 'demo': the brass key opens the hall's front door and that is the end. 'full' (Prompt 7, or ?campaign=full): it opens the west door. */
+/** 'demo': the brass key opens the hall's front door and that is the end. 'full' (?mode=full): it opens the west door, and the front door wants another key. */
 export const CAMPAIGN_MODE = 'demo';
 
 /** Item ids (the `id` of an item def in items.js). */
@@ -17,6 +17,11 @@ export const ITEM = {
   letter: 'letter',
   watch: 'watch',
   masonKey: 'mason_key',
+  winch_crank: 'winch_crank',
+  crystal_prism: 'crystal_prism',
+  escapement_wheel: 'escapement_wheel',
+  chime_clapper: 'chime_clapper',
+  hare_signet_key: 'hare_signet_key',
 };
 
 /** Things in the room that items can be used on. */
@@ -27,6 +32,13 @@ export const TARGET = {
   westDoor: 'west-door',
   slate: 'target_slate',
   mold: 'hare-mold',
+  winch: 'target_winch',
+  heliostat: 'target_heliostat',
+  bell_low: 'bell_low',
+  bell_mid: 'bell_mid',
+  bell_high: 'bell_high',
+  portal_gi: 'portal_gi',
+  cradle: 'target_cradle',
 };
 
 /**
@@ -50,6 +62,9 @@ export const CLUE = {
   workman_fled: 'workman-fled',
   atelier_slate: 'atelier-slate',
   mold_seam: 'mold-seam',
+  chime_order: 'chime-order',
+  cistern_plaques: 'cistern-plaques',
+  midnight_truth: 'midnight-truth',
 };
 
 export function announceClue(id, title, text) {

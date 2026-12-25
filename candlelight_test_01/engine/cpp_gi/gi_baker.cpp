@@ -90,6 +90,7 @@ struct Triangle {
     Vec3 direct_irrad{0, 0, 0};
     Vec3 indirect_irrad{0, 0, 0};
     Vec3 total_radiance{0, 0, 0};
+    Vec3 emit{0, 0, 0}; // what it gives off by itself: only the sky behind the glasshouse's panes
     // Dedicated dynamic hearth GI channel (Zone B fireplace 4-bounce irradiance)
     float hearth_direct = 0.0f;
     float hearth_indirect = 0.0f;
@@ -315,11 +316,29 @@ struct MoonSlit {
     }
 };
 
+/** Moonlight through a glasshouse: every ray that leaves the room by its roof, or by its west wall above the sill, sees the moon. */
+struct MoonGlass {
+    bool on = false;
+    Vec3 dir, flux, sky, lo, hi;
+    float sill = 1.0f;
+    /** Metres from p back to the glass, or -1 when that way out is wall. */
+    float glass(const Vec3& p) const {
+        if (!on || p.x < lo.x || p.x > hi.x || p.z < lo.z || p.z > hi.z) return -1.0f;
+        const Vec3 d = dir * -1.0f;
+        float tx = d.x < 0 ? (lo.x - p.x) / d.x : 1e9f, ty = (hi.y - p.y) / d.y;
+        float tz = d.z < 0 ? (lo.z - p.z) / d.z : d.z > 0 ? (hi.z - p.z) / d.z : 1e9f;
+        float t = std::min(tx, std::min(ty, tz));
+        if (t == tz || (t == tx && p.y + d.y * t < sill)) return -1.0f;
+        return t;
+    }
+};
+
 struct SceneLights {
     std::vector<CandleLight> zone_a_candles;
     std::vector<CandleLight> all_static;
     std::vector<CandleLight> hearth;
     MoonSlit moon;
+    MoonGlass glass;
 };
 
 // Parse all Zone A, Zone B, and Zone C emitters from scene_spec.json
@@ -670,7 +689,7 @@ std::vector<Room> load_rooms(const std::string& s) {
     return out;
 }
 
-/** Wing 2's emitters. Unlike Wing 1's they are baked at the strength the engine draws them at. */
+/** The emitters of Wings 2 and 3. Unlike Wing 1's they are baked at the strength the engine draws them at. */
 void load_wing2_lights(const std::string& s, SceneLights& lights) {
     auto fires = [&](const std::string& zone, const std::string& until, bool hearth) {
         size_t p = s.find("\"" + zone + "\""), end = until.empty() ? s.size() : s.find("\"" + until + "\"", p);
@@ -689,7 +708,20 @@ void load_wing2_lights(const std::string& s, SceneLights& lights) {
     };
     fires("zone_d_lights", "zone_e_lights", false);
     fires("zone_e_lights", "zone_f_lights", true);
-    fires("zone_f_lights", "", false);
+    fires("zone_f_lights", "zone_g_lights", false);
+    fires("zone_g_lights", "zone_h_lights", false);
+    fires("zone_h_lights", "zone_i_lights", false);
+    fires("zone_i_lights", "", false);
+    if (size_t q = s.find("\"moon_glass\""), w; q != std::string::npos) {
+        MoonGlass& k = lights.glass;
+        Vec3 rgb;
+        k.on = parse_vec3_after(s, q, "\"dir\"", k.dir, w) && parse_vec3_after(s, q, "\"rgb\"", rgb, w);
+        k.dir = normalize(k.dir);
+        k.sill = parse_float_near(s, q, "\"sill\"", 1.0f, 700);
+        k.flux = rgb * (3.2f * parse_float_near(s, q, "\"power\"", 0.4f, 700));
+        k.sky = rgb * parse_float_near(s, q, "\"sky\"", 0.05f, 700);
+        for (const Room& r : load_rooms(s)) if (r.id == "zone_h") { k.lo = r.lo; k.hi = r.hi; }
+    }
     size_t m = s.find("\"moon_slit\""), e;
     if (m == std::string::npos) return;
     MoonSlit& k = lights.moon;
@@ -755,6 +787,47 @@ bool load_obj_proxy(const std::string& path, const std::string& manifest, std::v
     }
     std::cout << "[C++20 GI Baker] " << path << ": " << tris.size() - before << " triangles\n";
     return true;
+}
+
+/** A Wing 3 room: its shell, and what is big enough to matter in it. */
+void build_wing3_shell(const Room& r, const MoonGlass& glass, std::vector<Triangle>& tris) {
+    const Vec3 stone{0.38f, 0.34f, 0.27f}, basalt{0.11f, 0.105f, 0.10f}, paving{0.26f, 0.225f, 0.17f}, iron{0.10f, 0.085f, 0.07f}, wood{0.17f, 0.10f, 0.06f};
+    const bool g = r.id == "zone_g", h = r.id == "zone_h";
+    const float x0 = r.lo.x, x1 = r.hi.x, z0 = r.lo.z, z1 = r.hi.z, top = r.wall_h;
+    const int nx = static_cast<int>((x1 - x0) / 0.4f), nz = static_cast<int>((z1 - z0) / 0.4f), ny = static_cast<int>(top / 0.4f);
+    auto pane = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 d, int u, int v) { // glass: next to no albedo, and the night sky behind it
+        size_t from = tris.size();
+        add_quad_grid(tris, a, b, c, d, u, v, {0.04f, 0.04f, 0.04f});
+        for (size_t i = from; i < tris.size(); ++i) tris[i].emit = glass.sky;
+    };
+    add_quad_grid(tris, {x0, 0, z1}, {x1, 0, z1}, {x1, 0, z0}, {x0, 0, z0}, nx, nz, h ? basalt : paving);
+    if (h) {
+        add_quad_grid(tris, {x0, 0, z1}, {x0, 0, z0}, {x0, glass.sill, z0}, {x0, glass.sill, z1}, nz, 3, stone);
+        pane({x0, glass.sill, z1}, {x0, glass.sill, z0}, {x0, top, z0}, {x0, top, z1}, nz, ny - 2);
+        pane({x0, top, z0}, {x1, top, z0}, {x1, top, z1}, {x0, top, z1}, nx, nz);
+    } else add_quad_grid(tris, {x0, 0, z1}, {x0, 0, z0}, {x0, top, z0}, {x0, top, z1}, nz, ny, stone);
+    add_quad_grid(tris, {x1, 0, z0}, {x1, 0, z1}, {x1, top, z1}, {x1, top, z0}, nz, ny, stone);
+    add_quad_grid(tris, {x0, 0, z0}, {x1, 0, z0}, {x1, top, z0}, {x0, top, z0}, nx, ny, stone);
+    add_quad_grid(tris, {x1, 0, z1}, {x0, 0, z1}, {x0, top, z1}, {x1, top, z1}, nx, ny, stone);
+    if (g) { // the ceiling stops at the cupola, which goes up two metres more
+        const float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, R = 2.1f, H = r.hi.y;
+        auto lid = [&](float a, float b, float c, float d) { add_quad_grid(tris, {a, top, c}, {b, top, c}, {b, top, d}, {a, top, d}, std::max(2, int((b - a) / 0.5f)), std::max(2, int((d - c) / 0.5f)), stone); };
+        lid(x0, cx - R, z0, z1); lid(cx + R, x1, z0, z1); lid(cx - R, cx + R, z0, cz - R); lid(cx - R, cx + R, cz + R, z1);
+        add_quad_grid(tris, {cx - R, H, cz - R}, {cx + R, H, cz - R}, {cx + R, H, cz + R}, {cx - R, H, cz + R}, 8, 8, stone);
+        add_quad_grid(tris, {cx - R, top, cz + R}, {cx - R, top, cz - R}, {cx - R, H, cz - R}, {cx - R, H, cz + R}, 8, 4, stone);
+        add_quad_grid(tris, {cx + R, top, cz - R}, {cx + R, top, cz + R}, {cx + R, H, cz + R}, {cx + R, H, cz - R}, 8, 4, stone);
+        add_quad_grid(tris, {cx - R, top, cz - R}, {cx + R, top, cz - R}, {cx + R, H, cz - R}, {cx - R, H, cz - R}, 8, 4, stone);
+        add_quad_grid(tris, {cx + R, top, cz + R}, {cx - R, top, cz + R}, {cx - R, H, cz + R}, {cx + R, H, cz + R}, 8, 4, stone);
+        for (float sx : {-1.0f, 1.0f}) for (float sz : {-1.0f, 1.0f}) add_box(tris, {cx + sx * 2.55f - 0.27f, 0, cz + sz * 2.20f - 0.27f}, {cx + sx * 2.55f + 0.27f, top, cz + sz * 2.20f + 0.27f}, stone);
+        add_box(tris, {-3.10f, 0.0f, -18.38f}, {-0.50f, 2.9f, -17.75f}, iron);
+    } else if (h) {
+        add_box(tris, {-13.15f, 0.80f, -13.45f}, {-12.10f, 0.88f, -12.35f}, wood);
+        add_box(tris, {-11.90f, 0.0f, -17.05f}, {-9.02f, 0.34f, -15.50f}, basalt);
+    } else {
+        add_quad_grid(tris, {x0, top, z0}, {x1, top, z0}, {x1, top, z1}, {x0, top, z1}, nx, nz, stone);
+        add_box(tris, {6.72f, 0.0f, -15.37f}, {7.38f, 1.0f, -14.71f}, stone);
+        add_box(tris, {x1 - 0.40f, 0.0f, -16.60f}, {x1, 2.6f, -12.60f}, wood);
+    }
 }
 
 /** A Wing 2 room as a closed box (every door shut) with its big furniture. Only used when there is no proxy for it. */
@@ -861,8 +934,9 @@ int main(int argc, char** argv) {
         const auto manifest_path = spec_dir / "../../textures/material_manifest.json";
         const std::string manifest = std::filesystem::exists(manifest_path) ? read_text(manifest_path.string()) : "";
         for (const Room& r : rooms) {
-            if (r.lo.x >= -3.81f) continue; // Wing 1 keeps its hand-built shell
-            if (!load_obj_proxy(proxies + "/" + r.id + "_gi.obj", manifest, bvh.tris)) build_wing2_shell(r, bvh.tris);
+            if (r.id <= "zone_c") continue; // Wing 1 keeps its hand-built shell
+            if (load_obj_proxy(proxies + "/" + r.id + "_gi.obj", manifest, bvh.tris)) continue;
+            if (r.id <= "zone_f") build_wing2_shell(r, bvh.tris); else build_wing3_shell(r, lights.glass, bvh.tris);
         }
     }
     bvh.build();
@@ -914,8 +988,10 @@ int main(int argc, char** argv) {
             }
             irrad += sum / static_cast<float>(N);
         }
+        if (float t = lights.glass.glass(origin), c = -dot(tr.normal, lights.glass.dir); t > 0.05f && c > 0.0f
+            && !bvh.occluded(Ray(origin, lights.glass.dir * -1.0f), t - 0.05f)) irrad += lights.glass.flux * c;
         tr.direct_irrad = irrad;
-        tr.total_radiance = tr.albedo * irrad * INV_PI;
+        tr.total_radiance = tr.albedo * irrad * INV_PI + tr.emit;
         total_direct_energy += static_cast<double>(tr.area * (irrad.x + irrad.y + irrad.z) / 3.0f);
 
         // Dedicated Hearth Fire Direct Channel
@@ -993,7 +1069,7 @@ int main(int argc, char** argv) {
     }
 
     for (auto& tr : bvh.tris) {
-        tr.total_radiance = tr.albedo * (tr.direct_irrad + tr.indirect_irrad) * INV_PI;
+        tr.total_radiance = tr.albedo * (tr.direct_irrad + tr.indirect_irrad) * INV_PI + tr.emit;
         float avg_alb = (tr.albedo.x * 0.55f + tr.albedo.y * 0.35f + tr.albedo.z * 0.10f);
         tr.hearth_radiance = avg_alb * (tr.hearth_direct + tr.hearth_indirect) * INV_PI;
     }

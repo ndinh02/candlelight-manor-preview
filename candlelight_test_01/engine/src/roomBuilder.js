@@ -140,7 +140,7 @@ function buildVaultLunette(W, H, HApex, zPos, flipNormal) {
 /**
  * Builds the entire Grand Baroque Frescoed Hall scene group and returns collision/VPL surfaces.
  */
-export function buildGrandChamber(materials) {
+export function buildGrandChamber(materials, { northDoor = null } = {}) { // `northDoor`: portal_ag, when there is a room behind the tall doors
   const group = new THREE.Group();
   group.name = 'GrandBaroqueHall';
 
@@ -206,7 +206,11 @@ export function buildGrandChamber(materials) {
     makeSideWallPanel(side, -8.60, -9.80, 2.58, H);  // Transom above doorway
   }
   // North Wall (Z = -11.40, facing +Z)
-  makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
+  if (!northDoor) makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
+  else for (const [x0, x1, y0] of [[-W, northDoor.lo, 0], [northDoor.lo, northDoor.hi, northDoor.height], [northDoor.hi, W, 0]]) {
+    const uv = makeWall(x1 - x0, H - y0, 1, 1, [(x0 + x1) / 2, (y0 + H) / 2, -L], 0).geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 + W + uv.getX(i) * (x1 - x0)) / W, (y0 + uv.getY(i) * (H - y0)) / H);
+  }
   // South Wall (Z = 0, facing -Z)
   makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, 0], Math.PI);
 
@@ -282,7 +286,7 @@ export function buildGrandChamber(materials) {
   const doorFrameTop = new THREE.Mesh(makeBox(2.24, 0.24, 0.22, 0.5, 0.5), materials.stuccoTrim);
   doorFrameTop.position.set(0, 3.36, -L + 0.11);
   group.add(doorFrameTop);
-  for (const sx of [-0.46, 0.46]) {
+  if (!northDoor) for (const sx of [-0.46, 0.46]) {
     const leaf = new THREE.Mesh(makeBox(0.88, 3.24, 0.10, 0.45, 0.35), materials.shutteredWood);
     leaf.position.set(sx, 1.62, -L + 0.06);
     group.add(leaf);

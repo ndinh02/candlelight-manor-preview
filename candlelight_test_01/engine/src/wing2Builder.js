@@ -10,7 +10,7 @@ import { makeReliefTexture } from './portraitMask.js';
  * Every measurement that another system also needs (rooms, doorways, lights) comes from scene_spec.json.
  */
 
-function boxGeo(w, h, d, u = 0.55) {
+export function boxGeo(w, h, d, u = 0.55) {
   const geo = new THREE.BoxGeometry(w, h, d);
   const { uv, position: pos, normal: n } = geo.attributes;
   for (let i = 0; i < pos.count; i++) {
@@ -21,33 +21,33 @@ function boxGeo(w, h, d, u = 0.55) {
   }
   return geo;
 }
-function box(parent, w, h, d, pos, mat, rot = null, u = 0.55) {
+export function box(parent, w, h, d, pos, mat, rot = null, u = 0.55) {
   const m = new THREE.Mesh(boxGeo(w, h, d, u), mat);
   m.position.set(...pos);
   if (rot) m.rotation.set(...rot);
   parent.add(m);
   return m;
 }
-function cyl(parent, r0, r1, h, pos, mat, rot = null, seg = 18) {
+export function cyl(parent, r0, r1, h, pos, mat, rot = null, seg = 18) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, seg), mat);
   m.position.set(...pos);
   if (rot) m.rotation.set(...rot);
   parent.add(m);
   return m;
 }
-function ball(parent, r, scale, pos, mat, rot = [0, 0, 0], seg = 20) {
+export function ball(parent, r, scale, pos, mat, rot = [0, 0, 0], seg = 20) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mat);
   m.scale.set(...scale); m.position.set(...pos); m.rotation.set(...rot);
   parent.add(m);
   return m;
 }
-function lathe(parent, pts, pos, mat, seg = 28) {
+export function lathe(parent, pts, pos, mat, seg = 28) {
   const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
   m.position.set(...pos);
   parent.add(m);
   return m;
 }
-function group(parent, name, pos = [0, 0, 0], rotY = 0) {
+export function group(parent, name, pos = [0, 0, 0], rotY = 0) {
   const g = new THREE.Group();
   g.name = name; g.position.set(...pos); g.rotation.y = rotY;
   parent.add(g);
@@ -71,7 +71,7 @@ function panelGeo(axis, at, a0, a1, y0, y1, face, metres) {
   return g;
 }
 /** A wall with its doorways cut out. `doors`: [{ lo, hi, height }]. */
-function wall(parent, mat, axis, at, a0, a1, height, face, doors = [], metres = 1.8) {
+export function wall(parent, mat, axis, at, a0, a1, height, face, doors = [], metres = 1.8) {
   const parts = [];
   let from = a0;
   for (const d of [...doors].sort((p, q) => p.lo - q.lo)) {
@@ -83,7 +83,7 @@ function wall(parent, mat, axis, at, a0, a1, height, face, doors = [], metres = 
   parent.add(m);
   return m;
 }
-function flat(parent, mat, [x0, x1], [z0, z1], y, up, metres) {
+export function flat(parent, mat, [x0, x1], [z0, z1], y, up, metres) {
   const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / metres, uv.getY(i) * (z1 - z0) / metres);
@@ -94,7 +94,7 @@ function flat(parent, mat, [x0, x1], [z0, z1], y, up, metres) {
   return m;
 }
 
-function flame(parent, pos, m, s = 1) {
+export function flame(parent, pos, m, s = 1) {
   const f = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 12), m.warmEmitter);
   f.scale.set(0.62 * s, 1.75 * s, 0.62 * s);
   f.position.set(...pos);
@@ -107,7 +107,7 @@ function flame(parent, pos, m, s = 1) {
 // =====================================================================================================================
 const SWING = 1.75; // radians: a hundred degrees, back against the wall
 /** Which way each leaf turns, so that it swings into the room beyond. */
-const TURN = { portal_ad: -1, portal_de: -1, portal_df: -1, portal_ef: 1, portal_dg: 1 };
+const TURN = { portal_ad: -1, portal_de: -1, portal_df: -1, portal_ef: 1, portal_dg: 1, portal_fh: 1 };
 
 /**
  * An oak door hung in the thickness of the wall, with its frame. The hinge is on the doorway's low edge.
@@ -180,7 +180,7 @@ export function buildOakDoor(m, portal, { iron = false, bolt = 0 } = {}) {
 
   const ease = (t) => t * t * (3 - 2 * t);
   return {
-    group: g, pivot, leaf, frame,
+    group: g, pivot, leaf, leaves: [leaf], frame,
     setOpen(t) { pivot.rotation.y = ease(Math.min(1, Math.max(0, t))) * SWING * (TURN[portal.id] ?? 1); },
     setRattle(d, turn) { leaf.position.x = d; for (const r of rings) r.rotation.x = turn * 0.9; },
     setBolt(t) { if (slide) slide.position.z = -0.10 * t; },

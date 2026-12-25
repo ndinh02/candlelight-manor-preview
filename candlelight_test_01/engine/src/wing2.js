@@ -17,22 +17,27 @@ const TEXT = {
   unbolted: 'The bolt slides back. The way through stays open now.',
   rotunda: 'Iron, and locked. The keyhole is cut for a plain, heavy key.',
   rotundaKey: 'The key turns. The door does not: something heavy is leaning on the other side.',
+  masonKey: 'The iron key turns twice. The lock was oiled not long ago.',
+  barred: 'Shut fast. Something lies across them on the other side.',
+  unbarred: 'The bar comes up out of its cradles.',
   sealed: 'Ledger sealed.',
 };
 
-const DOOR_NAMES = { portal_ad: 'West door', portal_de: 'Steward\'s door', portal_df: 'Atelier door', portal_ef: 'Bolted door', portal_dg: 'Iron-bound door' };
+const DOOR_NAMES = { portal_ad: 'West door', portal_de: 'Steward\'s door', portal_df: 'Atelier door', portal_ef: 'Bolted door', portal_dg: 'Iron-bound door', portal_fh: 'Garden door', portal_ag: 'Tall doors', portal_gh: 'Glazed doors', portal_gi: 'Bronze door', portal_bi: 'Bookcase' };
 
 /** The hinged doors, built before the collision map so that physics can know about them. */
-export function buildDoors(spec, materials) {
+export function buildDoors(spec, materials, wing3 = null) { // `wing3`: its own four doors, already built
   const doors = new Map();
   for (const p of spec.portals) {
-    if (!DOOR_NAMES[p.id]) continue;
-    doors.set(p.id, buildOakDoor(materials, p, { iron: p.id === 'portal_dg', bolt: p.id === 'portal_ef' ? 1 : 0 }));
+    if (wing3?.has(p.id)) { doors.set(p.id, wing3.get(p.id)); continue; }
+    if (!DOOR_NAMES[p.id] || (p.rooms[1] > 'zone_f' && !wing3 && p.id !== 'portal_dg')) continue;
+    doors.set(p.id, buildOakDoor(materials, p, { iron: p.id === 'portal_dg', bolt: ['portal_ef', 'portal_fh'].includes(p.id) ? 1 : 0 }));
   }
   return doors;
 }
 
-export function createWing2({ rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere }) {
+export function createWing2({ rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere, full = false }) {
+  const wing3 = { relicLine: () => '', bookcaseLine: () => '' }; // main.js fills these in when there is a Wing 3
   const mine = progress.wing2;
   const say = puzzle.say;
   const at = (id, y = 1.1) => { const p = portals.portals.get(id); const mid = (p.lo + p.hi) / 2; return p.axis === 'x' ? [p.wall, y, mid] : [mid, y, p.wall]; };
@@ -50,7 +55,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   function setDoor(id, state, { instant = false } = {}) {
     if (!portals.setState(id, state)) return false;
     progress.portals[id] = state === 'open' && portals.portals.get(id).safe_seal ? 'closed' : state;
-    if (id === 'portal_ef') doors.get(id).setBolt(state === 'bolted' ? 0 : 1);
+    doors.get(id)?.setBolt(state === 'bolted' ? 0 : 1);
     if (instant && doors.has(id)) { swing.set(id, state === 'open' ? 1 : 0); pose(id); retarget(id); }
     puzzle.save();
     return true;
@@ -73,12 +78,15 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
     else if (state === 'closed') open(id);
     else if (id === 'portal_ad') locked(id, TEXT.west);
     else if (id === 'portal_dg') locked(id, TEXT.rotunda);
-    else if (id === 'portal_ef') {
-      if (portals.room() !== portals.portals.get(id).unboltSide) locked(id, TEXT.boltedFar);
+    else if (id === 'portal_gi') locked(id, wing3.relicLine());
+    else if (id === 'portal_bi') say(wing3.bookcaseLine());
+    else { // bolted or barred from one side
+      const bar = id === 'portal_ag';
+      if (portals.room() !== portals.portals.get(id).unboltSide) locked(id, bar ? TEXT.barred : TEXT.boltedFar);
       else {
-        sound.play('door-bolt', { pos: at(id, 1.42) });
-        say(TEXT.unbolted);
-        puzzle.tween(0.45, (t) => doors.get(id).setBolt(t), () => open(id));
+        sound.play('door-bolt', { pos: at(id, 1.42), pitch: bar ? 0.6 : 1 });
+        say(bar ? TEXT.unbarred : TEXT.unbolted);
+        puzzle.tween(bar ? 1.4 : 0.45, (t) => doors.get(id).setBolt(t), () => open(id));
       }
     }
     return true;
@@ -88,14 +96,20 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
       name: DOOR_NAMES[id], targetId: id === 'portal_ad' ? TARGET.westDoor : id, text: '', view: { yaw: 0.4, pitch: 0.2 },
       get verb() {
         const { state } = portals.portals.get(id);
-        if (state === 'bolted' && portals.room() === portals.portals.get(id).unboltSide) return 'Draw the bolt';
+        if (state === 'bolted' && portals.room() === portals.portals.get(id).unboltSide) return id === 'portal_ag' ? 'Lift the bar' : 'Draw the bolt';
         return { open: 'Close', closed: 'Open' }[state] ?? 'Inspect';
       },
       activate: () => use(id),
     });
-    physics.addSolidMover(door.leaf);
+    for (const l of door.leaves) physics.addSolidMover(l);
   }
-  puzzle.addRules(ITEM.masonKey, { portal_dg() { sound.play('key-turn', { pos: at('portal_dg') }); say(TEXT.rotundaKey, 5000); return true; } });
+  puzzle.addRules(ITEM.masonKey, {
+    portal_dg() {
+      sound.play('key-turn', { pos: at('portal_dg') });
+      if (!full) say(TEXT.rotundaKey, 5000); else { say(TEXT.masonKey); setDoor('portal_dg', 'closed'); open('portal_dg'); }
+      return true;
+    },
+  });
 
   // ------------------------------------------------------------------------------------------------------ cloister
   const { d, e, f } = rooms;
@@ -203,7 +217,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   for (const id of doors.keys()) {
     const saved = progress.portals[id];
     if (saved) portals.setState(id, saved);
-    if (id === 'portal_ef') doors.get(id).setBolt(portals.portals.get(id).state === 'bolted' ? 0 : 1);
+    doors.get(id).setBolt(portals.portals.get(id).state === 'bolted' ? 0 : 1);
     swing.set(id, portals.portals.get(id).state === 'open' ? 1 : 0);
     pose(id);
     retarget(id);
@@ -211,10 +225,11 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
 
   const slit = spec.zone_f_lights.moon_slit;
   const slitDir = new THREE.Vector3(...slit.dir).normalize();
+  const glass = spec.zone_h_lights.moon_glass, glassDir = new THREE.Vector3(...glass.dir).normalize();
   let room = null;
 
   /** `walking`: the player is on their feet. `moonBusy`: a world event has the moonlight just now. */
-  function update(dt, { x, z, walking, moonBusy, torch }) {
+  function update(dt, { x, z, walking, moonBusy, moonLevel = 1, torch }) {
     for (const [id, was] of swing) {
       const want = portals.portals.get(id).state === 'open' ? 1 : 0;
       if (was === want) continue;
@@ -234,13 +249,16 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
       if (now === 'zone_e' && walking && !mine.safeSeen) { mine.safeSeen = true; puzzle.save(); sound.play('sting-safe-room'); }
     }
     if (!moonBusy) {
-      const on = portals.visible.has('zone_f');
-      sharedUniforms.uMoonEnabled.value = on ? slit.power : 0;
-      if (on) {
-        sharedUniforms.uMoonOrigin.value.set(...slit.pos);
-        sharedUniforms.uMoonDir.value.copy(slitDir);
-        sharedUniforms.uMoonExtent.value.set(slit.half_width, slit.half_height, slit.reach);
-        sharedUniforms.uMoonBars.value = 0;
+      // One moon at a time: the glasshouse's (also seen from the rotunda), or the crack in the atelier's shutter.
+      const near = (id) => (portals.visible.has(id) ? portals.depthOf.get(id) : Infinity);
+      const slitAt = near('zone_f'), glassAt = near('zone_h'), u = sharedUniforms;
+      u.uMoonEnabled.value = glassAt <= slitAt && glassAt < Infinity ? glass.power * moonLevel : slitAt < Infinity ? slit.power : 0;
+      if (glassAt <= slitAt) { u.uMoonDir.value.copy(glassDir); u.uMoonBars.value = 2; }
+      else {
+        u.uMoonOrigin.value.set(...slit.pos);
+        u.uMoonDir.value.copy(slitDir);
+        u.uMoonExtent.value.set(slit.half_width, slit.half_height, slit.reach);
+        u.uMoonBars.value = 0;
       }
     }
     if (slateClue.update({ ...torch, dt })) {
@@ -249,7 +267,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   }
 
   return {
-    update, setDoor, openBy, rattle, doors, slateClue,
+    update, setDoor, openBy, rattle, doors, slateClue, wing3,
     state: () => ({ ...JSON.parse(JSON.stringify(mine)), ledger: progress.ledger, slate: slateClue.state(), swing: Object.fromEntries(swing) }),
   };
 }
