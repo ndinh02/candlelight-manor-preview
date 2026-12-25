@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Props of the escape puzzle, all from primitives and the room's own materials:

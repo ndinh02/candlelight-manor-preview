@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { createExamineGlowMaterial } from './shaders.js';
 
 /**
@@ -251,8 +251,8 @@ export function createExaminer(renderer, sharedUniforms) {
       if (src && src.material === copy.material) stats.sameMaterial++;
       const g = copy.geometry;
       stats.triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
-      const shader = copy.material.fragmentShader ?? '';
-      const kind = shader.includes('uStudio') ? 'studio-aware' : 'NOT studio-aware';
+      const aware = copy.material.isManorPhysical || (copy.material.fragmentShader ?? '').includes('uStudio');
+      const kind = aware ? 'studio-aware' : 'NOT studio-aware';
       if (!stats.materials.includes(kind)) stats.materials.push(kind);
     }
     return stats;

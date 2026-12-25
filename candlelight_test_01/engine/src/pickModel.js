@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * A small brass lock pick (ring handle, thin shaft, hooked tip), built from primitives.

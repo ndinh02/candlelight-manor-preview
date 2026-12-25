@@ -133,7 +133,7 @@ export function createPanel(root, api) {
     const n = api.sound.loadedCount();
     soundNote.textContent = n
       ? `${n} sound${n === 1 ? '' : 's'} connected.`
-      : 'No audio files yet. See engine/audio/README.md to add some.';
+      : 'No audio files yet. See audio/README.md to add some.';
   });
 
   const reset = el('button', { type: 'button', class: 'cp-reset', text: 'Reset everything' });

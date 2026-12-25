@@ -1,14 +1,23 @@
 {
-  "name": "engine",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "candlelight-manor-engine",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Candlelight Manor: WebGL2 first-person horror engine",
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "copy-basis": "node scripts/copy-basis.mjs",
+    "predev": "npm run copy-basis",
+    "dev": "vite",
+    "prebuild": "npm run copy-basis",
+    "build": "vite build",
+    "preview": "vite preview"
   },
-  "keywords": [],
-  "type": "commonjs",
   "dependencies": {
-    "three": "^0.170.0"
+    "meshoptimizer": "^1.3.0",
+    "three": "^0.170.0",
+    "three-mesh-bvh": "^0.8.3"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
   }
 }

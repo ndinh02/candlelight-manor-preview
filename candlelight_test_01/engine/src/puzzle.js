@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { CODE, ITEM, TARGET, EVENT, CLUE, announceClue } from './puzzleConfig.js';
 import { buildDrawer, DESK } from './puzzleProps.js';
 

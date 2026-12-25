@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Hover, highlight and zoom. Anything in the scene with `userData.examine = { name, text }` is
@@ -82,7 +82,8 @@ function createOutline(renderer, opaqueHDR) {
   const size = new THREE.Vector2();
   const clear = new THREE.Color();
 
-  return function draw(scene, camera, root, amount) {
+  /** Before the viewmodel pass clears the depth buffer. */
+  function drawMask(scene, camera, root) {
     renderer.getDrawingBufferSize(size);
     if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
     maskMat.uniforms.uSize.value.set(opaqueHDR.width, opaqueHDR.height);
@@ -99,14 +100,18 @@ function createOutline(renderer, opaqueHDR) {
     scene.overrideMaterial = null;
     camera.layers.mask = prevLayers;
     root.traverse((o) => o.layers.disable(MASK_LAYER));
+    renderer.setClearColor(clear, prevAlpha);
+  }
 
+  function drawEdge(amount) {
+    renderer.getDrawingBufferSize(size);
     const pr = renderer.getPixelRatio();
     edgeMat.uniforms.uTexel.value.set(pr / size.x, pr / size.y);
     edgeMat.uniforms.uAmount.value = amount;
     renderer.setRenderTarget(null);
-    renderer.setClearColor(clear, prevAlpha);
     renderer.render(quadScene, quadCam);
-  };
+  }
+  return { mask, drawMask, drawEdge };
 }
 
 function el(tag, cls, text) {
@@ -120,7 +125,7 @@ export function createInteraction({
   renderer, camera, canvas, scene, opaqueHDR, hud, examiner, sound,
   isBagOpen, onTake, ignore,
 }) {
-  const drawOutline = createOutline(renderer, opaqueHDR);
+  const outline = createOutline(renderer, opaqueHDR);
   const layer = el('div', 'ix');
   const label = el('div', 'ix-label');
   const labelName = el('strong');
@@ -434,11 +439,18 @@ export function createInteraction({
     updateLabel();
   }
 
-  function render(dt) {
+  /** Returns the outline's mask, for the viewmodel pass to cut the hand out of, or null when nothing is lit. */
+  function renderMask(dt) {
     const lit = hovered?.inReach && !examiner.isOpen();
     if (lit) outlineRoot = hovered.root;
     outlineAmount += ((lit ? 1 : 0) - outlineAmount) * (1 - Math.exp(-dt * 16));
-    if (outlineRoot && outlineAmount > 0.01) drawOutline(scene, camera, outlineRoot, outlineAmount);
+    if (!outlineRoot || outlineAmount <= 0.01) return null;
+    outline.drawMask(scene, camera, outlineRoot);
+    return outline.mask;
+  }
+
+  function render(dt) {
+    if (outlineRoot && outlineAmount > 0.01) outline.drawEdge(outlineAmount);
     examiner.render(dt);
   }
 
@@ -450,7 +462,7 @@ export function createInteraction({
     getHovered: () => hovered, update, render, examine, close,
     isExamining: examiner.isOpen,
     audit: () => examiner.audit(),
-    isHovering: () => !!hovered?.inReach,
+    renderMask, isHovering: () => !!hovered?.inReach,
     resetZoom: () => { zoomTarget = 1; },
     setHints: (on) => { hints = !!on; sinceGlint = 1; },
     getHints: () => hints,

@@ -1,6 +1,6 @@
 # Starter Procedural Audio Pack
 
-This directory contains a complete, zero-dependency starter audio pack generated procedurally by [`generate_starter_audio.mjs`](../../tools/generate_starter_audio.mjs) using pure Node.js 22 `Float32Array` DSP (22050 Hz, 16-bit PCM WAV — mono for SFX/ambiences, stereo for room reverb impulse responses).
+This directory contains a complete, zero-dependency starter audio pack generated procedurally by [`generate_starter_audio.mjs`](../tools/generate_starter_audio.mjs) using pure Node.js 22 `Float32Array` DSP (22050 Hz, 16-bit PCM WAV — mono for SFX/ambiences, stereo for room reverb impulse responses).
 
 It is intentionally kept separate from `sounds.json` so active engine work can proceed undisturbed.
 
@@ -21,7 +21,7 @@ Total size: **85 WAV files, ~3.90 MB** (under the 6 MB starter budget).
 Once Prompt 1 lands and you are ready to wire the starter pack into the runtime:
 
 ```bash
-cp candlelight_test_01/engine/audio/sounds.starter.json candlelight_test_01/engine/audio/sounds.json
+cp candlelight_test_01/audio/sounds.starter.json candlelight_test_01/audio/sounds.json
 ```
 
 Reload the page and click once to unlock `AudioContext`. Legacy `sound.js` loaders automatically pick up all 19 original events and ignore the extra events and `"reverbs"` block until the spatial audio upgrade reads them.
@@ -46,19 +46,19 @@ On a machine with `ffmpeg` installed:
 
 ```bash
 # Convert SFX and ambience WAVs (excluding starter/ir/) to Opus .ogg and .webm
-mkdir -p candlelight_test_01/engine/audio/prod/ir
-cp candlelight_test_01/engine/audio/starter/ir/*.wav candlelight_test_01/engine/audio/prod/ir/
+mkdir -p candlelight_test_01/audio/prod/ir
+cp candlelight_test_01/audio/starter/ir/*.wav candlelight_test_01/audio/prod/ir/
 
-for f in candlelight_test_01/engine/audio/starter/*.wav; do
+for f in candlelight_test_01/audio/starter/*.wav; do
   name="$(basename "$f" .wav)"
   case "$name" in
     ambience*|heartbeat-*|player-breath-tense) bitrate="64k" ;;
     *)                                         bitrate="48k" ;;
   esac
   ffmpeg -y -i "$f" -c:a libopus -b:a "$bitrate" -vbr on -application audio \
-    "candlelight_test_01/engine/audio/prod/${name}.ogg"
+    "candlelight_test_01/audio/prod/${name}.ogg"
   ffmpeg -y -i "$f" -c:a libopus -b:a "$bitrate" -vbr on -application audio -dash 1 \
-    "candlelight_test_01/engine/audio/prod/${name}.webm"
+    "candlelight_test_01/audio/prod/${name}.webm"
 done
 ```
 

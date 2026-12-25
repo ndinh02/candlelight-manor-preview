@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 // ============================================================================
 // 1. ERROR CAPTURE & DETERMINISTIC TEST HOOK SHELL (initialized before boot)

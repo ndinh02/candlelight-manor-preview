@@ -5,3 +5,5 @@ candlelight_test_01/audit_v1/
 candlelight_test_01/audit_v2/
 .DS_Store
 *.log
+candlelight_test_01/engine/dist/
+candlelight_test_01/engine/public/basis/

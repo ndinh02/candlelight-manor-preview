@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 /**
  * Builds the Grand Baroque Frescoed Hall (Zone A — matching IMG_2034.JPG)

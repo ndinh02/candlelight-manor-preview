@@ -1,6 +1,6 @@
 /**
  * Sound system. The app fires named events; which file plays for each is decided by
- * engine/audio/sounds.json. An event with no file is silent. See engine/audio/README.md.
+ * audio/sounds.json. An event with no file is silent. See audio/README.md.
  *
  * Native Web Audio only (no dependencies). Routing graph:
  *

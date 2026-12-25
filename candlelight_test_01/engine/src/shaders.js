@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 export const NUM_SPEC_CANDLES = 32;
 export const NUM_STUDY_LIGHTS = 11;
@@ -10,7 +10,9 @@ const COMMON_LIGHTING_GLSL = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 
+#ifndef PI // three's own <common> chunk defines it in the patched MeshPhysicalMaterials
 #define PI 3.14159265359
+#endif
 #define NUM_CANDLES ${NUM_SPEC_CANDLES}
 #define NUM_STUDY_LIGHTS ${NUM_STUDY_LIGHTS}
 
@@ -57,10 +59,14 @@ uniform float uStudyParlorGiScale;
 uniform vec3 uGiMin;
 uniform vec3 uGiMax;
 
-// Real-Time & Pre-Baked Key-Light Shadow Maps (3 samplers total -> <=15 units in surface shader)
+// Revolver muzzle flash: black except for the few hundredths of a second after a shot
+uniform vec3 uMuzzlePos;
+uniform vec3 uMuzzleCol;
+
+// Real-Time & Pre-Baked Key-Light Shadow Maps (2 samplers). Both static cube maps share one RGBA8 cube, 16 bits
+// of depth each: RG = Zone A chandelier (slot 0), BA = Zone C parlor pendant (slot 1).
 uniform float uShadowsEnabled;
-uniform samplerCube uShadowChandelier;
-uniform samplerCube uShadowParlor;
+uniform samplerCube uShadowCube;
 uniform sampler2D uShadowSpotAtlas; // left [0..0.5] = Hearth, right [0.5..1.0] = Handheld
 uniform mat4 uHearthShadowMat;
 uniform mat4 uHandShadowMat;
@@ -70,6 +76,10 @@ uniform vec3 uParlorShadowPos;
 
 float unpackDepth24(vec4 rgba) {
   return dot(rgba.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+}
+
+float unpackDepth16(vec4 t, float slot) {
+  return dot(slot < 0.5 ? t.rg : t.ba, vec2(1.0, 1.0 / 255.0));
 }
 
 float shadowIGN(vec2 p) {
@@ -88,7 +98,7 @@ const vec2 POISSON_9[9] = vec2[9](
   vec2( 0.246, -0.178)
 );
 
-float sampleCubeShadowPCF(samplerCube cubeMap, vec3 worldPos, vec3 N, vec3 lightPos, float farPlane, float baseRadius, float biasMeters) {
+float sampleCubeShadowPCF(float slot, vec3 worldPos, vec3 N, vec3 lightPos, float farPlane, float baseRadius, float biasMeters) {
   if (uShadowsEnabled < 0.5) return 1.0;
   vec3 pBias = worldPos + N * 0.024;
   vec3 L = pBias - lightPos;
@@ -110,7 +120,7 @@ float sampleCubeShadowPCF(samplerCube cubeMap, vec3 worldPos, vec3 N, vec3 light
     vec2 o = POISSON_9[i];
     vec2 rot = vec2(o.x * ca - o.y * sa, o.x * sa + o.y * ca) * rad;
     vec3 sDir = dir + T * rot.x + B * rot.y;
-    float storedD = unpackDepth24(texture(cubeMap, sDir));
+    float storedD = unpackDepth16(texture(uShadowCube, sDir), slot);
     lit += (curD <= storedD) ? 1.0 : 0.0;
   }
   return lit / 9.0;
@@ -157,7 +167,7 @@ float evalDebugKeyShadow(vec3 worldPos, vec3 N, float chShad, float handShad) {
     float hPcf = sampleSpotShadowPCF(uHearthShadowMat, vec2(0.0, 0.5), worldPos, N, uHearthShadowPos, 10.5, 0.0055, 0.028);
     keyS = mix(0.08, 1.0, hPcf);
   } else {
-    float pPcf = sampleCubeShadowPCF(uShadowParlor, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
+    float pPcf = sampleCubeShadowPCF(1.0, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
     keyS = mix(0.10, 1.0, pPcf);
   }
   if (uHandEnabled > 0.5) keyS *= handShad;
@@ -197,7 +207,7 @@ vec3 perturbNormal(vec3 worldPos, vec3 worldN, vec2 uv, vec3 mapN, float strengt
 }
 
 // GGX Normal Distribution Function
-float D_GGX(float NoH, float a) {
+float manorD_GGX(float NoH, float a) {
   float a2 = a * a;
   float d = (NoH * a2 - NoH) * NoH + 1.0;
   return a2 / (PI * d * d + 1e-6);
@@ -241,7 +251,7 @@ void evalPointBRDF(
   float VoH = max(dot(V, H), 0.0);
 
   float a = max(0.038, roughness * roughness);
-  float D = D_GGX(NoH, a);
+  float D = manorD_GGX(NoH, a);
   float Vis = V_SmithGGX(NoV, NoL, a);
   vec3 F = F_Schlick(VoH, F0);
 
@@ -262,7 +272,7 @@ void evalStudyParlorLights(
   }
   float parlorShad = 1.0;
   if (worldPos.x > 3.4 && worldPos.z > -6.0) {
-    float pPcf = sampleCubeShadowPCF(uShadowParlor, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
+    float pPcf = sampleCubeShadowPCF(1.0, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
     parlorShad = mix(0.10, 1.0, pPcf);
   }
 
@@ -293,6 +303,9 @@ void evalStudyParlorLights(
         outDiff, outSpec
       );
     }
+  }
+  if (uMuzzleCol.r > 0.001) {
+    evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uMuzzlePos, uMuzzleCol, 0.05, outDiff, outSpec);
   }
 }
 
@@ -380,10 +393,10 @@ const REVEAL_BODY = /* glsl */ `
         vec3 hAlb = albedo;
         float hRough = rough;
         if (uHandEnabled > 0.5 && uHandSpot > 0.5) {
-          vec3 Lr = uHandPos - vWorldPos;
+          vec3 Lr = uHandPos - P;
           float dr = length(Lr);
           Lr /= max(dr, 1e-4);
-          float graze = max(dot(Lr, normalize(vWorldNormal)), 0.0);
+          float graze = max(dot(Lr, geoN), 0.0);
           float rake = (1.0 - smoothstep(0.36, 0.60, graze)) * smoothstep(0.02, 0.08, graze);
           float beamR = smoothstep(0.885, 0.975, dot(-Lr, uHandDir));
           float rv = rake * beamR * (1.0 - smoothstep(1.7, 2.4, dr));
@@ -393,7 +406,7 @@ const REVEAL_BODY = /* glsl */ `
             float gy = texture(uRevealMap, vUv + vec2(0.0, e.y)).g - texture(uRevealMap, vUv - vec2(0.0, e.y)).g;
             float glaze = texture(uRevealMap, vUv).r;
             vec2 slope = vec2(gx, gy) * 4.6 * rv;
-            hN = perturbNormal(vWorldPos, N, uv, vec3(0.5 - 0.5 * slope.x, 0.5 - 0.5 * slope.y, 1.0), 1.0);
+            hN = perturbNormal(P, N, vMapUv, vec3(0.5 - 0.5 * slope.x, 0.5 - 0.5 * slope.y, 1.0), 1.0);
             // A darker, warmer, glossier glaze where the paint was laid over.
             hAlb = albedo * mix(vec3(1.0), vec3(0.50, 0.37, 0.24), glaze * rv * 0.85);
             hRough = mix(rough, rough * 0.45, glaze * rv);
@@ -401,196 +414,386 @@ const REVEAL_BODY = /* glsl */ `
         }
 `;
 
-export function createManorSurfaceMaterial(sharedUniforms, opts) {
-  const RV = !!opts.reveal;
-  return new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: {
-      ...sharedUniforms,
-      uAlbedoMap: { value: opts.albedo },
-      uNormalMap: { value: opts.normal },
-      uRoughMap: { value: opts.roughness },
-      uAoMap: { value: opts.ao },
-      uRubbleAlbedo: { value: opts.rubbleAlbedo || opts.albedo },
-      uRubbleNormal: { value: opts.rubbleNormal || opts.normal },
-      uRubbleRough: { value: opts.rubbleRough || opts.roughness },
-      uFloorCausticAo: { value: opts.floorCausticAo || null },
-      uIsFloor: { value: opts.isFloor ? 1.0 : 0.0 },
-      uNormalStrength: { value: opts.normalStrength ?? 1.0 },
-      uRoughScale: { value: opts.roughScale ?? 1.0 },
-      uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
-      uMetallic: { value: opts.metallic ?? 0.0 },
-      uSheen: { value: opts.sheen ?? 0.0 },
-      uUvScale: { value: new THREE.Vector2(...(opts.uvScale ?? [1, 1])) },
-      ...(RV ? { uRevealMap: { value: opts.reveal }, uRevealTexel: { value: new THREE.Vector2(1 / opts.reveal.image.width, 1 / opts.reveal.image.height) } } : {}),
-    },
-    vertexShader: /* glsl */ `
-      out vec3 vWorldPos;
-      out vec3 vWorldNormal;
-      out vec2 vUv;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        #ifdef USE_INSTANCING
-          wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-          vWorldNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-        #else
-          vWorldNormal = normalize(mat3(modelMatrix) * normal);
+/** Two maps cost one sampler only if they read the same image the same way. */
+function sameTexture(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.matrixAutoUpdate) a.updateMatrix();
+  if (b.matrixAutoUpdate) b.updateMatrix();
+  return a.source === b.source && a.channel === b.channel && a.wrapS === b.wrapS && a.wrapT === b.wrapT && a.matrix.equals(b.matrix);
+}
+
+/**
+ * Turns a MeshStandardMaterial / MeshPhysicalMaterial (ours, or one that GLTFLoader made) into a palazzo material, in
+ * place. The vertex stage stays three's own, so skinning, morph targets, instancing and MikkTSpace tangents all work;
+ * only the lighting is ours: candles, hearth, held light with its shadow and bounce, and the baked GI volume. The
+ * scene holds no THREE lights at all.
+ *
+ * opts: isFloor + rubbleAlbedo, rubbleNormalRough, floorCausticAo · reveal (portrait numerals) · isViewmodel · isMetal
+ *
+ * Samplers: 6 shared (4 GI volumes, shadow cube, shadow atlas) + albedo, normal, ORM = 9. Clue canvas 10, floor 12.
+ * Pointing aoMap, roughnessMap and metalnessMap at one texture is not enough for that: three would still declare and
+ * bind three samplers. The chunks below read the packed texture once, so the other two never become active.
+ */
+export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
+  const isFloor = !!opts.isFloor;
+  const reveal = opts.reveal || null;
+  const isViewmodel = !!opts.isViewmodel;
+  const isMetal = opts.isMetal ?? mat.metalness >= 0.5;
+
+  const extra = {};
+  if (isFloor) {
+    extra.uRubbleAlbedo = { value: opts.rubbleAlbedo };
+    extra.uRubbleNormalRough = { value: opts.rubbleNormalRough };
+    extra.uFloorCausticAo = { value: opts.floorCausticAo };
+  }
+  if (reveal) {
+    extra.uRevealMap = { value: reveal };
+    extra.uRevealTexel = { value: new THREE.Vector2(1 / reveal.image.width, 1 / reveal.image.height) };
+  }
+  if (isFloor || reveal) mat.defines = { ...mat.defines, USE_UV: '' }; // both read the untransformed uv
+
+  // Read when the program is built, so maps assigned after patching (or by GLTFLoader) are seen.
+  const variant = () => {
+    const roughMetal = sameTexture(mat.roughnessMap, mat.metalnessMap);
+    return {
+      roughMetal,
+      orm: roughMetal && sameTexture(mat.roughnessMap, mat.aoMap),
+      // Our own albedo JPGs are uploaded raw and decoded with a 2.2 power, as the raw shaders do. glTF maps are sRGB textures.
+      rawAlbedo: !!mat.map && mat.map.colorSpace === THREE.NoColorSpace,
+    };
+  };
+  const flags = () => {
+    const v = variant();
+    return [
+      isFloor && 'floor', reveal && 'reveal', mat.clearcoat > 0 && 'coat', mat.sheen > 0 && 'sheen',
+      isViewmodel && 'vm', isMetal && 'metal', v.orm ? 'orm' : v.roughMetal && 'rm', v.rawAlbedo && 'raw',
+    ].filter(Boolean).join('+') || 'std';
+  };
+  mat.customProgramCacheKey = () => `manor-phys-v1:${flags()}`;
+
+  mat.onBeforeCompile = (shader) => {
+    const v = variant();
+    Object.assign(shader.uniforms, sharedUniforms, extra);
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vManorPos;')
+      .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
+        vec4 manorPos = vec4(transformed, 1.0);
+        #ifdef USE_BATCHING
+          manorPos = batchingMatrix * manorPos;
         #endif
-        vWorldPos = wp.xyz;
-        vUv = uv;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
+        #ifdef USE_INSTANCING
+          manorPos = instanceMatrix * manorPos;
+        #endif
+        vManorPos = (modelMatrix * manorPos).xyz;`);
+
+    const chunk = (name, code) => {
+      const tag = `#include <${name}>`;
+      if (!shader.fragmentShader.includes(tag)) throw new Error(`patchManorPhysicalMaterial: three no longer has ${tag}`);
+      shader.fragmentShader = shader.fragmentShader.replace(tag, () => code);
+    };
+    chunk('lights_pars_begin', `#include <lights_pars_begin>
+      varying vec3 vManorPos;
       ${COMMON_LIGHTING_GLSL}
-      uniform sampler2D uAlbedoMap;
-      uniform sampler2D uNormalMap;
-      uniform sampler2D uRoughMap;
-      uniform sampler2D uAoMap;
-      uniform sampler2D uRubbleAlbedo;
-      uniform sampler2D uRubbleNormal;
-      uniform sampler2D uRubbleRough;
-      uniform sampler2D uFloorCausticAo;
-      uniform float uIsFloor;
-      uniform float uNormalStrength;
-      uniform float uRoughScale;
-      uniform vec3 uTint;
-      uniform float uMetallic;
-      uniform float uSheen;
-      uniform vec2 uUvScale;
-      ${RV ? REVEAL_DECL : ''}
+      ${MANOR_ROOM_LIGHT_GLSL}
+      ${isFloor ? FLOOR_DECL : ''}
+      ${reveal ? REVEAL_DECL : ''}`);
+    if (v.rawAlbedo) chunk('map_fragment', 'diffuseColor.rgb *= pow(texture2D(map, vMapUv).rgb, vec3(2.2));');
+    if (v.roughMetal) {
+      chunk('roughnessmap_fragment', 'vec4 manorOrm = texture2D(roughnessMap, vRoughnessMapUv);\nfloat roughnessFactor = roughness * manorOrm.g;');
+      chunk('metalnessmap_fragment', 'float metalnessFactor = metalness * manorOrm.b;');
+    }
+    if (isFloor) chunk('normal_fragment_maps', FLOOR_NORMAL_BODY);
+    // Only the frame that three's clearcoat code reads afterwards; the loops over THREE lights are gone.
+    chunk('lights_fragment_begin', /* glsl */ `
+      vec3 geometryPosition = -vViewPosition;
+      vec3 geometryNormal = normal;
+      vec3 geometryViewDir = normalize(vViewPosition);
+      vec3 geometryClearcoatNormal = vec3(0.0);
+      #ifdef USE_CLEARCOAT
+        geometryClearcoatNormal = clearcoatNormal;
+      #endif`);
+    chunk('lights_fragment_maps', '');
+    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm }));
+    chunk('aomap_fragment', ''); // the occlusion is already in manorColor
+    chunk('opaque_fragment', 'outgoingLight = manorColor;\n#include <opaque_fragment>');
+  };
 
-      in vec3 vWorldPos;
-      in vec3 vWorldNormal;
-      in vec2 vUv;
+  Object.defineProperties(mat, {
+    // Same shape a ShaderMaterial has, for code that builds a sibling material from an existing one (bustClue.js).
+    // Not enumerable and not in userData: Material.copy() would try to turn the GI volumes into JSON.
+    uniforms: { value: sharedUniforms, configurable: true },
+    isManorPhysical: { value: true, configurable: true },
+    manorFlags: { get: flags, configurable: true },
+  });
+  mat.needsUpdate = true;
+  return mat;
+}
 
-      out vec4 fragColor;
+/** Everything direct except the held light: chandelier (shadowed), study, parlor, banker lamp, muzzle flash. */
+const MANOR_ROOM_LIGHT_GLSL = /* glsl */ `
+float manorChandelierShadow(vec3 P, vec3 N) {
+  if (P.x >= 4.6) return 1.0;
+  return mix(0.36, 1.0, sampleCubeShadowPCF(0.0, P, N, uChandelierShadowPos, 15.0, 0.048, 0.036));
+}
+void manorRoomDirect(
+  vec3 P, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 F0, float softR2, float chShadow,
+  inout vec3 diff, inout vec3 spec
+) {
+  vec3 d = vec3(0.0), s = vec3(0.0);
+  for (int i = 0; i < NUM_CANDLES; i++) {
+    evalPointBRDF(P, N, V, albedo, rough, metal, F0, uCandlePos[i], uCandleCol[i], softR2, d, s);
+  }
+  diff += d * chShadow;
+  spec += s * chShadow;
+  evalStudyParlorLights(P, N, V, albedo, rough, metal, F0, diff, spec);
+}
+`;
 
-      void main() {
-        vec2 uv = vUv * uUvScale;
-        vec3 albedo = pow(texture(uAlbedoMap, uv).rgb, vec3(2.2)) * uTint;
-        vec3 mapN = texture(uNormalMap, uv).rgb;
-        float rough = clamp(texture(uRoughMap, uv).r * uRoughScale, 0.07, 0.98);
-        float ao = texture(uAoMap, uv).r;
+const FLOOR_DECL = /* glsl */ `
+uniform sampler2D uRubbleAlbedo;
+uniform sampler2D uRubbleNormalRough; // RG = tangent normal xy, B = roughness
+uniform sampler2D uFloorCausticAo;
+`;
 
-        float caustic = 0.0;
-        float rubbleMask = 0.0;
-        float floorSpecBoost = 1.0;
+// Baked floor data, and exposed honed diamond tiles blending into dusty stucco rubble at the hall's edges.
+const FLOOR_NORMAL_BODY = /* glsl */ `
+  vec4 fData = texture2D(uFloorCausticAo, vUv);
+  float caustic = fData.r;
+  float rubbleMask = fData.a;
+  vec2 rubUv = vUv * vec2(4.2, 6.3);
+  vec3 rubAlb = pow(texture2D(uRubbleAlbedo, rubUv).rgb, vec3(2.2)) * 0.42;
+  vec3 rubNR = texture2D(uRubbleNormalRough, rubUv).rgb;
+  vec2 rubXy = rubNR.xy * 2.0 - 1.0;
+  vec3 rubNrm = vec3(rubNR.xy, sqrt(max(0.0, 1.0 - dot(rubXy, rubXy))) * 0.5 + 0.5);
 
-        if (uIsFloor > 0.5) {
-          // Sample C++20 baked floor crystal caustics, armature contact AO & dusty rubble edge mask
-          vec4 fData = texture(uFloorCausticAo, vUv);
-          caustic = fData.r;
-          ao *= fData.g;
-          rubbleMask = fData.a;
+  // Keep grout seams rough (>0.55) while honing smooth stone tile centers (0.09..0.22)
+  // so all 32 flames create blazing vertical specular streaks across the dark foreground tiles (IMG_2034.JPG!)
+  float tileRough = clamp(roughnessFactor, 0.07, 0.98);
+  float isTileFace = 1.0 - smoothstep(0.38, 0.58, tileRough);
+  float honedRough = mix(tileRough, clamp(tileRough * 0.52, 0.085, 0.22), isTileFace);
+  diffuseColor.rgb = mix(diffuseColor.rgb, rubAlb, rubbleMask);
+  roughnessFactor = mix(honedRough, clamp(rubNR.b, 0.78, 0.98), rubbleMask);
+  float floorSpecBoost = mix(2.65, 0.45, rubbleMask) * mix(0.35, 1.0, isTileFace);
 
-          // Blend exposed honed diamond stone tiles smoothly into dusty stucco rubble at hall edges!
-          vec2 rubUv = vUv * vec2(4.2, 6.3);
-          vec3 rubAlb = pow(texture(uRubbleAlbedo, rubUv).rgb, vec3(2.2)) * 0.42;
-          vec3 rubNrm = texture(uRubbleNormal, rubUv).rgb;
-          float rubRgh = clamp(texture(uRubbleRough, rubUv).r, 0.78, 0.98);
+  // The blend normalises the still-encoded (0..1) texels, which leans every tile's normal the same way. The hall's
+  // reflection streaks were tuned on that lean, so it stays.
+  vec3 mapN = normalize(mix(texture2D(normalMap, vNormalMapUv).xyz, rubNrm, rubbleMask)) * 2.0 - 1.0;
+  mapN.xy *= normalScale;
+  normal = normalize(tbn * mapN);
+`;
 
-          // Keep grout seams rough (>0.55) while honing smooth stone tile centers (0.09..0.22)
-          // so all 32 flames create blazing vertical specular streaks across the dark foreground tiles (IMG_2034.JPG!)
-          float isTileFace = 1.0 - smoothstep(0.38, 0.58, rough);
-          float honedRough = mix(rough, clamp(rough * 0.52, 0.085, 0.22), isTileFace);
-
-          albedo = mix(albedo, rubAlb, rubbleMask);
-          mapN = normalize(mix(mapN, rubNrm, rubbleMask));
-          rough = mix(honedRough, rubRgh, rubbleMask);
-          floorSpecBoost = mix(2.65, 0.45, rubbleMask) * mix(0.35, 1.0, isTileFace);
-        }
-
-        vec3 N = perturbNormal(vWorldPos, vWorldNormal, uv, mapN, uNormalStrength);
-        vec3 V = normalize(uCameraPos - vWorldPos);
-        vec3 F0 = mix(vec3(uIsFloor > 0.5 ? 0.058 : 0.040), albedo, uMetallic);
+function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm }) {
+  return /* glsl */ `
+      vec3 manorColor;
+      {
+        vec3 P = vManorPos;
+        vec3 N = inverseTransformDirection(normal, viewMatrix);
+        vec3 geoN = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
+        vec3 V = normalize(uCameraPos - P);
+        vec3 albedo = diffuseColor.rgb;
+        float rough = clamp(roughnessFactor, 0.07, 0.98);
+        float metal = metalnessFactor;
+        float ao = 1.0;
+        #ifdef USE_AOMAP
+          ao = (${orm ? 'manorOrm.r' : 'texture2D(aoMap, vAoMapUv).r'} - 1.0) * aoMapIntensity + 1.0;
+        #endif
+        ${isFloor ? 'ao *= fData.g;' : ''}
+        vec3 F0 = mix(vec3(${isFloor ? '0.058' : '0.040'}), albedo, metal);
+        float NoV = max(dot(N, V), 0.0);
+        const float specGain = ${isMetal ? '1.15' : '1.0'};
 
         if (uStudio > 0.5) {
           vec3 sd = vec3(0.0), ss = vec3(0.0);
-          evalStudioLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, sd, ss);
-          fragColor = studioResolve(sd + ss, albedo, rough, uMetallic, F0, N, V, ao);
-          return;
+          evalStudioLights(P, N, V, albedo, rough, metal, F0, sd, ss);
+          manorColor = studioResolve(sd + ss * specGain + totalEmissiveRadiance, albedo, rough, metal, F0, N, V, ao).rgb;
+        } else {
+          // 1. Room firelight and its reflections
+          float chShadow = manorChandelierShadow(P, N);
+          vec3 directDiff = vec3(0.0), directSpec = vec3(0.0);
+          manorRoomDirect(P, N, V, albedo, rough, metal, F0, ${isMetal ? '0.022' : '0.028'}, chShadow, directDiff, directSpec);
+          vec3 directTotal = (directDiff + directSpec * specGain${isFloor ? ' * floorSpecBoost' : ''}) * ${isMetal ? '(0.28 + 0.72 * ao)' : '(0.35 + 0.65 * ao)'};
+
+          ${isFloor ? /* glsl */ `
+          // Projected shimmering crystal caustics on the diamond stone floor
+          if (caustic > 0.001) {
+            float shimmer = 0.78 + 0.22 * sin(uTime * 6.4 + P.x * 14.0 + P.z * 11.0);
+            float shimmer2 = 0.85 + 0.15 * cos(uTime * 11.2 - P.x * 21.0 + P.z * 17.0);
+            directTotal += albedo * vec3(1.0, 0.52, 0.16) * caustic * shimmer * shimmer2 * (1.0 - rubbleMask * 0.85) * 0.42;
+          }` : ''}
+
+          // 2. Baked 4-bounce GI (toggle: G), diffuse plus a broad warm reflection
+          vec3 giIrrad = sampleMultiBounceGI(P, N);
+          vec3 giRefl = sampleMultiBounceGI(P, reflect(-V, N));
+          vec3 giF = F_Schlick(NoV, F0);
+          vec3 giDiffuse = (1.0 - giF) * (1.0 - metal) * albedo / PI * giIrrad * ao;
+          float giGloss = (1.0 - rough) * (1.0 - rough) * 0.28;
+          ${isMetal ? 'giGloss = mix(giGloss, (1.0 - rough * 0.72) * 0.55, metal);' : ''}
+          vec3 giTotal = giDiffuse + giF * giRefl * giGloss * ao;
+          ${isMetal ? /* glsl */ `
+          // Grazing edges of worked metal pick up the nearest fire
+          float localFire = clamp(length(directSpec + directDiff) * 0.65 + length(giIrrad) * 0.25, 0.04, 1.6);
+          directTotal += albedo * vec3(1.0, 0.62, 0.30) * pow(1.0 - NoV, 3.6) * metal * localFire * 0.36;` : ''}
+
+          // 3. Held light: direct, shadowed, plus its live one-bounce VPL
+          vec3 handDiff = vec3(0.0), handSpec = vec3(0.0);
+          float handShad = 1.0;
+          ${reveal ? REVEAL_BODY : ''}
+          if (uHandEnabled > 0.5) {
+            ${isViewmodel ? '// The hand holds the light: it is never in the shadow map, and must not be shadowed by the room in front of it.' : /* glsl */ `
+            float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), P, N, uHandPos, 12.0, 0.0038, 0.022);
+            handShad = mix(0.05, 1.0, hSpotPcf);`}
+            evalPointBRDF(
+              P, ${reveal ? 'hN' : 'N'}, V, ${reveal ? 'hAlb' : 'albedo'}, ${reveal ? 'hRough' : 'rough'}, metal, F0,
+              uHandPos, uHandCol * handShad * handCone(P), 0.020, handDiff, handSpec
+            );
+          }
+          vec3 handTotal = handDiff + handSpec + evalHandheldVPL(P, N, albedo, metal) * ao;
+
+          manorColor = directTotal + giTotal + handTotal;
+
+          #ifdef USE_SHEEN
+            // Soft grazing nap of velvet, damask and wool
+            manorColor += mix(albedo, vec3(1.0, 0.78, 0.52), 0.35) * pow(1.0 - NoV, 3.2) * material.sheenColor
+              * (length(directDiff) * 0.85 + length(giIrrad) * 0.35);
+          #endif
+
+          #ifdef USE_CLEARCOAT
+            // Varnish or polish: a second, smooth dielectric layer over the base
+            vec3 cN = inverseTransformDirection(clearcoatNormal, viewMatrix);
+            float cR = max(material.clearcoatRoughness, 0.07);
+            vec3 cD = vec3(0.0), cS = vec3(0.0);
+            manorRoomDirect(P, cN, V, vec3(0.0), cR, 0.0, vec3(0.04), 0.028, chShadow, cD, cS);
+            if (uHandEnabled > 0.5) {
+              evalPointBRDF(P, cN, V, vec3(0.0), cR, 0.0, vec3(0.04), uHandPos, uHandCol * handShad * handCone(P), 0.020, cD, cS);
+            }
+            vec3 cF = F_Schlick(max(dot(cN, V), 0.0), vec3(0.04)) * material.clearcoat;
+            cS += F_Schlick(max(dot(cN, V), 0.0), vec3(0.04)) * sampleMultiBounceGI(P, reflect(-V, cN)) * (1.0 - cR) * 0.4 * ao;
+            manorColor = manorColor * (1.0 - cF) + cS * material.clearcoat;
+          #endif
+
+          manorColor += totalEmissiveRadiance;
+
+          // Render-Pass Inspector (V key)
+          if (uDebugPass == 1) manorColor = directTotal;
+          else if (uDebugPass == 2) manorColor = giTotal * 2.2;
+          else if (uDebugPass == 3) manorColor = handTotal * 1.8;
+          else if (uDebugPass == 4) manorColor = albedo * 1.4;
+          else if (uDebugPass == 5) manorColor = N * 0.5 + 0.5;
+          else if (uDebugPass == 6) manorColor = vec3(rough, ao, ${isMetal ? 'metal' : '0.0'});
+          else if (uDebugPass == 7) manorColor = ${isFloor ? 'vec3(caustic * 0.6, rubbleMask, ao * 0.4)' : 'vec3(0.0, 0.0, ao * 0.4)'};
+          else if (uDebugPass == 10) manorColor = vec3(evalDebugKeyShadow(P, N, chShadow, handShad));
         }
-
-        // 1. Direct Firelight + Specular Reflection Streaks from 32 Representative Chandelier Candles
-        vec3 chDiff = vec3(0.0);
-        vec3 chSpec = vec3(0.0);
-        for (int i = 0; i < NUM_CANDLES; i++) {
-          evalPointBRDF(
-            vWorldPos, N, V, albedo, rough, uMetallic, F0,
-            uCandlePos[i], uCandleCol[i], 0.028,
-            chDiff, chSpec
-          );
-        }
-        float chShadow = 1.0;
-        if (vWorldPos.x < 4.6) {
-          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
-          chShadow = mix(0.36, 1.0, cPcf);
-        }
-        vec3 directDiff = chDiff * chShadow;
-        vec3 directSpec = chSpec * chShadow;
-        evalStudyParlorLights(vWorldPos, N, V, albedo, rough, uMetallic, F0, directDiff, directSpec);
-
-        // Physical floor specular streak prominence + AO contact shadowing
-        vec3 directTotal = directDiff * (0.35 + 0.65 * ao) + directSpec * floorSpecBoost * (0.35 + 0.65 * ao);
-
-        // 2. Projected Shimmering Crystal Caustics on the Diamond Stone Floor!
-        if (uIsFloor > 0.5 && caustic > 0.001) {
-          float shimmer = 0.78 + 0.22 * sin(uTime * 6.4 + vWorldPos.x * 14.0 + vWorldPos.z * 11.0);
-          float shimmer2 = 0.85 + 0.15 * cos(uTime * 11.2 - vWorldPos.x * 21.0 + vWorldPos.z * 17.0);
-          vec3 causticCol = vec3(1.0, 0.52, 0.16) * caustic * shimmer * shimmer2 * (1.0 - rubbleMask * 0.85) * 0.42;
-          directTotal += albedo * causticCol;
-        }
-
-        // 3. Native C++20 4-Bounce Diffuse Multi-Bounce Global Illumination (toggleable via G)
-        vec3 giIrrad = sampleMultiBounceGI(vWorldPos, N);
-        vec3 kD_gi = (1.0 - F_Schlick(max(dot(N, V), 0.0), F0)) * (1.0 - uMetallic);
-        vec3 giDiffuse = (kD_gi * albedo / PI) * giIrrad * ao;
-        // Subtle bounced environment specular reflection from warm GI
-        vec3 R = reflect(-V, N);
-        vec3 giSpecIrrad = sampleMultiBounceGI(vWorldPos, R);
-        vec3 giSpec = F_Schlick(max(dot(N, V), 0.0), F0) * giSpecIrrad * (1.0 - rough) * (1.0 - rough) * 0.28 * ao;
-        vec3 giTotal = giDiffuse + giSpec;
-
-        // 4. Interactive Handheld Candle Direct (with real-time shadow map) + Live 1-Bounce Dynamic VPL
-        vec3 handDiff = vec3(0.0);
-        vec3 handSpec = vec3(0.0);
-        float handShad = 1.0;
-        ${RV ? REVEAL_BODY : ''}
-        if (uHandEnabled > 0.5) {
-          float hSpotPcf = sampleSpotShadowPCF(uHandShadowMat, vec2(0.5, 1.0), vWorldPos, N, uHandPos, 12.0, 0.0038, 0.022);
-          handShad = mix(0.05, 1.0, hSpotPcf);
-          evalPointBRDF(
-            vWorldPos, ${RV ? 'hN' : 'N'}, V, ${RV ? 'hAlb' : 'albedo'}, ${RV ? 'hRough' : 'rough'}, uMetallic, F0,
-            uHandPos, uHandCol * handShad * handCone(vWorldPos), 0.020,
-            handDiff, handSpec
-          );
-        }
-        vec3 vplBounce = evalHandheldVPL(vWorldPos, N, albedo, uMetallic) * ao;
-        vec3 handTotal = handDiff + handSpec + vplBounce;
-
-        // Soft grazing fabric sheen (velvet drapery & damask upholstery)
-        float NoV_s = max(dot(N, V), 0.0);
-        float sheenRim = pow(1.0 - NoV_s, 3.2) * uSheen;
-        vec3 sheenCol = mix(albedo, vec3(1.0, 0.78, 0.52), 0.35) * sheenRim * (length(directDiff) * 0.85 + length(giIrrad) * 0.35);
-
-        // Composite Linear HDR Radiance (ZERO fake ambient — 100% candlelight + C++ 4-bounce GI!)
-        vec3 color = directTotal + giTotal + handTotal + sheenCol;
-
-        // Render-Pass Inspector (V key)
-        if (uDebugPass == 1) color = directTotal;
-        else if (uDebugPass == 2) color = giTotal * 2.2;
-        else if (uDebugPass == 3) color = handTotal * 1.8;
-        else if (uDebugPass == 4) color = albedo * 1.4;
-        else if (uDebugPass == 5) color = N * 0.5 + 0.5;
-        else if (uDebugPass == 6) color = vec3(rough, ao, 0.0);
-        else if (uDebugPass == 7) color = vec3(caustic * 0.6, rubbleMask, ao * 0.4);
-        else if (uDebugPass == 10) color = vec3(evalDebugKeyShadow(vWorldPos, N, chShadow, handShad));
-
-        fragColor = vec4(color, 1.0);
       }
-    `,
+  `;
+}
+
+// ---- packed maps ----
+const _packed = new WeakMap(); // image -> Map(key -> texture), so materials that share a texture set share one ORM
+
+const _MASK = { r: '#ff0000', g: '#00ff00', b: '#0000ff', rg: '#ffff00' };
+
+/** Adds up `[image, 'r'|'g'|'b'|'rg']` layers (each masked to its channels) in a canvas. No per-pixel JavaScript. */
+function packLayers(layers, fill = null) {
+  const w = Math.max(...layers.map(([img]) => img.width)), h = Math.max(...layers.map(([img]) => img.height));
+  const make = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const out = make(), tmp = make();
+  const og = out.getContext('2d'), tg = tmp.getContext('2d');
+  og.fillStyle = fill || '#000';
+  og.fillRect(0, 0, w, h);
+  og.globalCompositeOperation = 'lighter';
+  for (const [img, ch] of layers) {
+    tg.globalCompositeOperation = 'source-over';
+    tg.drawImage(img, 0, 0, w, h);
+    tg.globalCompositeOperation = 'multiply';
+    tg.fillStyle = _MASK[ch];
+    tg.fillRect(0, 0, w, h);
+    og.drawImage(tmp, 0, 0);
+  }
+  tmp.width = tmp.height = 0;
+  return out;
+}
+
+function packedTexture(image, like) {
+  const t = image instanceof HTMLCanvasElement ? new THREE.CanvasTexture(image) : new THREE.DataTexture(image.data, image.width, image.height);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = like?.wrapS ?? THREE.RepeatWrapping;
+  t.wrapT = like?.wrapT ?? THREE.RepeatWrapping;
+  t.anisotropy = like?.anisotropy ?? 1;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * One texture from an AO map, a roughness map and a constant: R = AO, G = roughness, B = metalness.
+ * Takes loaded THREE.Textures or bare images (img, canvas, or `{ data, width, height }` RGBA8). Results are cached.
+ */
+export function createPackedORMFromMaps(ao, rough, metalScalar = 0) {
+  const aoImg = ao.isTexture ? ao.image : ao, roughImg = rough.isTexture ? rough.image : rough;
+  let byRough = _packed.get(aoImg);
+  if (!byRough) _packed.set(aoImg, byRough = new Map());
+  const key = `${(rough.isTexture ? rough.source.uuid : THREE.MathUtils.generateUUID())}|${metalScalar}`;
+  if (byRough.has(key)) return byRough.get(key);
+  const m = Math.round(THREE.MathUtils.clamp(metalScalar, 0, 1) * 255);
+  let image;
+  if (aoImg.data && roughImg.data) {
+    if (aoImg.width !== roughImg.width || aoImg.height !== roughImg.height) throw new Error('createPackedORMFromMaps: raw images differ in size');
+    const data = new Uint8Array(aoImg.data.length);
+    for (let i = 0; i < data.length; i += 4) { data[i] = aoImg.data[i]; data[i + 1] = roughImg.data[i]; data[i + 2] = m; data[i + 3] = 255; }
+    image = { data, width: aoImg.width, height: aoImg.height };
+  } else {
+    image = packLayers([[aoImg, 'r'], [roughImg, 'g']], `rgb(0,0,${m})`);
+  }
+  const tex = packedTexture(image, rough.isTexture ? rough : null);
+  tex.name = 'packed-orm';
+  byRough.set(key, tex);
+  return tex;
+}
+
+/** The floor's rubble layer in one texture: RG = normal xy (z is rebuilt), B = roughness. */
+function packNormalRough(normal, rough) {
+  const tex = packedTexture(packLayers([[normal.image, 'rg'], [rough.image, 'b']]), normal);
+  tex.name = 'packed-normal-rough';
+  return tex;
+}
+
+/** The palazzo's standard surface from separate maps. The maps must have finished loading: AO and roughness get packed. */
+export function createManorSurfaceMaterial(sharedUniforms, opts) {
+  const metallic = opts.metallic ?? 0;
+  let map = opts.albedo, normalMap = opts.normal, orm = createPackedORMFromMaps(opts.ao, opts.roughness, metallic);
+  if (opts.uvScale) {
+    // A clone shares the image and its upload, but has its own transform.
+    [map, normalMap, orm] = [map, normalMap, orm].map((t) => {
+      const c = t.clone();
+      c.repeat.set(...opts.uvScale);
+      return c;
+    });
+  }
+  const strength = opts.normalStrength ?? 1;
+  const mat = new THREE.MeshPhysicalMaterial({
+    side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    color: opts.tint ?? 0xffffff,
+    map,
+    normalMap,
+    normalScale: new THREE.Vector2(strength, strength),
+    aoMap: orm, roughnessMap: orm, metalnessMap: orm,
+    roughness: opts.roughScale ?? 1,
+    metalness: 1, // the packed blue channel carries the value
+    sheen: opts.sheen ?? 0,
+    sheenColor: 0xffffff,
+    clearcoat: opts.clearcoat ?? 0,
+    clearcoatRoughness: opts.clearcoatRoughness ?? 0.2,
+  });
+  return patchManorPhysicalMaterial(mat, sharedUniforms, {
+    isFloor: opts.isFloor,
+    isMetal: metallic >= 0.5,
+    reveal: opts.reveal,
+    ...(opts.isFloor ? {
+      rubbleAlbedo: opts.rubbleAlbedo,
+      rubbleNormalRough: packNormalRough(opts.rubbleNormal, opts.rubbleRough),
+      floorCausticAo: opts.floorCausticAo,
+    } : {}),
   });
 }
 
@@ -690,7 +893,7 @@ export function createOrmoluMetalMaterial(sharedUniforms, textures, isWroughtIro
         }
         float chShadow = 1.0;
         if (vWorldPos.x < 4.6) {
-          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
+          float cPcf = sampleCubeShadowPCF(0.0, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
           chShadow = mix(0.36, 1.0, cPcf);
         }
         vec3 directDiff = chDiff * chShadow;
@@ -852,7 +1055,7 @@ export function createMeltedBeeswaxMaterial(sharedUniforms, textures) {
         }
         float chShadow = 1.0;
         if (vWorldPos.x < 4.6) {
-          float cPcf = sampleCubeShadowPCF(uShadowChandelier, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
+          float cPcf = sampleCubeShadowPCF(0.0, vWorldPos, N, uChandelierShadowPos, 15.0, 0.048, 0.036);
           chShadow = mix(0.36, 1.0, cPcf);
         }
         vec3 directDiff = chDiff * chShadow;
@@ -1178,7 +1381,7 @@ export function createRefractCrystalMaterial(sharedUniforms, refractionTex) {
           if (NoL > 0.0) {
             vec3 H = normalize(V + L);
             float NoH = max(dot(N, H), 0.0);
-            float spec = D_GGX(NoH, 0.028) * 0.24;
+            float spec = manorD_GGX(NoH, 0.028) * 0.24;
             directSparkle += uCandleCol[i] * atten * spec * NoL;
           }
 
@@ -1200,7 +1403,7 @@ export function createRefractCrystalMaterial(sharedUniforms, refractionTex) {
           float d2 = dot(Lvec, Lvec);
           vec3 L = Lvec * inversesqrt(d2 + 1e-4);
           vec3 H = normalize(V + L);
-          float spec = D_GGX(max(dot(N, H), 0.0), 0.032) * 0.28;
+          float spec = manorD_GGX(max(dot(N, H), 0.0), 0.032) * 0.28;
           directSparkle += uHandCol * handCone(vWorldPos) / (d2 + 0.020) * spec * max(dot(N, L), 0.0);
         }
 
@@ -1834,6 +2037,7 @@ export function createShadowDepthMaterial() {
     uniforms: {
       uShadowLightPos: { value: new THREE.Vector3() },
       uShadowFar: { value: 15.0 },
+      uPack16: { value: 0.0 }, // 1: write the depth as 16 bits into both RG and BA (the caller masks one pair off)
     },
     vertexShader: /* glsl */ `
       out vec3 vWorldPos;
@@ -1852,6 +2056,7 @@ export function createShadowDepthMaterial() {
       precision highp float;
       uniform vec3 uShadowLightPos;
       uniform float uShadowFar;
+      uniform float uPack16;
 
       in vec3 vWorldPos;
       out vec4 fragColor;
@@ -1867,7 +2072,9 @@ export function createShadowDepthMaterial() {
 
       void main() {
         float dist = length(vWorldPos - uShadowLightPos);
-        fragColor = packDepth24(clamp(dist / max(uShadowFar, 0.01), 0.0, 1.0));
+        float d = clamp(dist / max(uShadowFar, 0.01), 0.0, 1.0);
+        fragColor = packDepth24(d);
+        if (uPack16 > 0.5) fragColor = vec2(floor(d * 255.0) / 255.0, fract(d * 255.0)).xyxy;
       }
     `,
   });

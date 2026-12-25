@@ -47,8 +47,21 @@ python3 candlelight_test_01/tools/generate_scene_spec.py
 g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o candlelight_test_01/engine/cpp_gi/gi_baker
 ./candlelight_test_01/engine/cpp_gi/gi_baker
 
-# Serve locally
-node candlelight_test_01/engine/server.mjs
-# Open http://localhost:4173/engine/index.html
+# Run the game (Node 20+)
+cd candlelight_test_01/engine
+npm install
+npm run dev                     # http://localhost:5173/ with hot reload
+npm run build && npm run preview  # http://localhost:4173/, the built site from dist/
 ```
+
+The old `engine/server.mjs` is gone; Vite serves `data/`, `textures/`, `assets/` and `audio/` itself. The page can no longer
+be opened as raw files, because its modules import `three` from npm. To publish it, publish `candlelight_test_01/engine/dist/`.
+
+| URL switch | What it does |
+|---|---|
+| `?capture=1` | Keeps the drawing buffer so screenshot tools can read the canvas |
+| `?testSkin=1` | Shows the skinned-hand fixture in the viewmodel pass |
+
+The material lab is at `/lab/material_bullet_lab.html`. With the preview running,
+`node candlelight_test_01/tools/verify_engine.mjs` checks the engine end to end (add `http://localhost:5173/` for the dev server).
 
