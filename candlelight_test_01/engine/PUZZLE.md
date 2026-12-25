@@ -39,11 +39,14 @@ canvas at a glancing angle (raking light).
 | `EVT_HEARTH_FLARE` | The pick is taken; it waits for the examine card to close, which hides the room | The fire surges, nearly dies, recovers |
 | `EVT_DOOR_FOOTSTEPS` | Within 2.2 m of the west door, after the letter or the box | The door rattles; three slow wet steps behind it; the latch is tried |
 | `EVT_PORTRAIT_WHISPER` | The numerals have been showing for 0.4 s | A draught in the curtain, the lamp dips, a rustle |
-| `EVT_MOONLIGHT_THRESHOLD` | Only from the test hook until Wing 3 exists | 7000 K moonlight. Wing 1 never has any |
+| `EVT_MOONLIGHT_THRESHOLD` | The glazed doors to the conservatory open for the first time | 7000 K moonlight comes up in the glass house. Wing 1 never has any |
+| `EVT_WINCH_TOLL` | The first turn of the winch | One stroke of the great clock through the whole house. The majordomo hears it too |
+| `EVT_MIDNIGHT_UNBIND` | The watch goes into the cradle | Every flame dips, and the clocks begin to move |
 
 ## Wing 2 (Act II)
-The rooms west of the hall. `CAMPAIGN_MODE` in `puzzleConfig.js` is `'demo'`: the west door stays locked and the brass key
-opens the front door, as before. `?wing2=1` opens the west door for a look round, `?campaign=full` makes the brass key open it.
+The rooms west of the hall. In the demo (the default) the west door stays locked and the brass key opens the front door.
+`?mode=full` is the whole house: the brass key opens the west door instead, and the front door is sealed until the end. The two keep separate
+saves (`manor-progress`, `manor-progress-full`), and the demo's end card leads into the full house. `?wing2=1` opens the west door of the demo for a look round.
 
 1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). With the wing
    open, the revolver and its cartridges are in the walnut cabinet instead of the study.
@@ -53,11 +56,30 @@ opens the front door, as before. `?wing2=1` opens the west door for a look round
    (`atelier-slate`): third shelf, a hare that comes apart down the middle. The mould on that shelf has two brass pins low on its
    back left; pull them and the key is inside (`mold-seam`, item `mason_key`). The slate is a hint, not a gate.
 4. The bolt on the atelier's side opens the way straight back to the hearth, for good.
-5. The iron door at the north end of the cloister takes the mason's key, but stays shut until Wing 3 exists.
+5. The iron door at the north end of the cloister takes the mason's key. In the demo it stays shut all the same.
 
 Code: `portals.js` (which rooms are in sight, which doorways light passes), `giStream.js` (baked light per room), `wing2Builder.js`
 (geometry), `wing2.js` (what things do), `batch.js` (joins static meshes).
 Test hooks: `__MANOR__.portalState()`, `setPortalState(id, state)`, `getCurrentRoom()`, `teleportToRoom(id)`.
+
+## Wing 3 (Act III, `?mode=full` only)
+Two relics open the bronze door, in either order. Everything is saved as it happens in `progress.wing3`.
+
+1. **Rotunda** (`zone_g`), by the mason's key. The bar on the tall doors lifts from this side and joins it to the hall for good. The winch
+   wants a crank; the horologist's log says what he hid in the clock's weight.
+2. **Conservatory** (`zone_h`). The iron crank and a cut crystal are lying there. The crystal goes in the heliostat, which then throws the
+   moon on three marble stones under the black water: VII on the lowest step, IV, XI on the highest (`cistern-plaques`). The log says the bells
+   speak in the order of the stair. Struck so, they drain the basin and the **bell clapper** is on the step. A wrong bell only starts the
+   count again. The garden door unbolts from here into the atelier.
+3. Back in the rotunda three turns of the winch lower the weight, and the **escapement wheel** is behind its hatch. The first turn is loud.
+4. **Reliquary** (`zone_i`). The lever beside the bookcase opens it into the study for good. The Count's confession says why every clock stands at
+   11:47. The pocket watch from the study goes in the cradle, runs to midnight, and the collar lets go of the **hare signet key**.
+5. That key opens the front door on the morning.
+
+No way to get stuck: relics, crank, crystal and watch leave the bag only when they are set where they belong; the bells can be tried for ever; and
+from the reliquary the bookcase always leads back to the study, where the watch is.
+
+Code: `wing3Builder.js` (geometry), `wing3Puzzles.js` (what things do). Test hook: `__MANOR__.wing3.state()`.
 
 ## The household
 
@@ -74,9 +96,18 @@ longer locked, so the demo that ends in the hall never meets them. `?calm=1` lea
 - Beaten, the player wakes at the ledger if a page was sealed there, otherwise in the hall. Bag, doors and notes stay as they were.
   Servants that were put down stay down; the others are back at their posts.
 
+In the whole house there are two more, so four at most:
+
+- **The vesper stalker**, in the glasshouse. Nearly blind: a lantern beyond four metres is nothing to it. It hears almost twice as well as the
+  others, and lunges. The aimed bull's-eye stops it for three seconds, and whatever hits it then counts 1.8 times; but a shot tells it exactly
+  where to go. Quiet and dark is the way past.
+- **The wing warden**, from the clock's first stroke on. He walks the hall, the cloister, the rotunda and the study, and you hear his bell before you
+  see him. No light troubles him and his breastplate turns two thirds of a shot. The slot in his mask does not; enough shots there put him on
+  one knee for six seconds. He is slow. Walk round him.
+
 Code: `nav.js` (routes through doors, A* inside a room), `ai/enemyManager.js` (what they notice and do), `ai/archetypes.js` (all the
-numbers and who starts where), `ai/soundBus.js` (`emitSound`, the noise table), `ai/waxPlaceholder.js` (body and clips built in code
-until `assets/models/enemies/wax_servant.glb` exists; same bone and clip names), `ai/defeat.js` (the card).
+numbers and who starts where), `ai/soundBus.js` (`emitSound`, the noise table), `ai/bodyKit.js` (skeleton, sculpting and clips) with
+`ai/waxPlaceholder.js`, `vesperPlaceholder.js` and `wardenPlaceholder.js` (bodies built in code until `assets/models/enemies/<archetype>.glb` exists; same bone and clip names), `ai/defeat.js` (the card).
 
 ## Ids and events
 See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveItem). Clue authors dispatch

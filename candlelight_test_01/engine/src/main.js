@@ -647,6 +647,13 @@ async function init() {
     servantLivery: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.1, roughScale: 1.0, sheen: 0.10, tint: 0x25362a }),
     servantWax: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, normalStrength: 0.7, roughScale: 0.72, tint: 0xd9c49a }),
     servantLeather: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.75, tint: 0x3a2618 }),
+    // The choir and the majordomo.
+    vesperRobe: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 0.62, sheen: 0.08, tint: 0x33202a }),
+    vesperVeil: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.90, sheen: 0.16, tint: 0x2b2a2c }),
+    vesperSkin: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, normalStrength: 0.5, roughScale: 0.80, tint: 0xb9b4a6 }),
+    vesperEye: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0xc9ccc6, metalness: 0, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 }), sharedUniforms),
+    wardenBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x7a4f26, metalness: 1, roughness: 0.42 }), sharedUniforms), // the house's own bronze cannot follow a skeleton
+    wardenCoat: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.1, roughScale: 0.95, sheen: 0.12, tint: 0x3a100f }),
     servantIron: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x5a4334, metalness: 0.85, roughness: 0.62 }), sharedUniforms),
     servantLinen: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 1.0, tint: 0x6e6453 }),
     warmEmitter: createWarmEmitterMaterial(sharedUniforms),
@@ -681,7 +688,7 @@ async function init() {
   opaqueScene.add(studyParlor.opaqueGroup);
   flameScene.add(studyParlor.flameGroup);
 
-  const wing2Rooms = buildWing2(spec, materials, sharedUniforms);
+  const wing2Rooms = buildWing2(spec, materials, sharedUniforms, { garden: fullCampaign });
   opaqueScene.add(wing2Rooms.root);
   flameScene.add(wing2Rooms.flameGroup);
   // Wing 3 is only in the house when there is a way into it: the demo ends in the hall.
@@ -1419,7 +1426,7 @@ async function init() {
   const doors = buildDoors(spec, materials, wing3Rooms ? buildWing3Doors(spec, materials, studyParlor) : null);
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
   for (const d of doors.values()) opaqueScene.add(d.group);
-  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...[...doors.values()].flatMap((d) => d.leaves)] });
+  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...wing3Movers, ...[...doors.values()].flatMap((d) => (d.bar ? [...d.leaves, d.bar] : d.leaves))] });
   physics.addSolidMover(hallDoor.leaf);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
@@ -1506,7 +1513,7 @@ async function init() {
     const moonDir = new THREE.Vector3(...spec.zone_h_lights.moon_glass.dir).normalize();
     wing3 = createWing3({ rooms: wing3Rooms, portals, wing2, progress, puzzle, interact, bag, sound, events, items, scene: opaqueScene, glowScene: flameScene, moonDir });
     Object.assign(wing2.wing3, { relicLine: wing3.relicLine, bookcaseLine: wing3.bookcaseLine });
-    for (const o of wing3Movers) physics.addMover(o);
+    for (const o of [w3.g.winch, w3.g.weight, w3.h.heliostat]) physics.addSolidMover(o); // the rest is out of a body's way
     // The first time the glasshouse is opened, the eye needs a moment.
     portals.onChange(() => {
       if (portals.portals.get('portal_gh').state === 'open' && !progress.worldEvents.EVT_MOONLIGHT_THRESHOLD) events.trigger('EVT_MOONLIGHT_THRESHOLD', { glasshouse: true, at: [-10.5, 3.5, -15.4] });
@@ -1514,11 +1521,11 @@ async function init() {
   }
   // ---------------------------------------------------------------------------------------------------- the household
   const nav = createNav({ portals, walkMap });
-  const servantUrl = ARCHETYPES.wax_servant.glb;
   const bodyProxies = new Map();
   const proxyGeo = new THREE.SphereGeometry(1, 12, 8);
   enemies = createEnemies({
-    scene: opaqueScene, materials, sharedUniforms, assets: { waxServant: hasModel(servantUrl) ? await assets.loadGLB(servantUrl, { sharedUniforms }) : null },
+    scene: opaqueScene, materials, sharedUniforms, full: fullCampaign,
+    assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms }) : null]))),
     physics, nav, portals, sound, combat, progress, save: puzzle.save,
     openDoor: (id) => wing2.openBy(id), rattleDoor: (id) => wing2.rattle(id),
     onHurt: (n) => {
@@ -1543,6 +1550,7 @@ async function init() {
   /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
   const staffHouse = () => { if (!calm && portals.portals.get('portal_ad').state !== 'locked') enemies.staff(); };
   portals.onChange(staffHouse);
+  window.addEventListener('manor:worldEvent', staffHouse);
   staffHouse();
   defeat = createDefeat({
     sealed: () => !!progress.ledger,

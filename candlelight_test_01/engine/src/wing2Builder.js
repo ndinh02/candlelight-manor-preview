@@ -515,13 +515,13 @@ function buildMold(parent, m) {
   return { group: g, near, far, key, pins };
 }
 
-function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms) {
+function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms, garden) {
   const [x0, , z0] = room.min, [x1, h, z1] = room.max;
   flat(g, m.slabFloor, [x0, x1], [z0, z1], 0, true, 2.4);
   flat(g, m.agedOak, [x0, x1], [z0, z1], h, false, 1.5);
   wall(g, m.limewash, 'x', x0, z0, z1, h, 1);
   wall(g, m.limewash, 'x', x1, z0, z1, h, -1, [doors.portal_df]);
-  wall(g, m.limewash, 'z', z0, x0, x1, h, 1);
+  wall(g, m.limewash, 'z', z0, x0, x1, h, 1, garden ? [doors.portal_fh] : []);
   wall(g, m.limewash, 'z', z1, x0, x1, h, -1, [doors.portal_ef]);
   for (const x of [-12.3, -10.5, -8.7]) {
     box(g, 0.20, 0.24, z1 - z0, [x, h - 0.12, (z0 + z1) / 2], m.darkWood);
@@ -535,24 +535,24 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms) {
     g.add(d);
   }
 
-  // Bench under the north wall, with its lantern and the tools as they were put down.
-  const bench = group(g, 'MasonsBench', [-11.35, 0, -11.0]);
-  box(bench, 2.90, 0.10, 0.76, [0, 0.85, 0], m.agedOak, null, 0.7);
-  for (const sx of [-1.3, 0, 1.3]) for (const sz of [-0.28, 0.28]) box(bench, 0.12, 0.80, 0.12, [sx, 0.40, sz], m.darkWood);
-  box(bench, 2.7, 0.05, 0.55, [0, 0.22, 0], m.darkWood);
+  // Bench under the north wall, west of where the garden door comes in, with its lantern and the tools as they were put down.
+  const bench = group(g, 'MasonsBench', [-12.24, 0, -11.0]);
+  box(bench, 2.20, 0.10, 0.76, [0, 0.85, 0], m.agedOak, null, 0.7);
+  for (const sx of [-0.97, 0, 0.97]) for (const sz of [-0.28, 0.28]) box(bench, 0.12, 0.80, 0.12, [sx, 0.40, sz], m.darkWood);
+  box(bench, 2.0, 0.05, 0.55, [0, 0.22, 0], m.darkWood);
   const lamp = spec.zone_f_lights.bench_lantern.pos, s = 1.25;
   const lantern = buildLantern(m, sharedUniforms, true);
   lantern.scale.setScalar(s); lantern.position.set(lamp[0], lamp[1] - LANTERN_FLAME_Y * s, lamp[2]);
   g.add(lantern);
-  [[-0.95, 0.10, 0.4], [-0.80, 0.14, 0.2], [-0.62, 0.08, -0.1], [0.42, 0.16, 0.9]].forEach(([x, z, r], i) => { // chisels
+  [[-0.95, 0.10, 0.4], [-0.80, 0.14, 0.2], [-0.62, 0.08, -0.1], [0.36, 0.20, 0.9]].forEach(([x, z, r], i) => { // chisels
     const c = group(bench, 'Chisel', [x, 0.908, z], r);
     cyl(c, 0.006, 0.007, 0.15, [0, 0.004, 0.05], m.wroughtIron, [Math.PI / 2, 0, 0], 8);
     cyl(c, 0.011, 0.014, 0.09, [0, 0.006, -0.06], m.agedOak, [Math.PI / 2, 0, 0], 12);
     box(c, 0.012 + i * 0.003, 0.004, 0.03, [0, 0.003, 0.135], m.wroughtIron);
   });
-  const mal = group(bench, 'Mallet', [0.78, 0.95, 0.06], 0.7);
+  const mal = group(bench, 'Mallet', [0.10, 0.95, 0.02], 0.7);
   cyl(mal, 0.052, 0.045, 0.13, [0, 0, 0], m.agedOak, [Math.PI / 2, 0, 0], 20); cyl(mal, 0.012, 0.014, 0.20, [0, 0, 0.16], m.darkWood, [Math.PI / 2, 0, 0], 12);
-  hareBust(bench, m.plasterCast, 1.0).position.set(1.15, 0.90, -0.10);
+  hareBust(bench, m.plasterCast, 1.0).position.set(0.95, 0.90, -0.16);
 
   // Four plaster shelves along the west wall. The third holds the mould.
   for (const y of SHELF_Y) box(g, 0.40, 0.035, 2.50, [SHELF_X, y - 0.0175, -9.15], m.agedOak, null, 0.7);
@@ -602,7 +602,7 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms) {
 }
 
 /** Everything in Wing 2 except its doors. Returns { rooms, flameGroup, d, e, f }. */
-export function buildWing2(spec, m, sharedUniforms) {
+export function buildWing2(spec, m, sharedUniforms, { garden = false } = {}) { // `garden`: the glasshouse is there, and portal_fh with it
   const doors = Object.fromEntries(spec.portals.map((p) => [p.id, p]));
   const flameGroup = new THREE.Group();
   flameGroup.name = 'Wing2Flames';
@@ -612,7 +612,7 @@ export function buildWing2(spec, m, sharedUniforms) {
   for (const [key, id, build] of [['d', 'zone_d', buildCloister], ['e', 'zone_e', buildSafeRoom], ['f', 'zone_f', buildAtelier]]) {
     const g = group(root, id), fg = group(flameGroup, `${id}Flames`);
     g.userData.rooms = fg.userData.rooms = [id];
-    out[key] = build(g, fg, spec.rooms.find((r) => r.id === id), doors, spec, m, sharedUniforms);
+    out[key] = build(g, fg, spec.rooms.find((r) => r.id === id), doors, spec, m, sharedUniforms, garden);
   }
   return out;
 }

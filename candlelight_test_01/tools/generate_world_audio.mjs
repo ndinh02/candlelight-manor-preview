@@ -147,8 +147,86 @@ const SOUNDS = {
     }
     return finish(o, 0.7);
   },
+  // Long nails along plaster: four of them, never quite together.
+  'enemy-vesper-scrape'(v) {
+    const o = buf(0.85), r = rng(111 + v);
+    for (let k = 0; k < 4; k++) {
+      const n = noise(0.75, 120 + v * 7 + k), f = 2300 + r() * 2100, b = svf(n, (t) => f + 500 * Math.sin(t * (6 + k)) - 700 * t, 9);
+      add(o, shape(b, (t) => smooth(0, 0.10, t) * (1 - smooth(0.36, 0.70, t)) * (0.45 + 0.55 * Math.max(0, Math.sin(t * (170 + k * 23) + 2 * Math.sin(t * 19))))), k * 0.035 + r() * 0.03, 0.5);
+    }
+    return finish(o, 0.34);
+  },
+  // Prayers said on the breath, too many syllables, no words.
+  'enemy-vesper-whisper'(v) {
+    const o = buf(2.6), r = rng(131 + v), n = noise(2.6, 132 + v);
+    const f1 = [], f2 = []; for (let k = 0; k < 30; k++) { f1.push(420 + r() * 520); f2.push(1300 + r() * 1300); }
+    const at = (list) => (t) => { const x = t * 10.5, i = Math.floor(x); return list[i % 30] + (list[(i + 1) % 30] - list[i % 30]) * smooth(0.5, 1, x - i); };
+    add(o, svf(n, at(f1), 5), 0, 0.8); add(o, svf(n, at(f2), 8), 0, 1.0); add(o, svf(n, 5200, 2), 0, 0.12);
+    shape(o, (t) => smooth(0, 0.3, t) * (1 - smooth(1.9, 2.5, t)) * (0.25 + 0.75 * Math.max(0, Math.sin(t * 33 + 4 * Math.sin(t * 5.3 + v)))));
+    return finish(o, 0.42);
+  },
+  // A sung note that breaks upward.
+  'enemy-vesper-shriek'() {
+    const o = buf(1.35), n = noise(1.35, 141);
+    let p = 0, q = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / SR, f = 620 + 620 * smooth(0.02, 0.22, t) + 60 * Math.sin(t * 58) * smooth(0.1, 0.4, t) - 380 * smooth(0.7, 1.3, t);
+      p += f / SR; q += f * 1.513 / SR;
+      const buzz = Math.sin(TAU * p) + 0.6 * Math.sin(TAU * 2 * p + 1) + 0.45 * Math.sin(TAU * 3 * p) + 0.5 * Math.sin(TAU * q) + 0.3 * Math.sin(TAU * 5 * p);
+      o[i] = Math.tanh(buzz * 1.4) * 0.6 + n[i] * 0.35;
+    }
+    const w = add(add(svf(o, 1500, 2), svf(o, 3100, 4), 0, 0.9), svf(n, 4200, 2), 0, 0.3);
+    shape(w, (t) => smooth(0, 0.04, t) * (1 - smooth(0.75, 1.3, t)));
+    return finish(w, 0.8);
+  },
+  // The same throat, with the light in it.
+  'enemy-vesper-blind'() {
+    const o = buf(1.9), n = noise(1.9, 151);
+    let p = 0;
+    for (let i = 0; i < o.length; i++) { const t = i / SR, f = 540 + 260 * Math.exp(-t * 3) + 70 * Math.sin(t * 41) - 190 * smooth(0.5, 1.8, t); p += f / SR; o[i] = Math.tanh(1.6 * (Math.sin(TAU * p) + 0.7 * Math.sin(TAU * 2.02 * p) + 0.4 * Math.sin(TAU * 3.1 * p))) * 0.5 + n[i] * 0.55; }
+    const w = add(svf(o, (t) => 1150 - 300 * t, 3), svf(o, 2600, 5), 0, 0.7);
+    shape(w, (t) => smooth(0, 0.02, t) * Math.exp(-t * 1.1) * (0.55 + 0.45 * Math.abs(Math.sin(t * 21 + Math.sin(t * 9)))) * (1 - smooth(1.5, 1.85, t)));
+    return finish(w, 0.7);
+  },
+  // Iron-shod, a lot of him, and the staff a moment after.
+  'enemy-warden-step'(v) {
+    const o = buf(0.75), r = rng(161 + v);
+    add(o, struck(0.5, [[46 + v * 3, 1.1, 0.085], [83 + v * 4, 0.8, 0.055], [171, 0.35, 0.03]], 0.002));
+    add(o, shape(svf(noise(0.2, 162 + v), 1500, 1.4), (t) => Math.exp(-t / 0.022)), 0, 0.4);
+    for (let k = 0; k < 3; k++) add(o, struck(0.18, [[1450 + r() * 900, 0.14, 0.03], [2900 + r() * 800, 0.08, 0.015]], 0.0005), 0.02 + r() * 0.12);
+    add(o, struck(0.4, [[730 + v * 20, 0.20, 0.06], [1910, 0.12, 0.05], [95, 0.35, 0.03]], 0.0006), 0.30 + r() * 0.03, 0.7);
+    return finish(o, 0.85);
+  },
+  // The hall bell on his back: cracked, so it buzzes and dies early.
+  'enemy-warden-bell'(v) {
+    const f = 236 - v * 5, o = struck(2.4, [[f * 0.5, 0.5, 0.75], [f, 0.9, 0.55], [f * 1.021, 0.6, 0.50], [f * 1.22, 0.5, 0.35], [f * 1.57, 0.35, 0.28], [f * 2.07, 0.45, 0.22], [f * 2.94, 0.25, 0.12]], 0.001);
+    for (let i = 0; i < o.length; i++) { const t = i / SR; o[i] = Math.tanh(o[i] * 1.6) + 0.22 * o[i] * Math.sign(Math.sin(TAU * f * 0.5 * t)) * Math.exp(-t * 4); }
+    return finish(svf(o, 2400, 0.8, 'low'), 0.6);
+  },
+  // The staff struck once on the floor, and the bell answering.
+  'enemy-warden-alert'() {
+    const o = buf(2.6), f = 236;
+    add(o, struck(0.6, [[58, 1.2, 0.10], [410, 0.6, 0.07], [1130, 0.4, 0.05]], 0.001));
+    for (const [at, g] of [[0.22, 0.7], [0.60, 1.0]]) add(o, struck(1.9, [[f * 0.5, 0.5, 0.7], [f, 0.9, 0.5], [f * 1.021, 0.6, 0.45], [f * 1.57, 0.4, 0.25], [f * 2.07, 0.45, 0.2]], 0.001), at, g);
+    const breath = shape(svf(noise(1.1, 171), 310, 4), (t) => smooth(0, 0.35, t) * (1 - smooth(0.6, 1.05, t)));
+    return finish(add(o, breath, 0.95, 2.0), 0.8);
+  },
+  // Iron through air, then through whatever was there.
+  'enemy-warden-swing'() {
+    const o = buf(1.25);
+    add(o, shape(svf(noise(0.35, 181), 420, 3), (t) => smooth(0, 0.12, t) * (1 - smooth(0.18, 0.34, t))), 0, 0.5);
+    add(o, shape(svf(noise(0.45, 182), (t) => 380 + 1500 * smooth(0, 0.26, t) - 900 * smooth(0.26, 0.42, t), 2.2), (t) => smooth(0, 0.24, t) * (1 - smooth(0.28, 0.42, t))), 0.52, 1.6);
+    return finish(o, 0.7);
+  },
+  // Armour giving way at the knee.
+  'enemy-warden-clang'(v) {
+    const o = buf(1.6), r = rng(191 + v);
+    add(o, struck(1.3, [[312, 0.7, 0.20], [517 + v * 30, 0.8, 0.26], [1190, 0.6, 0.18], [1873, 0.45, 0.12], [3240, 0.3, 0.07], [74, 1.0, 0.10]], 0.0006));
+    for (let k = 0; k < 6; k++) add(o, struck(0.3, [[900 + r() * 1700, 0.28, 0.05], [2600 + r() * 1500, 0.16, 0.03]], 0.0005), 0.16 + r() * 0.65, 0.4 + r() * 0.5);
+    return finish(o, 0.8);
+  },
 };
-const VARIANTS = { 'door-footstep-wet': 3 };
+const VARIANTS = { 'door-footstep-wet': 3, 'enemy-vesper-scrape': 3, 'enemy-vesper-whisper': 2, 'enemy-warden-step': 3, 'enemy-warden-bell': 2, 'enemy-warden-clang': 2 };
 
 function wav(b) {
   const o = Buffer.alloc(44 + b.length * 2);

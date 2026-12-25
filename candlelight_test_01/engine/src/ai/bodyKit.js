@@ -1,0 +1,274 @@
+import * as THREE from 'three';
+
+/**
+ * What the built-in enemy bodies share: a small sculpting kit that makes one skinned mesh with material slots, clips written as
+ * poses in degrees, and the wrapper through which the enemy manager talks to a body, built in or loaded.
+ * Every body has the same seventeen bones; `BONES[name]` is [parent, x, y, z] in the bind pose, world space, facing +z.
+ */
+const D = Math.PI / 180;
+
+const ARMS_LEGS = ['l', 'r'].flatMap((k) => [`upper_arm_${k}`, `forearm_${k}`, `hand_${k}`]).concat(['l', 'r'].flatMap((k) => [`thigh_${k}`, `shin_${k}`, `foot_${k}`]));
+export const NAMES = ['hips', 'spine', 'chest', 'neck', 'head', ...ARMS_LEGS];
+const INDEX = Object.fromEntries(NAMES.map((n, i) => [n, i]));
+
+const noise = (x, y, z) => (Math.sin(x * 1.7 + y * 2.3 + 0.7) * Math.cos(z * 1.9 - x * 0.8) + 0.5 * Math.sin(x * 3.9 - z * 3.1 + y * 4.7 + 1.9) + 0.25 * Math.cos(y * 9.1 + x * 7.3 - z * 6.7)) / 1.75;
+
+// ------------------------------------------------------------------------------------------------------------ mesh
+/** Collects geometry with bone weights, by material slot. */
+export function sculptor() {
+  const slots = [[], [], [], [], []]; // five materials, in the order the mesh is given them
+  /** `weigh(x, y, z)` returns { bone: weight }; `shape(v)` moves a vertex first. */
+  function add(slot, geo, weigh, shape = null) {
+    const g = geo.index ? geo : (() => { throw new Error('indexed geometry only'); })();
+    const p = g.attributes.position, v = new THREE.Vector3();
+    if (shape) { for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); shape(v); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); weld(g); }
+    const si = new Uint16Array(p.count * 4), sw = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) {
+      const w = Object.entries(typeof weigh === 'string' ? { [weigh]: 1 } : weigh(p.getX(i), p.getY(i), p.getZ(i))).filter(([, k]) => k > 1e-3).slice(0, 4);
+      const sum = w.reduce((s, [, k]) => s + k, 0);
+      w.forEach(([n, k], j) => { si[i * 4 + j] = INDEX[n]; sw[i * 4 + j] = k / sum; });
+    }
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    slots[slot].push(g);
+  }
+  /** Normals of vertices that share a place (seams, poles) are averaged. */
+  function weld(g) {
+    const p = g.attributes.position, n = g.attributes.normal, seen = new Map();
+    for (let i = 0; i < p.count; i++) {
+      const k = `${Math.round(p.getX(i) * 2e4)},${Math.round(p.getY(i) * 2e4)},${Math.round(p.getZ(i) * 2e4)}`;
+      if (!seen.has(k)) seen.set(k, []);
+      seen.get(k).push(i);
+    }
+    for (const ids of seen.values()) {
+      if (ids.length < 2) continue;
+      let x = 0, y = 0, z = 0;
+      for (const i of ids) { x += n.getX(i); y += n.getY(i); z += n.getZ(i); }
+      const l = Math.hypot(x, y, z) || 1;
+      for (const i of ids) n.setXYZ(i, x / l, y / l, z / l);
+    }
+  }
+  /** A tube through `rings` [{ p: [x,y,z], rx, rz, fold }], round in the plane across its own direction. */
+  function tube(slot, rings, weigh, { seg = 20, folds = 0, cap = true, flat = false, gap = 0, uv = [2, 3] } = {}) {
+    const P = [], U = [], I = [], pts = rings.map((r) => new THREE.Vector3(...r.p));
+    const x = new THREE.Vector3(), z = new THREE.Vector3(), t = new THREE.Vector3(), v = new THREE.Vector3();
+    let len = 0;
+    const ring = (i, scale) => {
+      const r = rings[i];
+      t.subVectors(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)]).normalize();
+      if (flat) t.set(0, Math.sign(t.y) || 1, 0);
+      z.set(0, 0, 1).addScaledVector(t, -t.z);
+      if (z.lengthSq() < 0.05) z.set(0, 1, 0).addScaledVector(t, -t.y);
+      z.normalize(); x.crossVectors(z, t).normalize();
+      for (let s = 0; s <= seg; s++) {
+        const a = Math.PI / 2 + gap + s / seg * (Math.PI * 2 - gap * 2), f = 1 + (r.fold ?? 0) * Math.sin(a * folds + i * 0.35);
+        v.copy(pts[i]).addScaledVector(x, Math.cos(a) * r.rx * f * scale).addScaledVector(z, Math.sin(a) * (r.rz ?? r.rx) * f * scale);
+        P.push(v.x, v.y, v.z); U.push(s / seg * uv[0] * 0.35, len * uv[1] * 0.45);
+      }
+    };
+    const order = [];
+    if (cap) order.push([0, 0.001]);
+    for (let i = 0; i < rings.length; i++) order.push([i, 1]);
+    if (cap) order.push([rings.length - 1, 0.001]);
+    order.forEach(([i, s], k) => { if (k && order[k - 1][0] !== i) len += pts[i].distanceTo(pts[order[k - 1][0]]); ring(i, s); });
+    const w = seg + 1;
+    for (let k = 0; k < order.length - 1; k++) for (let s = 0; s < seg; s++) { const a = k * w + s, b = a + w; I.push(a, a + 1, b, a + 1, b + 1, b); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setIndex(I);
+    orient(g, pts);
+    g.computeVertexNormals(); weld(g);
+    add(slot, g, weigh);
+  }
+  /** Makes the triangles face away from the tube's middle. */
+  function orient(g, pts) {
+    const p = g.attributes.position, ix = g.index, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
+    let vote = 0;
+    for (let i = 0; i < ix.count; i += 3) {
+      a.fromBufferAttribute(p, ix.getX(i)); b.fromBufferAttribute(p, ix.getX(i + 1)); c.fromBufferAttribute(p, ix.getX(i + 2));
+      n.subVectors(b, a).cross(m.subVectors(c, a));
+      const near = pts.reduce((q, r) => (r.distanceToSquared(a) < q.distanceToSquared(a) ? r : q));
+      vote += n.dot(m.subVectors(a, near));
+    }
+    if (vote < 0) for (let i = 0; i < ix.count; i += 3) { const k = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, k); }
+  }
+  const lump = (slot, bone, [x, y, z], [rx, ry, rz], bump = 0.12, seg = 18, shape = null) => add(slot, new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), bone, (v) => {
+    const k = 1 + bump * noise(v.x * 2.2 + x * 30, v.y * 2.2 + y * 30, v.z * 2.2 + z * 30);
+    v.set(v.x * rx * k, v.y * ry * k, v.z * rz * k);
+    shape?.(v);
+    v.x += x; v.y += y; v.z += z;
+  });
+  /** A run of wax: thin at the top, a bead at the end. */
+  const drip = (bone, [x, y, z], length, r = 0.009, lean = [0, 0]) => tube(1, [0, 0.12, 0.45, 0.76, 0.91, 1].map((k, i) => ({
+    p: [x + lean[0] * k, y - length * k, z + lean[1] * k], rx: r * [0.9, 0.75, 0.50, 0.44, 0.72, 0.30][i],
+  })), bone, { seg: 8 });
+  /** The same, lying on the outside of a coat ring list: `side` 1 is the front, -1 the back. */
+  const runOn = (bone, rings, side, x, y, length, r = 0.009) => {
+    const zAt = (yy, xx) => {
+      let i = 0;
+      while (i < rings.length - 2 && (rings[i + 1].p[1] - yy) * (rings[1].p[1] - rings[0].p[1]) < 0) i++;
+      const a = rings[i], b = rings[i + 1], t = Math.min(1, Math.max(0, (yy - a.p[1]) / (b.p[1] - a.p[1]))), k = (u, v) => u + (v - u) * t;
+      return k(a.p[2], b.p[2]) + side * k(a.rz, b.rz) * Math.sqrt(Math.max(0.02, 1 - (xx / k(a.rx, b.rx)) ** 2));
+    };
+    tube(1, [0, 0.10, 0.28, 0.5, 0.72, 0.88, 0.96, 1].map((k, i) => {
+      const yy = y - length * k, xx = x + 0.006 * Math.sin(k * 5 + x * 60);
+      return { p: [xx, yy, zAt(yy, xx) + side * r * 0.05], rx: r * [0.4, 0.8, 0.70, 0.55, 0.52, 0.80, 0.86, 0.25][i], rz: r * [0.2, 0.5, 0.55, 0.5, 0.5, 0.8, 0.9, 0.3][i] };
+    }), bone, { seg: 8, flat: true });
+  };
+  function build() {
+    const all = slots.flat(), geo = new THREE.BufferGeometry();
+    let verts = 0, idx = 0;
+    for (const g of all) { verts += g.attributes.position.count; idx += g.index.count; }
+    for (const [name, size, Type] of [['position', 3, Float32Array], ['normal', 3, Float32Array], ['uv', 2, Float32Array], ['skinIndex', 4, Uint16Array], ['skinWeight', 4, Float32Array]]) {
+      const out = new Type(verts * size);
+      let o = 0;
+      for (const g of all) { out.set(g.attributes[name].array.subarray(0, g.attributes[name].count * size), o); o += g.attributes[name].count * size; }
+      geo.setAttribute(name, new THREE.BufferAttribute(out, size));
+    }
+    const I = new Uint32Array(idx);
+    let vo = 0, io = 0;
+    slots.forEach((list, m) => {
+      const first = io;
+      for (const g of list) { for (let i = 0; i < g.index.count; i++) I[io++] = vo + g.index.getX(i); vo += g.attributes.position.count; g.dispose(); }
+      geo.addGroup(first, io - first, m);
+    });
+    geo.setIndex(new THREE.BufferAttribute(I, 1));
+    return geo;
+  }
+  return { add, tube, lump, drip, runOn, build };
+}
+
+export const mix = (a, b, k) => ({ [a]: 1 - k, [b]: k });
+export const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ----------------------------------------------------------------------------------------------------------- clips
+/**
+ * A clip from poses: `poses` = [[time, { bone: [x, y, z] in degrees, at: [x, y, z] metres added to the hips }], ...].
+ * A bone that a pose leaves out keeps the clip's `base`.
+ */
+function clip(prefix, rest, name, base, poses) {
+  const bones = new Set([...Object.keys(base), ...poses.flatMap(([, p]) => Object.keys(p))]);
+  bones.delete('at');
+  const times = poses.map(([t]) => t), tracks = [], e = new THREE.Euler(), q = new THREE.Quaternion();
+  for (const b of bones) {
+    const v = [];
+    for (const [, p] of poses) { const r = p[b] ?? base[b] ?? [0, 0, 0]; q.setFromEuler(e.set(r[0] * D, r[1] * D, r[2] * D, 'YXZ')).toArray(v, v.length); }
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${b}.quaternion`, times, v));
+  }
+  tracks.push(new THREE.VectorKeyframeTrack('hips.position', times, poses.flatMap(([, p]) => rest.map((r, i) => r + (p.at ?? base.at ?? [0, 0, 0])[i])), THREE.InterpolateSmooth));
+  return new THREE.AnimationClip(`${prefix}_${name}`, times.at(-1), tracks);
+}
+
+/** The clip makers for one body: `rest` is where its hips are in the bind pose. */
+export function clipsFor(prefix, rest) {
+  const make = (name, base, poses) => clip(prefix, rest, name, base, poses);
+  return { clip: make, stride: (...a) => stride(make, ...a) };
+}
+/** `bend`, `low`: knees kept bent by so many degrees, hips so many metres down. One stride: left foot forward, passing, right foot forward (dragged), passing. */
+function stride(clip, name, base, seconds, reach, lift, drag, sway, { bend = 0, low = 0 } = {}) {
+  const leg = (t, s, d) => ({ [`thigh_${s}`]: [-t - bend, 0, s === 'l' ? 2 : -2], [`shin_${s}`]: [d + bend * 1.9, 0, 0], [`foot_${s}`]: [t - d * 0.55 - bend * 0.9, 0, 0] });
+  const pose = (l, ls, r, rs, y, roll, twist) => ({
+    ...leg(l, 'l', ls), ...leg(r, 'r', rs), at: [roll * 0.004 * sway, y - low, 0], hips: [0, twist, roll * 0.9 * sway],
+    chest: [base.chest[0], -twist * 1.6, -roll * 1.2 * sway], head: [base.head[0], twist * 0.8, base.head[2] + roll * 1.5],
+    upper_arm_l: [base.upper_arm_l[0] + twist * 1.5, 0, base.upper_arm_l[2]], upper_arm_r: [base.upper_arm_r[0] - twist * 1.1, 0, base.upper_arm_r[2]],
+  });
+  const a = pose(reach, 6, -reach * 0.8, 14, -0.030, 1.5, -5), b = pose(2, 8, 4, lift * drag, -0.008, 3.4, 0);
+  const c = pose(-reach, 16, reach * drag, 9, -0.036, -1, 5), d = pose(6, lift, -1, 7, -0.006, -3.2, 0);
+  return clip(name, base, [[0, a], [seconds * 0.27, b], [seconds * 0.5, c], [seconds * 0.77, d], [seconds, a]]);
+}
+
+/** A pose with every angle scaled. */
+export const reel2 = (p, k) => Object.fromEntries(Object.entries(p).map(([b, r]) => [b, r.map((v) => v * k)]));
+
+/** A pose between `base` (0) and `p` (1). */
+export const reel = (base, p, k) => Object.fromEntries(Object.entries(p).map(([b, r]) => [b, r.map((v, i) => (base[b]?.[i] ?? 0) + (v - (base[b]?.[i] ?? 0)) * k)]));
+
+// ----------------------------------------------------------------------------------------------------------- model
+/** Everything the manager needs from a body, whichever file it came from. */
+export function wrap({ root, bone, animations, prefix, tapers, dispose, girth = 1, extraZones = null, lit = false }) {
+  const mixer = new THREE.AnimationMixer(root), actions = {};
+  let now = null, name = null, next = null;
+  mixer.addEventListener('finished', () => { if (next) { const n = next; next = null; play(n, { fade: 0.2 }); } });
+  function play(which, { fade = 0.2, once = false, rate = 1, then = null } = {}) {
+    if (which === name) { if (now && !once) now.timeScale = rate; return; }
+    const c = animations[which] ?? animations[`${prefix}_${which}`];
+    if (!c) return;
+    const a = (actions[which] ??= mixer.clipAction(c));
+    a.reset(); a.timeScale = rate; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once;
+    if (now && fade > 0) { a.play(); now.crossFadeTo(a, fade, false); } else { now?.stop(); a.setEffectiveWeight(1).play(); }
+    now = a; name = which; next = then;
+  }
+
+  // Simple shapes that stand in for the body in the hand light's shadow map.
+  const caps = [['hips', 'chest', 0.155], ['head', 'head', 0.10], ['upper_arm_l', 'hand_l', 0.05], ['upper_arm_r', 'hand_r', 0.05], ['thigh_l', 'foot_l', 0.075], ['thigh_r', 'foot_r', 0.075]].map(([a, b, r]) => [a, b, r * girth]);
+  const P = Object.fromEntries(['hips', 'chest', 'neck', 'head', ...['l', 'r'].flatMap((k) => [`upper_arm_${k}`, `forearm_${k}`, `hand_${k}`, `thigh_${k}`, `shin_${k}`, `foot_${k}`])].map((n) => [n, new THREE.Vector3()]));
+  const read = () => { for (const n of Object.keys(P)) bone(n)?.getWorldPosition(P[n]); };
+  const tip = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), mid = new THREE.Vector3(), q = new THREE.Quaternion(), size = new THREE.Vector3();
+  const shadow = {
+    parts: caps.map(([, , r]) => r),
+    /** Matrices for unit spheres/cylinders, one per part. */
+    pose(i, m) {
+      const [a, b, r] = caps[i];
+      if (i === 0) read();
+      if (a === b) return m.compose(mid.copy(P[a]).addScaledVector(up, 0.07), q.identity(), size.setScalar(r));
+      tip.subVectors(P[b], P[a]);
+      const l = tip.length() || 1e-3;
+      return m.compose(mid.addVectors(P[a], P[b]).multiplyScalar(0.5), q.setFromUnitVectors(up, tip.divideScalar(l)), size.set(r, l * 0.5 + r * 0.7, r));
+    },
+  };
+
+  return {
+    root, shadow, play, clip: () => name, glow: lit ? 1 : 0,
+    update(dt, time) {
+      mixer.update(dt);
+      const lying = name === 'down_loop' || name === 'death';
+      if (lit) this.glow = Math.max(0, this.glow + (lying ? -dt * 0.8 : (1 - this.glow) * dt * 2)); // he goes out when he falls
+      const f = this.glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
+      tapers?.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
+    },
+    lightAt(out) { bone('chest').getWorldPosition(out); out.y += 0.36; return out; },
+    zones() {
+      read();
+      const cap = (zone, a, b, radius) => ({ zone, center: P[a].clone(), tip: P[b].clone(), radius: radius * girth });
+      return [
+        ...(extraZones?.(P, root) ?? []),
+        { zone: 'head', center: P.head.clone().lerp(P.neck, -0.8), radius: 0.125 * girth },
+        cap('torso', 'hips', 'chest', 0.185), { zone: 'torso', center: P.chest.clone(), tip: P.chest.clone().lerp(P.neck, 0.55), radius: 0.15 * girth }, // stops short of the head, which hangs forward
+        ...['l', 'r'].flatMap((k) => [cap(`arm_${k}`, `upper_arm_${k}`, `forearm_${k}`, 0.07), cap(`arm_${k}`, `forearm_${k}`, `hand_${k}`, 0.075), cap(`leg_${k}`, `thigh_${k}`, `shin_${k}`, 0.095), cap(`leg_${k}`, `shin_${k}`, `foot_${k}`, 0.08)]),
+      ];
+    },
+    dispose() { mixer.stopAllAction(); dispose?.(); },
+  };
+}
+
+/** Bones and skinned mesh of a built-in body, in a group of their own. */
+export function assemble(BONES, geometry, materials, name) {
+  const bones = {};
+  for (const n of NAMES) {
+    const b = new THREE.Bone(), [parent, ...p] = BONES[n];
+    b.name = n;
+    const o = parent ? BONES[parent].slice(1) : [0, 0, 0];
+    b.position.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]);
+    if (parent) bones[parent].add(b);
+    bones[n] = b;
+  }
+  const mesh = new THREE.SkinnedMesh(geometry, materials);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.add(bones.hips);
+  const root = new THREE.Group();
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(NAMES.map((n) => bones[n])));
+  return { root, bones, mesh };
+}
+
+/** A loaded file as a body, or null: one skeleton, one enemy, so a second one gets the built-in body. */
+export function fromFile(file, prefix, opts = {}) {
+  if (!file || file.inUse || !file.animations.length || !file.scene.getObjectByName('head')) return null;
+  file.inUse = true;
+  const root = new THREE.Group();
+  root.add(file.scene);
+  return wrap({ root, bone: (n) => root.getObjectByName(n), animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, dispose: () => { file.inUse = false; }, ...opts });
+}

@@ -44,7 +44,7 @@ async function boot(query = '', { size = [480, 270], storage = null, route = nul
   page.on('response', (r) => { if (r.status() >= 400) page.problems.push(`${r.status()} ${r.url()}`); });
   if (route) await page.route(...route);
   await page.addInitScript((saved) => {
-    if (saved && !sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('manor-progress', JSON.stringify(saved)); }
+    if (saved && !sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem(/mode=full|campaign=full/.test(location.search) ? 'manor-progress-full' : 'manor-progress', JSON.stringify(saved)); }
     let queue = [];
     let now = 5000;
     window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
@@ -70,8 +70,8 @@ const kinds = (list) => list.filter((w) => !/GPU stall|GL Driver Message|wound a
 
 /** Boots with the west door open, and the hands to play with. */
 /** `calm` leaves the household out, so that a test about rooms is not interrupted. */
-async function bootWing2(calm = true) {
-  const page = await boot(`?capture=1&wing2=1${calm ? '&calm=1' : ''}`, { size: [640, 360] });
+async function bootWing2(calm = true, { mode = 'wing2=1', storage = null } = {}) {
+  const page = await boot(`?capture=1&${mode}${calm ? '&calm=1' : ''}`, { size: [640, 360], storage });
   const M = (fn, arg) => page.evaluate(fn, arg);
   const go = async (id) => { await M((r) => window.__MANOR__.teleportToRoom(r), id); await page.step(3, 16); await M(() => window.__step(1, 16)); };
   const state = () => M(() => { const m = window.__MANOR__; return { room: m.getCurrentRoom(), visible: [...m.portals.visible], calls: m.getPerfStats().calls, portals: m.portalState(), wing2: m.wing2.state(), puzzle: m.puzzleState() }; });
@@ -79,9 +79,13 @@ async function bootWing2(calm = true) {
   const click = async (name, off) => {
     const c = await M((n) => window.__MANOR__.interact().targets.find((t) => t.name === n)?.center, name);
     if (!c) throw new Error(`nothing called "${name}" to click`);
-    await M(([p, f]) => window.__MANOR__.setCamera(...f, ...p, 45), [c, c.map((x, i) => x + off[i])]);
-    await page.step(2); await page.mouse.move(320, 181); await page.step(4); await page.mouse.move(320, 180); await page.step(8, 30);
-    const seen = await M(() => window.__MANOR__.interact().hovered);
+    let seen = null; // an open grille or a ring has nothing at its middle, so look a hand's breadth to every side as well
+    for (const d of [[0, 0, 0], [0, 0.22, 0], [0, -0.22, 0], [0.22, 0, 0], [-0.22, 0, 0], [0, 0, 0.22], [0, 0, -0.22]]) {
+      await M(([p, f]) => window.__MANOR__.setCamera(...f, ...p, 45), [c.map((x, i) => x + d[i]), c.map((x, i) => x + off[i])]);
+      await page.step(2); await page.mouse.move(320, 181); await page.step(4); await page.mouse.move(320, 180); await page.step(8, 30);
+      seen = await M(() => window.__MANOR__.interact().hovered);
+      if (seen?.name === name) break;
+    }
     await page.mouse.click(320, 180); await page.step(4, 30);
     return seen?.name;
   };
@@ -860,6 +864,202 @@ const sections = {
       await page.keyboard.press('Escape');
       await page.step(10, 30, true);
     }
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+  /** The whole house: nine rooms, and Act III from the mason's key to the front door, everything found, taken and opened by hand. */
+  async act3() {
+    const { page, M, go, state, click, press, escape } = await bootWing2(true, { mode: 'mode=full&skipIntro=1' });
+    const plan = await M(async () => {
+      const spec = await (await fetch('./data/scene_spec.json')).json();
+      const rooms = Array.isArray(spec.rooms) ? spec.rooms : Object.entries(spec.rooms).map(([id, r]) => ({ id, ...r }));
+      const box = (r) => { const b = r.bounds ?? r; return { id: r.id, x: b.x ?? [b.min[0], b.max[0]], z: b.z ?? [b.min[2] ?? b.min[1], b.max[2] ?? b.max[1]] }; };
+      const boxes = rooms.map(box), clash = [];
+      for (let i = 0; i < boxes.length; i++) for (let j = 0; j < i; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        if (Math.min(a.x[1], b.x[1]) - Math.max(a.x[0], b.x[0]) > 0.01 && Math.min(a.z[1], b.z[1]) - Math.max(a.z[0], b.z[0]) > 0.01) clash.push([a.id, b.id]);
+      }
+      return { rooms: rooms.length, portals: spec.portals.length, clash };
+    });
+    check('nine rooms, thirteen portals, no two rooms overlap', plan.rooms === 9 && plan.portals === 13 && !plan.clash.length, plan);
+    const walk = async ([x0, z0], [x1, z1]) => {
+      await M((a) => window.__MANOR__.setCamera(...a), [x0, 1.6, z0, x1, 1.6, z1, 55]);
+      await page.keyboard.down('KeyW');
+      for (let i = 0; i < 50; i++) {
+        await page.step(8, 16);
+        const p = await M(() => window.__MANOR__.getPlayer());
+        if ((p.bodyX - x0) * (x1 - x0) + (p.bodyZ - z0) * (z1 - z0) >= (x1 - x0) ** 2 + (z1 - z0) ** 2) break;
+      }
+      await page.keyboard.up('KeyW'); await page.step(10, 16);
+      return (await state()).room;
+    };
+    const use = async (item, target) => { await M(([i, t]) => window.__MANOR__.puzzle.useItem(i, t), [item, target]); await page.step(4, 30); };
+    const bag = async () => (await state()).puzzle.bag, doors = async () => (await state()).portals, wing3 = () => M(() => window.__MANOR__.wing3.state());
+    const wait = (s) => page.step(Math.round(s / 0.045), 45);
+    /** Picks a thing up the way a player does: looks at it, clicks it, presses Take. */
+    const take = async (id, name, off) => {
+      const seen = await click(name, off); await page.step(20, 30);
+      if (seen !== name) console.log(`      looking for ${name}, found ${seen}`);
+      // Straight from the document: the card fades in by the wall clock, which has nothing to do with the stepped one.
+      const taken = await M(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Take'); b?.click(); return !!b; });
+      if (!taken) console.log(`      ${name} offers no Take button`);
+      await page.step(8, 30);
+      await escape();
+      return (await bag()).includes(id);
+    };
+    await M(() => { for (const i of ['mason_key', 'watch', 'key']) window.__MANOR__.giveItem(i); });
+
+    // Act I's key is refused at the front door, and turns in the west one.
+    await use('key', 'door');
+    check('the brass key does not open the sealed front door', (await doors()).portal_exit === 'locked' && (await bag()).includes('key'), (await doors()).portal_exit);
+    await go('zone_d');
+    await use('mason_key', 'portal_dg'); await wait(3);
+    check('the mason\'s key opens the rotunda', (await doors()).portal_dg === 'open');
+    check('a body walks into the rotunda', await walk([-5.6, -10.4], [-5.6, -12.9]) === 'zone_g');
+    await M(() => { window.__MANOR__.setCamera(-2.6, 1.6, -12.4, 0.6, 2.6, -17.4, 70); window.__step(3, 16); });
+    await page.shot('wing3-rotunda');
+    const inG = await M(() => window.__MANOR__.getPerfStats());
+    check('the rotunda is within budget', inG.calls <= 180 && inG.triangles <= 500000, { calls: inG.calls, triangles: inG.triangles });
+    await click('Tall doors', [0.3, 0.2, -1.6]); await wait(3);
+    check('the bar lifts from this side and the way back to the hall is open', (await doors()).portal_ag === 'open' && await walk([0, -12.9], [0, -10.2]) === 'zone_a', await doors());
+    await go('zone_g');
+    await click('Bronze door', [-1.4, 0.2, 0]);
+    check('the bronze door waits for its relics', (await doors()).portal_gi === 'locked');
+
+    await click('Glazed doors', [1.4, 0.2, 0]); await wait(3);
+    check('the glasshouse opens and lets a body in', (await doors()).portal_gh === 'open' && await walk([-6.4, -15.1], [-8.6, -15.1]) === 'zone_h', await doors());
+    check('the crank is there to be taken', await take('winch_crank', 'Iron crank', [-0.5, 0.45, -0.5]), await bag());
+    check('and the crystal', await take('crystal_prism', 'Cut crystal', [0.5, 0.45, -0.4]), await bag());
+    await use('crystal_prism', 'target_heliostat');
+    for (let i = 0; i < 12 && (await wing3()).seen.length < 3; i++) { await click('Heliostat', [0.5, 0.5, 1.1]); await wait(0.7); }
+    check('the moon finds all three stones and the order is noted', (await wing3()).seen.length === 3 && (await state()).puzzle.notes.some((n) => /stones|plaque|cistern/i.test(n.id + n.title)), await wing3());
+    await page.shot('wing3-heliostat');
+    const strike = async (m) => { await click(`Bell ${m}`, [0, -0.2, 1.3]); await wait(0.5); };
+    await strike('XI');
+    const wrong = await wing3();
+    for (const m of ['VII', 'IV', 'XI']) await strike(m);
+    await wait(8);
+    check('the bells in the order of the stair drain the basin, a wrong one only starts over', wrong.bells === 0 && !wrong.drained && (await wing3()).drained, await wing3());
+    check('the clapper lies on the stair', await take('chime_clapper', 'Bell clapper', [0.1, 0.8, 0.5]), await bag());
+    await click('Garden door', [0, 0.2, -1.3]); await wait(3);
+    check('the garden door unbolts into the atelier', (await doors()).portal_fh === 'open' && await walk([-10.45, -12.6], [-10.45, -10.6]) === 'zone_f', await doors());
+
+    await go('zone_g');
+    await use('winch_crank', 'target_winch');
+    for (let i = 0; i < 3; i++) { await click('Winch', [0, 0.3, 1.2]); await wait(3); }
+    await wait(1.5);
+    check('three turns bring the weight down', (await wing3()).winch === 3, await wing3());
+    check('with the escapement wheel in it', await take('escapement_wheel', 'Escapement wheel', [0, 0.35, 0.8]), await bag());
+    await use('escapement_wheel', 'portal_gi');
+    check('one relic is not enough', (await doors()).portal_gi === 'locked');
+    await use('chime_clapper', 'portal_gi'); await wait(4);
+    check('two relics open the reliquary', (await doors()).portal_gi === 'open' && await walk([3.0, -15.5], [5.2, -15.5]) === 'zone_i', await doors());
+    await M(() => { window.__MANOR__.setCamera(4.6, 1.6, -16.6, 7.2, 1.1, -14.6, 70); window.__step(3, 16); });
+    await page.shot('wing3-reliquary');
+    await click('Brass lever', [-0.9, 0.2, -0.3]); await wait(3);
+    check('the lever opens the bookcase, and the study is beyond it', (await doors()).portal_bi === 'open' && await walk([8.82, -12.6], [8.82, -10.4]) === 'zone_b', await doors());
+
+    // Everything so far is still so after a reload.
+    await page.goto(`${base}?capture=1&mode=full&calm=1&skipIntro=1`);
+    await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
+    await page.step(4, 16);
+    const back = await wing3(), kept = await doors();
+    check('a reload keeps the basin, the weight and every opened door', back.drained && back.winch === 3 && ['portal_dg', 'portal_ag', 'portal_gi', 'portal_bi', 'portal_fh'].every((d) => ['open', 'closed'].includes(kept[d])), { back, kept });
+
+    await go('zone_i');
+    await use('watch', 'target_cradle'); await wait(8);
+    check('the watch runs to midnight and gives up the last key', (await wing3()).watch && await take('hare_signet_key', 'Hare signet key', [0, 0.45, 0.75]), await bag());
+    await go('zone_a');
+    await use('hare_signet_key', 'door'); await wait(5);
+    const end = await M(() => document.querySelector('.pz-end')?.textContent ?? '');
+    check('the front door opens on the morning', /morning/i.test(end), end.slice(0, 90));
+    await page.shot('wing3-morning');
+    check('and the demo\'s own save was never touched', await M(() => localStorage.getItem('manor-progress') === null));
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** The two who only walk the whole house: the blind penitent and the majordomo. */
+  async household() {
+    const small = await bootWing2(false);
+    check('the first two wings keep their two servants', await small.M(() => window.__MANOR__.enemies().map((e) => e.arch ?? e.archId).join()) === 'wax_servant,wax_servant', await small.M(() => window.__MANOR__.enemies()));
+    await small.page.context().close();
+    const { page, M, go } = await bootWing2(false, { mode: 'mode=full&skipIntro=1' });
+    const sim = (s) => page.step(Math.round(s / 0.033), 33);
+    const one = () => M(() => { const e = window.__MANOR__.enemyManager.raw()[0]; return e && { state: e.state, clip: e.clip, hp: e.hp, S: e.S, x: e.x, z: e.z, room: e.room, dist: e.dist, stagger: e.stagger, t: e.t }; });
+    await M(() => { const m = window.__MANOR__; for (const p of ['portal_dg', 'portal_ad', 'portal_gh', 'portal_ag']) m.setPortalState(p, 'open'); });
+    await page.step(10, 33);
+    const kinds2 = () => M(() => window.__MANOR__.enemyManager.raw().map((e) => `${e.archId}:${e.room}`));
+    const first = await kinds2();
+    check('someone is in the glasshouse, and nobody yet in armour', first.length === 3 && first.includes('vesper_stalker:zone_h') && !first.some((k) => /warden/.test(k)), first);
+    await go('zone_g');
+    await M(() => window.__MANOR__.triggerWorldEvent('EVT_WINCH_TOLL')); await sim(1);
+    const then = await kinds2(), mine = await M(() => ({ room: window.__MANOR__.getCurrentRoom(), seen: [...window.__MANOR__.portals.visible] }));
+    const warden = then.find((k) => /warden/.test(k));
+    check('the clock\'s first stroke brings the majordomo, four in all and none of them in sight', then.length === 4 && warden && !mine.seen.includes(warden.split(':')[1]), { then, mine });
+
+    const scene = async (arch, { at: [x, z], yaw = 0, room = 'zone_d', from: [px, pz], held = null, y = 1.3 }) => {
+      await M(() => { const m = window.__MANOR__; m.enemyManager.clear(); m.combat.setHp(100); m.setAds(false); });
+      await M((a) => {
+        const m = window.__MANOR__;
+        m.setHeld(a.held); m.spawnEnemy(a.arch, a.room, a.x, a.z, { yaw: a.yaw, retreat: [-4.68, -11.08] });
+        m.setCamera(a.px, 1.6, a.pz, a.x, a.y, a.z, 55);
+      }, { arch, x, z, yaw, room, px, pz, held, y });
+      await page.keyboard.down('KeyW'); await page.step(1, 16); await page.keyboard.up('KeyW'); await page.step(2, 16);
+    };
+    await M(() => { const m = window.__MANOR__; m.giveItem('revolver_webley'); m.giveItem('flashlight'); m.combat.setRandom(() => 0); });
+    const shape = async (arch) => { await scene(arch, { at: [-5.6, -8], from: [-5.6, -5] }); return M(() => { let t = 0, d = 0; window.__MANOR__.enemyManager.raw()[0].model.root.traverse((o) => { if (o.isMesh) { d++; t += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } }); return { triangles: Math.round(t), meshes: d }; }); };
+    for (const a of ['vesper_stalker', 'wing_warden']) { const n = await shape(a); check(`${a} is between 12 and 24 thousand triangles`, n.triangles >= 12000 && n.triangles <= 24000, n); }
+
+    // The penitent: a lantern at six metres means nothing to it, a sound behind it everything.
+    await scene('vesper_stalker', { at: [-5.6, -10], yaw: 0, from: [-5.6, -4], held: 'lantern' });
+    await sim(2); const unseen = await one();
+    await M(() => window.__MANOR__.emitSound('footstep', 7, [-5.6, 0.1, -4])); await sim(1.5); const heard = await one();
+    check('it does not see a lantern at six metres, and hears a step at once', unseen.S === 0 && ['investigate', 'suspicious', 'chase'].includes(heard.state), { unseen: unseen.S, heard: heard.state });
+
+    const blindIt = async () => { await M(() => window.__MANOR__.setAds(true)); for (let i = 0; i < 40; i++) { await page.step(2, 33); if ((await one()).clip === 'blind_recoil') return true; } return false; };
+    await scene('vesper_stalker', { at: [-5.6, -8], yaw: 0, from: [-5.6, -5], held: 'flashlight', y: 1.45 });
+    const blinded = await blindIt();
+    await sim(0.6); await page.shot('vesper-blinded');
+    check('the narrowed beam stops it', blinded);
+    const hp0 = (await one()).hp;
+    await M(() => { const e = window.__MANOR__.enemyManager.raw()[0]; window.__MANOR__.combat.enemies.onHit({ id: e.id, enemy: e.id, zone: 'torso', damage: 10, stagger: 0, point: e.model.zones()[0].center.clone(), weapon: 'test' }); });
+    check('what lands on it then counts for nearly twice', Math.abs(hp0 - (await one()).hp - 18) < 0.5, { before: hp0, after: (await one()).hp });
+    await M(() => window.__MANOR__.emitSound('gunshot', 24, [-5.6, 1.5, -5])); await sim(0.2);
+    check('but a shot tells it where to go', ['attack', 'chase'].includes((await one()).state), await one());
+    await M(() => window.__MANOR__.setHeld(null));
+    let hit = 100; for (let i = 0; i < 40 && hit === 100; i++) { await sim(0.1); hit = await M(() => window.__MANOR__.getPlayerHP()); }
+    check('and its reach costs 28', hit === 72, hit);
+    await page.shot('vesper-strikes');
+
+    // The majordomo.
+    await scene('wing_warden', { at: [-5.6, -9], yaw: 0, from: [-5.6, -4.5], held: 'flashlight', y: 1.98 });
+    await page.shot('warden-approaches');
+    check('no beam gets through the slot', !(await blindIt()), (await one()).clip);
+    const strike = (zone, damage, stagger) => M(([z, d, s]) => { const e = window.__MANOR__.enemyManager.raw()[0]; const was = e.hp; window.__MANOR__.combat.enemies.onHit({ id: e.id, enemy: e.id, zone: z, damage: d, stagger: s, point: e.model.zones()[0].center.clone(), weapon: 'test' }); return [was - e.hp, e.state, e.clip]; }, [zone, damage, stagger]);
+    const chest = await strike('torso', 40, 20), slot = await strike('visor', 40, 20);
+    check('the breastplate turns most of a shot and the slot does not', Math.abs(chest[0] - 14) < 0.1 && Math.abs(slot[0] - 88) < 0.1 && slot[1] !== 'staggered', { chest, slot });
+    await strike('visor', 10, 20); const knelt = await strike('visor', 10, 20);
+    await sim(1); await page.shot('warden-kneels');
+    check('enough of them bring him to one knee', knelt[2] === 'kneel_loop' && (await one()).state === 'staggered', knelt);
+    await sim(4.5); const still = await one(); await sim(1.2);
+    check('for six seconds', still.state === 'staggered' && (await one()).state !== 'staggered', { still: still.state, after: (await one()).state });
+    const zones = await M(() => { const m = window.__MANOR__, e = m.enemyManager.raw()[0]; const v = e.model.zones().find((z) => z.zone === 'visor'); return !!v && v.center.y > 1.7 && v.center.y < 2.2; });
+    check('the slot is where his eyes are', zones);
+
+    // He may not follow into the safe room.
+    await scene('wing_warden', { at: [-5.75, -7.0], yaw: 0, from: [-5.75, -4.4], held: 'lantern' });
+    await sim(1);
+    await M(() => { const m = window.__MANOR__; m.setPortalState('portal_de', 'open'); m.teleportToRoom('zone_e'); });
+    let inside = false; for (let i = 0; i < 12; i++) { await sim(1); inside ||= (await one()).room === 'zone_e'; if (i === 5) await page.shot('warden-outside'); }
+    await sim(25); const left = await one();
+    check('he does not come into the safe room, and does not wait at the door', !inside && left.state !== 'chase' && Math.hypot(left.x + 7.36, left.z + 3.85) > 2.5, left);
+
+    // Four minutes of his round, with the player out of the way.
+    await M(() => { const m = window.__MANOR__; m.setHeld(null); m.enemyManager.clear(); m.setCamera(8.6, 1.6, -2.0, 8.6, 1.5, -3.5, 55); m.spawnEnemy('wing_warden', 'zone_a', 0.2, -9.9, { route: [[0.2, -9.9], [-2.6, -9.2], [-5.6, -10.6], [-5.2, -13.0], [-3.4, -13.4], [2.2, -13.1], [0.0, -10.0], [2.6, -3.4], [6.4, -6.0]] }); });
+    const rooms = new Set(); let tight = 9, gone = 0, last = null;
+    for (let i = 0; i < 160; i++) { await sim(1); const e = await one(); rooms.add(e.room); tight = Math.min(tight, await M((p) => window.__MANOR__.walkMap.sample(p.x, p.z), e)); if (last) gone += Math.hypot(e.x - last.x, e.z - last.z); last = e; }
+    check('his round takes him through the hall, the cloister and the rotunda without sticking', ['zone_a', 'zone_d', 'zone_g'].every((r) => rooms.has(r)) && gone > 35 && tight > 0.22, { rooms: [...rooms], metres: gone, closest: tight });
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },

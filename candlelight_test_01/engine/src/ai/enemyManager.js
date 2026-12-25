@@ -9,7 +9,7 @@ import { createSoundBus } from './soundBus.js';
  */
 const MAX_ACTIVE = 4;
 const SENSE_DT = 0.1, STEER_DT = 0.05;
-const AMBIENT = { zone_a: 0.55, zone_b: 0.48, zone_c: 0.25, zone_d: 0.10, zone_e: 0.48, zone_f: 0.18 }; // how well lit a body is without a light of its own
+const AMBIENT = { zone_a: 0.55, zone_b: 0.48, zone_c: 0.25, zone_d: 0.10, zone_e: 0.48, zone_f: 0.18, zone_g: 0.22, zone_h: 0.34, zone_i: 0.30 }; // how well lit a body is without a light of its own
 const SCAN = 8.0, CALM = 5.5, LOSE = 4.0, IMMUNE = 0.6, LISTEN = 4.0;
 const TURN = { patrol: 2.2, chase: 4.0 };
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -25,7 +25,7 @@ export function visibilityOf({ ambient, held, hood, crouching, toEnemy }) {
   return clamp(ambient + light, 0.06, 1.25) * (crouching ? 0.58 : 1);
 }
 
-export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, addShadow, removeShadow, onKill }) {
+export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, full = false, addShadow, removeShadow, onKill }) {
   const list = [];
   let time = 0, turn = 0, lastSting = -99, tension = 0, darkFor = 0, nextId = 1;
   const player = { x: 0, y: 0, z: 0, eye: 1.6, crouching: false, held: null, room: 'zone_a', out: true };
@@ -58,11 +58,18 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     }
     tension = 0;
   }
-  let staffed = false;
+  let closed = false; // tests empty the house and keep it empty
+  /** Everyone who should be in the house by now and is not. */
   function staff() {
-    if (staffed) return;
-    staffed = true;
-    for (const h of HOUSEHOLD) spawn(h.arch, h.room, ...h.route[0], h);
+    if (closed) return;
+    for (const h of HOUSEHOLD) {
+      if ((h.full && !full) || (h.after && !progress.worldEvents?.[h.after]) || list.some((e) => e.id === h.id)) continue;
+      // Nobody appears in the player's room, or in one they can see into.
+      const at = h.route.find(([x, z]) => { const r = nav.locate(x, z); return r !== player.room && !portals.visible.has(r); });
+      if (h.after && !at) continue;
+      const [x, z] = h.after ? at : h.route[0];
+      spawn(h.arch, nav.locate(x, z), x, z, h);
+    }
   }
 
   let changed = false;
@@ -90,7 +97,8 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     e.state = state; e.t = 0; e.path = null; e.pathAge = 9;
     Object.assign(e, extra);
   }
-  const say = (e, what, opts) => sound.play(`${e.arch.sounds}-${what}`, { pos: [e.x, 1.2, e.z], ...opts });
+  /** `what`: what kind of sound it is; each archetype has its own word for it. */
+  const say = (e, what, opts) => sound.play(`${e.arch.sounds}-${e.arch.voice[what]}`, { pos: [e.x, 1.2, e.z], ...opts });
 
   function investigate(e, pos) {
     e.known = [pos[0], pos[1]];
@@ -98,6 +106,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     else e.path = null;
   }
   function heard(e, ev, d) {
+    if (e.blinded && e.state === 'staggered' && e.clip === 'blind_recoil' && ev.radius >= (e.arch.enragedBy ?? Infinity) && ev.source === 'player') { e.rage = true; return; }
     if (['downed', 'staggered', 'attack', 'chase'].includes(e.state) || e.hold > 0) return;
     if (player.room === 'zone_e' && ev.source === 'player') return; // nothing said by that fire carries
     const room = nav.locate(ev.pos[0], ev.pos[2]);
@@ -114,7 +123,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     enter(e, 'chase', { lost: 0 });
     e.S = 1;
     if (time - lastSting > 12) { lastSting = time; sound.play('sting-spotted'); }
-    say(e, 'groan', { pitch: 1.12, priority: 3 });
+    say(e, 'spot', { pitch: e.archId === 'wax_servant' ? 1.12 : 1, priority: 3 });
   }
 
   function sense(e, dt) {
@@ -130,7 +139,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (!e.los) return;
     // The lantern in its eyes.
     const beam = combat.getBullseyeGlareState();
-    if (beam.active && facing > -0.34) {
+    if (e.arch.blind > 0 && beam.active && facing > -0.34) {
       const bx = e.x - beam.pos.x, by = e.arch.eye - beam.pos.y, bz = e.z - beam.pos.z, bl = Math.hypot(bx, by, bz) || 1;
       const glare = smooth(0.90, 0.98, (bx * beam.dir.x + by * beam.dir.y + bz * beam.dir.z) / bl) * (1 - smooth(4.5, 8.0, d));
       e.glare = glare > 0.65 ? e.glare + dt : 0;
@@ -160,7 +169,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     switch (e.state) {
       case 'patrol':
       case 'investigate':
-        if (e.V >= 0.25) { enter(e, 'suspicious', { atKnown: false }); say(e, 'groan', { gain: 0.8 }); }
+        if (e.V >= 0.25) { enter(e, 'suspicious', { atKnown: false }); say(e, 'alert', { gain: 0.8 }); }
         break;
       case 'suspicious':
         if (e.hold > 0) break;
@@ -276,7 +285,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
 
   function live(e, dt) {
     e.t += dt;
-    e.stagger = Math.max(0, e.stagger - dt * 14);
+    e.stagger = Math.max(0, e.stagger - dt * (e.arch.decay ?? 14));
     e.limp = Math.max(0, e.limp - dt);
     e.immune = Math.max(0, e.immune - dt);
     const { attack } = e.arch;
@@ -313,7 +322,13 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         if (e.state === 'attack' && e.t > attack.windup + attack.active + attack.recovery) enter(e, 'chase', { lost: 0 });
         break;
       case 'staggered':
-        if (e.t > e.down) {
+        if (e.rage) { // the report told it exactly where to go
+          e.rage = false; e.S = 1; e.immune = IMMUNE;
+          e.known = [player.x, player.z];
+          e.yaw = Math.atan2(player.x - e.x, player.z - e.z);
+          if (e.los && e.dist < e.arch.attack.range * 1.7) enter(e, 'attack', { struck: false }); else enter(e, 'chase', { lost: 0 });
+          say(e, 'attack');
+        } else if (e.t > e.down) {
           e.immune = IMMUNE;
           if (e.los) spot(e); else enter(e, 'suspicious', { atKnown: false, S: Math.max(e.S, 0.6) });
         }
@@ -324,7 +339,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (player.room !== 'zone_e' && (e.rattled || e.hold > 0)) { e.rattled = false; e.hold = 0; e.waiting = false; e.tried = false; }
 
     e.voice -= dt;
-    if (e.voice <= 0) { e.voice = 7 + Math.random() * 7; say(e, 'groan', { gain: e.state === 'patrol' ? 0.55 : 0.9, rateJitter: 0.06 }); }
+    if (e.voice <= 0) { const [a, b] = e.arch.voice.every ?? [7, 7]; e.voice = a + Math.random() * b; say(e, 'idle', { gain: e.state === 'patrol' ? 0.55 : 0.9, rateJitter: 0.06 }); }
   }
 
   function strike(e) {
@@ -332,7 +347,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     const d = Math.hypot(player.x - e.x, player.z - e.z);
     const facing = (Math.sin(e.yaw) * (player.x - e.x) + Math.cos(e.yaw) * (player.z - e.z)) / (d || 1);
     if (!player.out || d > attack.range + 0.15 || facing < 0.6) return;
-    if (combat.checkParry({ from: [e.x, 1.2, e.z], enemy: e.id })) { stagger(e, 'stagger_head', 2.6); return; }
+    if (combat.checkParry({ from: [e.x, 1.2, e.z], enemy: e.id })) { stagger(e, 'stagger_head', e.arch.kneel ? 1.3 : 2.6); return; }
     onHurt(attack.damage, e);
   }
 
@@ -341,7 +356,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     enter(e, 'staggered', { down: seconds, clip });
     e.stagger = 0; e.opening = 0; e.hold = 0;
     e.model?.play(clip, { once: true, fade: 0.06 });
-    say(e, 'stagger');
+    say(e, clip === 'blind_recoil' && e.arch.voice.blind ? 'blind' : 'stagger');
   }
 
   function kill(e) {
@@ -358,14 +373,17 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     const e = list.find((x) => x.id === id);
     if (!e || e.state === 'downed') return;
     const part = zone.startsWith('arm') ? 'arm' : zone.startsWith('leg') ? 'leg' : zone;
-    const [dm, sm] = ZONES[part];
-    e.hp -= damage * dm;
+    const [dm, sm] = (e.arch.zones ?? ZONES)[part] ?? ZONES[part];
+    e.hp -= damage * dm * (e.state === 'staggered' && e.clip === 'blind_recoil' ? e.arch.blindDamage ?? 1 : 1);
+    if (e.arch.kneel && part !== 'arm') sound.play('bullet-impact-metal', { pos: [e.x, 1.5, e.z] });
     if (e.hp <= 0) { kill(e); return; }
     if (part === 'leg') e.limp = 10;
     if (e.immune <= 0 && e.state !== 'staggered') {
       e.stagger += s * sm;
-      if (part === 'leg') { stagger(e, 'stagger_leg', 2.4); return; }
-      if (e.stagger >= e.arch.stagger || (part === 'arm' && e.state === 'attack' && !e.struck)) { stagger(e, 'stagger_head', 1.9); return; }
+      if (e.arch.kneel) { // only what gets through the armour adds up, and then he goes down on one knee
+        if (e.stagger >= e.arch.stagger) { stagger(e, 'kneel_loop', e.arch.kneel); return; }
+      } else if (part === 'leg') { stagger(e, 'stagger_leg', 2.4); return; }
+      if (!e.arch.kneel && (e.stagger >= e.arch.stagger || (part === 'arm' && e.state === 'attack' && !e.struck))) { stagger(e, 'stagger_head', 1.9); return; }
     }
     e.known = [player.x, player.z]; e.S = 1;
     if (e.state !== 'chase' && e.state !== 'attack' && e.state !== 'staggered') spot(e);
@@ -380,11 +398,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       if (!best || d < best.d) best = { e, d, dx: dx / (d || 1), dz: dz / (d || 1) };
     }
     if (!best) return null;
-    const { e } = best, far = push * (e.state === 'staggered' ? 1.4 / 0.95 : 1);
+    const { e } = best, far = push * (e.state === 'staggered' ? 1.4 / 0.95 : 1) * (e.arch.kneel ? 0.35 : 1);
     e.push = { x: best.dx, z: best.dz, left: far };
     e.hp -= damage;
     if (e.hp <= 0) kill(e);
-    else if (e.immune <= 0 && e.state !== 'staggered') { e.stagger += s; if (e.stagger >= e.arch.stagger) stagger(e, 'stagger_head', 1.9); else if (e.state !== 'chase' && e.state !== 'attack') spot(e); }
+    else if (e.immune <= 0 && e.state !== 'staggered') { e.stagger += s; if (e.stagger >= e.arch.stagger) stagger(e, ...(e.arch.kneel ? ['kneel_loop', e.arch.kneel] : ['stagger_head', 1.9])); else if (e.state !== 'chase' && e.state !== 'attack') spot(e); }
     return { pos: [e.x, 1.25, e.z] };
   }
 
@@ -423,7 +441,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (!list.length) return;
     // Who is near enough to matter: within two doorways, or already after the player.
     const near = new Set(portals.around(player.room, 2));
-    const awake = list.filter((e) => near.has(e.room) || e.state === 'chase')
+    const awake = list.filter((e) => (e.arch.roams || near.has(e.room)) || e.state === 'chase')
       .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, MAX_ACTIVE);
     for (const e of list) if (e.model && !awake.includes(e)) sleep(e);
     for (const e of awake) wake(e);
@@ -445,7 +463,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       e.speed += ((e.want ?? 0) - e.speed) * (1 - Math.exp(-dt * 6));
       let vx = Math.sin(e.yaw) * e.speed, vz = Math.cos(e.yaw) * e.speed;
       const a = e.arch.attack;
-      if (e.state === 'attack' && e.t > a.windup * 0.75 && e.t < a.windup + a.active && e.dist > 0.95) { vx += Math.sin(e.yaw) * a.lunge; vz += Math.cos(e.yaw) * a.lunge; }
+      if (e.state === 'attack' && e.t > (a.lungeFor ? a.windup + a.active - a.lungeFor : a.windup * 0.75) && e.t < a.windup + a.active && Math.hypot(e.x - player.x, e.z - player.z) > 0.95) { vx += Math.sin(e.yaw) * a.lunge; vz += Math.cos(e.yaw) * a.lunge; }
       if (e.push) {
         const step = Math.min(e.push.left, dt * 4.5 * Math.max(0.2, e.push.left));
         vx += e.push.x * step / dt; vz += e.push.z * step / dt;
@@ -459,8 +477,8 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       const through = room === e.room || [...portals.portals.values()].some((p) => p.rooms.includes(room) && p.rooms.includes(e.room) && p.open > 0.5);
       if (through && !portals.rooms.get(room)?.safe_room) { if (room !== e.room) changed = true; e.x = nx; e.z = nz; e.room = room; }
       const before = Math.floor(e.stride);
-      e.stride += walked / (e.state === 'chase' ? 0.62 : 0.48);
-      if (Math.floor(e.stride) > before) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });
+      e.stride += walked / (e.state === 'chase' ? 0.62 : e.arch.stepFor ?? 0.48);
+      if (Math.floor(e.stride) > before && Math.floor(e.stride) % (e.arch.voice.stepEvery ?? 1) === 0) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });
       motionClip(e);
       e.model.update(dt, time);
       place(e);
@@ -512,7 +530,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         else set(i, e.x, e.z, 0.66, 0.58, e.yaw);
       }
     },
-    spawn, reset, staff, update, keepApart, zones, bus, clear() { for (const e of list.splice(0)) sleep(e); staffed = true; },
+    spawn, reset, staff, update, keepApart, zones, bus, clear() { for (const e of list.splice(0)) sleep(e); closed = true; },
     raw: () => list, // tests and tools only
     tension: () => tension, count: () => list.length,
     state: () => list.map((e) => ({

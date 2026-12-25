@@ -14,7 +14,9 @@ It is intentionally kept separate from `sounds.json` so active engine work can p
 - **Enemy & Tension:** `enemy-wax-{step,groan,attack,stagger,down}`, seamless tension loops (`heartbeat-slow` 2.4 s, `heartbeat-fast` 1.1 s, `player-breath-tense` 3.2 s), `player-hurt`, `sting-spotted`, `sting-safe-room`, and `door-slam-far`.
 - **Stereo Room Reverb IRs (`starter/ir/`):** Velvet-noise early reflections + air-absorption damped tails for `hall` (RT60 1.85 s), `study` (RT60 0.75 s), `parlor` (RT60 0.62 s), and `safe_room` (RT60 0.48 s).
 
-Total size: **85 WAV files, ~3.90 MB** (under the 6 MB starter budget).
+- **The other two and the clock (`tools/generate_world_audio.mjs`):** `enemy-vesper-*`, `enemy-warden-*`, `winch-ratchet`, `clock-toll`, `bell-bronze`, `bell-dull`, `sluice-drain`.
+
+Total size: **115 WAV files, ~6.8 MB** (budget 6 MB).
 
 ## Activate the Pack (One Command)
 

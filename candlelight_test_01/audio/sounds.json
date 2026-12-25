@@ -124,6 +124,32 @@
   "bell-bronze": "starter/bell-bronze.wav",
   "bell-dull": "starter/bell-dull.wav",
   "sluice-drain": "starter/sluice-drain.wav",
+  "enemy-vesper-scrape": [
+    "starter/enemy-vesper-scrape-01.wav",
+    "starter/enemy-vesper-scrape-02.wav",
+    "starter/enemy-vesper-scrape-03.wav"
+  ],
+  "enemy-vesper-whisper": [
+    "starter/enemy-vesper-whisper-01.wav",
+    "starter/enemy-vesper-whisper-02.wav"
+  ],
+  "enemy-vesper-shriek": "starter/enemy-vesper-shriek.wav",
+  "enemy-vesper-blind": "starter/enemy-vesper-blind.wav",
+  "enemy-warden-step": [
+    "starter/enemy-warden-step-01.wav",
+    "starter/enemy-warden-step-02.wav",
+    "starter/enemy-warden-step-03.wav"
+  ],
+  "enemy-warden-bell": [
+    "starter/enemy-warden-bell-01.wav",
+    "starter/enemy-warden-bell-02.wav"
+  ],
+  "enemy-warden-alert": "starter/enemy-warden-alert.wav",
+  "enemy-warden-swing": "starter/enemy-warden-swing.wav",
+  "enemy-warden-clang": [
+    "starter/enemy-warden-clang-01.wav",
+    "starter/enemy-warden-clang-02.wav"
+  ],
   "reverbs": {
     "hall": "starter/ir/hall.wav",
     "study": "starter/ir/study.wav",

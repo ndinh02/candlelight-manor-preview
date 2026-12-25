@@ -42,7 +42,7 @@ Zero sunlight and zero sky light — illuminated exclusively by:
 ## Local Run & Re-Baking C++20 Multi-Room GI
 
 ```bash
-# Re-generate the shared scene layout and re-bake the light of all six rooms (~5 s)
+# Re-generate the shared scene layout and re-bake the light of all nine rooms
 python3 candlelight_test_01/tools/generate_scene_spec.py
 g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o candlelight_test_01/engine/cpp_gi/gi_baker
 ./candlelight_test_01/engine/cpp_gi/gi_baker --spec candlelight_test_01/engine/data/scene_spec.json --room all

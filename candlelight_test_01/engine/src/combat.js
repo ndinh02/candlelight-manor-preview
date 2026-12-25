@@ -111,7 +111,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       if (hit.kind === 'enemy') {
         enemies.onHit?.({ ...hit, damage: damageAt(def, hit.distance, hit.zone), stagger: hit.zone === 'head' ? def.headStagger : def.stagger, weapon: def.id });
         play('bullet-impact-flesh', { pos: hit.point.toArray() });
-        if (hit.zone === 'head') stop = 0.020;
+        if (hit.zone === 'head' || hit.zone === 'visor') stop = 0.020;
       } else if (hit.kind === 'world') {
         const surface = hit.surface === 'cloth' ? 'wood' : hit.surface;
         mark(hit, surface);

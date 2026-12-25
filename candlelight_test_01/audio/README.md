@@ -48,6 +48,7 @@ Every event below is optional. `sounds.json` stays valid with none of them (an e
 | Tools | `equip-bullseye_lantern` (the torch; `equip-flashlight` and this name stand in for each other), `shutter-open`, `shutter-close`, `oil-refill`, `lantern-creak`, `candle-extinguish` |
 | Weapons | `equip-revolver`, `revolver-fire`, `revolver-dry`, `revolver-open`, `revolver-shell`, `revolver-close`, `revolver-tail-hall`, `revolver-tail-study`, `equip-coach_gun`, `coach-fire`, `coach-break`, `coach-shell`, `coach-snap`, `equip-percussion`, `percussion-fire`, `percussion-reload`, `shove-whoosh`, `shove-hit`, `parry-clang`, `bullet-impact-stone`, `-wood`, `-flesh`, `-metal` |
 | Enemies | `enemy-wax-step`, `-groan`, `-attack`, `-stagger`, `-down`; `enemy-vesper-scrape`, `-whisper`, `-shriek`, `-blind`; `enemy-warden-step`, `-bell`, `-alert`, `-swing`, `-clang` |
+| The house in Wing 3 | `winch-ratchet`, `clock-toll`, `bell-bronze` (pitched per bell), `bell-dull`, `sluice-drain` |
 | Tension and the player | `heartbeat-slow`, `heartbeat-fast`, `player-breath-tense` (all three are loops), `player-hurt`, `player-heal`, `sting-spotted`, `sting-safe-room`, `door-slam-far` |
 | Room beds | `ambience-hall`, `ambience-study`, `ambience-parlor`, `ambience-safe-room` (loops; the bed of the room you are in plays, and the old `ambience` plays in any room without one) |
 
