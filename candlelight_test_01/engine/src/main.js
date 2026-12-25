@@ -1899,6 +1899,8 @@ async function init() {
     renderer.setRenderTarget(volumetricRT);
     renderer.render(postScene, postCam); accumInfo();
 
+    const outlineMask = interact.renderMask(dt); // reads the room's depth, which the next pass clears
+
     // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
     // nothing in the room can cut into the hand. The AO and dust that were worked out for the wall behind are masked off.
     if (viewmodelScene.children.length) {
@@ -1916,6 +1918,10 @@ async function init() {
       viewmodelScene.overrideMaterial = vmBlack;
       renderer.setRenderTarget(volumetricRT);
       renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      if (outlineMask) {
+        renderer.setRenderTarget(outlineMask);
+        renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      }
       viewmodelScene.overrideMaterial = null;
     }
 

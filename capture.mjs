@@ -18,6 +18,10 @@ if (!url || !outPng) {
   process.exit(1);
 }
 
+// The engine keeps its drawing buffer for readback only when asked.
+const captureUrl = new URL(url);
+if (!captureUrl.searchParams.has('capture')) captureUrl.searchParams.set('capture', '1');
+
 const warmupSec = Math.max(0.1, Number(warmupArg) || 1);
 const outAbs = path.resolve(outPng);
 fs.mkdirSync(path.dirname(outAbs), { recursive: true });
@@ -76,4 +80,4 @@ if errors:
         print(" ", e)
 `;
 
-execFileSync('python3', ['-c', pyScript, url, outAbs, String(warmupSec), setupJs], { stdio: 'inherit' });
+execFileSync('python3', ['-c', pyScript, captureUrl.href, outAbs, String(warmupSec), setupJs], { stdio: 'inherit' });

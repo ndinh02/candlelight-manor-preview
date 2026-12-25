@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Automated Playwright WebGL2 Visual Audit Capturer for Candlelight Manor.
-Uses direct WebGL2 canvas.toDataURL('image/png') readback (with preserveDrawingBuffer: true)
+Uses direct WebGL2 canvas.toDataURL('image/png') readback (?capture=1 turns preserveDrawingBuffer on)
 so SwiftShader software WebGL2 never stalls the compositor!
 """
 import base64
@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 OUT_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("candlelight_test_01/audit")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-URL = "http://localhost:4173/engine/index.html"
+URL = "http://localhost:4173/?capture=1"  # npm run preview; without ?capture=1 the readback is blank
 
 SHOTS = [
     ("audit_01_wide_hall.png", "window.__MANOR__.toggleHUD(false); window.__MANOR__.setDebugPass(0); window.__MANOR__.setGI(true); window.__MANOR__.setHandheld(false); window.__MANOR__.setViewpoint(0);"),
