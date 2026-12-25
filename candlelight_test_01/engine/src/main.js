@@ -29,6 +29,11 @@ import { createPuzzle, loadProgress } from './puzzle.js';
 import { makeRevealTexture } from './portraitMask.js';
 import { updatePortraitClue, portraitClueState, revealAmount } from './portraitClue.js';
 import { createAssetLoaders, hasModel } from './loaders.js';
+import { createNav } from './nav.js';
+import { ARCHETYPES } from './ai/archetypes.js';
+import { createEnemies } from './ai/enemyManager.js';
+import { createDefeat } from './ai/defeat.js';
+import { emitSound, NOISE, STEP_NOISE } from './ai/soundBus.js';
 import {
   NUM_SPEC_CANDLES,
   NUM_STUDY_LIGHTS,
@@ -368,6 +373,8 @@ async function init() {
     uHandDir: { value: new THREE.Vector3(0, 0, -1) },
     uMuzzlePos: { value: new THREE.Vector3() },
     uMuzzleCol: { value: new THREE.Vector3() },
+    uTaperPos: { value: new THREE.Vector3() }, // the candle stubs on the nearest wax servant
+    uTaperCol: { value: new THREE.Color(0, 0, 0) },
     uMoonEnabled: { value: 0 },
     uMoonColor: { value: new THREE.Vector3(0.62, 0.76, 1.0) }, // 7000 K
     uMoonDir: { value: new THREE.Vector3(0.62, -0.74, 0).normalize() },
@@ -604,6 +611,12 @@ async function init() {
     refractCrystal: createRefractCrystalMaterial(sharedUniforms, refractionRT.texture),
     hearthFire: createHearthFireMaterial(sharedUniforms),
     emberBed: createEmberBedMaterial(sharedUniforms),
+    // The household
+    servantLivery: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.1, roughScale: 1.0, sheen: 0.10, tint: 0x25362a }),
+    servantWax: createManorSurfaceMaterial(sharedUniforms, { ...texBeeswax, normalStrength: 0.7, roughScale: 0.72, tint: 0xd9c49a }),
+    servantLeather: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.75, tint: 0x3a2618 }),
+    servantIron: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x5a4334, metalness: 0.85, roughness: 0.62 }), sharedUniforms),
+    servantLinen: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 1.0, tint: 0x6e6453 }),
     warmEmitter: createWarmEmitterMaterial(sharedUniforms),
     amberGlass: createAmberGlassMaterial(sharedUniforms),
   };
@@ -647,7 +660,8 @@ async function init() {
 
   // Instanced Contact Shadow Blobs (1 draw call for all grounded props across Zones A, B, C)
   const contactShadowScene = new THREE.Scene();
-  contactShadowScene.add(buildContactShadows(createContactShadowMaterial(sharedUniforms)));
+  const contactBlobs = buildContactShadows(createContactShadowMaterial(sharedUniforms));
+  contactShadowScene.add(contactBlobs);
 
   // 3D Floating Illuminated Dust Motes around the Chandelier, Study Hearth & Parlor Pendant
   const moteCount = 740;
@@ -746,7 +760,8 @@ async function init() {
   const ROOM_SPOTS = {
     zone_a: [0.0, -1.2, 0], zone_b: [8.4, -6.4, 0.6], zone_c: [6.2, -4.4, Math.PI], zone_d: [-5.7, -9.0, Math.PI], zone_e: [-8.6, -3.8, 1.3], zone_f: [-9.6, -6.6, 0.6],
   };
-  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active();
+  let enemies = null, defeat = null, hitStun = 0;
+  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active() || !!defeat?.active();
   const sound = createSound();
   let giEnabled = true;
   let re4Mood = true;
@@ -1423,7 +1438,7 @@ async function init() {
   for (const o of puzzle.movers) physics.addMover(o);
   combat = createCombat({
     hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, revolverModel,
-    progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); },
+    progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); defeat?.healed(hp * MAX_HP); },
   });
   hpNorm = combat.hp() / MAX_HP;
 
@@ -1435,6 +1450,49 @@ async function init() {
     progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor: doors.get('portal_ad'), impulseCurtain: studyParlor.impulseCurtain,
     isShut: () => portals.portals.get('portal_ad').state === 'locked',
   });
+  // ---------------------------------------------------------------------------------------------------- the household
+  const nav = createNav({ portals, walkMap });
+  const servantUrl = ARCHETYPES.wax_servant.glb;
+  const bodyProxies = new Map();
+  const proxyGeo = new THREE.SphereGeometry(1, 12, 8);
+  enemies = createEnemies({
+    scene: opaqueScene, materials, sharedUniforms, assets: { waxServant: hasModel(servantUrl) ? await assets.loadGLB(servantUrl, { sharedUniforms }) : null },
+    physics, nav, portals, sound, combat, progress, save: puzzle.save,
+    openDoor: (id) => wing2.openBy(id), rattleDoor: (id) => wing2.rattle(id),
+    onHurt: (n) => {
+      const hp = combat.hurt(n);
+      hitStun = 0.35;
+      defeat.flash(hp);
+      if (hp <= 0) defeat.fall();
+    },
+    addShadow: (shadow, room) => {
+      const parts = shadow.parts.map(() => {
+        const m = new THREE.Mesh(proxyGeo, shadowDepthMat);
+        m.matrixAutoUpdate = false; m.frustumCulled = false;
+        m.userData.regions = [0, -1]; // two entries keep it out of the room lights' maps, which are drawn once and kept
+        handShadowScene.add(m);
+        return m;
+      });
+      bodyProxies.set(shadow, { parts, room });
+    },
+    removeShadow: (shadow) => { for (const m of bodyProxies.get(shadow)?.parts ?? []) handShadowScene.remove(m); bodyProxies.delete(shadow); },
+  });
+  const calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
+  /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
+  const staffHouse = () => { if (!calm && portals.portals.get('portal_ad').state !== 'locked') enemies.staff(); };
+  portals.onChange(staffHouse);
+  staffHouse();
+  defeat = createDefeat({
+    sealed: () => !!progress.ledger,
+    onWake() {
+      combat.setHp(MAX_HP);
+      hitStun = 0;
+      if (progress.ledger) standAt(-9.7, -2.8, Math.PI); else standAt(...ROOM_SPOTS.zone_a);
+      enemies.reset();
+      puzzle.save();
+    },
+  });
+
   const culler = createRoomCuller(portals, [opaqueScene, flameScene, crystalScene]);
   let cullStale = 2, cullAge = 0;
   actionHandlers.reload = () => combat.reload();
@@ -1522,6 +1580,14 @@ async function init() {
     standAt(...spot);
     return true;
   };
+  window.__MANOR__.nav = nav;
+  window.__MANOR__.enemyManager = enemies;
+  window.__MANOR__.enemies = () => enemies.state();
+  window.__MANOR__.spawnEnemy = (arch, room, x, z, extra) => enemies.spawn(arch, room, x, z, extra).id;
+  window.__MANOR__.emitSound = emitSound;
+  window.__MANOR__.getTension = () => tension;
+  window.__MANOR__.getPlayerHP = () => combat.hp();
+  window.__MANOR__.defeat = defeat;
   window.__MANOR__.renderer = renderer;
   window.__MANOR__.materials = materials;
   window.__MANOR__.scene = opaqueScene;
@@ -1667,6 +1733,8 @@ async function init() {
     const kind = player.crouching ? 'crouch' : stance.key === 'jog' ? 'jog' : 'walk';
     const left = index % 2 === 0;
     playFootstep(kind, left, surface, player.isAiming ? (player.crouching ? 0.4 : 0.65) : 1);
+    const loud = (STEP_NOISE[surface] ?? STEP_NOISE.stone)[['crouch', 'walk', 'jog'].indexOf(kind)];
+    emitSound('footstep', loud * (player.isAiming ? 0.7 : 1), [player.x, 0, player.z]);
     if (bobOn()) heel.vel += feel.HEEL[kind] * FLOOR_STEP[surface].impulse;
     player.stepCount++;
     footLog.push({ step: index, phase: (player.stridePhi / Math.PI) % 1, surface, stance: kind, left, at: simTime });
@@ -1753,7 +1821,8 @@ async function init() {
     const cap = jog ? 1 - player.fatigue * (1 - feel.JOG_CAP_TIRED / st.fwd) : 1;
     const ads = combat.adsTuning();
     const aimPace = player.isAiming && ads ? ads.speed / WEAPONS.revolver_webley.ads.speed : 1; // the stance is the revolver's
-    const spd = moving ? feel.targetSpeed(st, ix, iz, cap * aimPace) : 0;
+    hitStun = Math.max(0, hitStun - dt);
+    const spd = moving ? feel.targetSpeed(st, ix, iz, cap * aimPace) * (hitStun > 0 ? 0.55 : 1) : 0;
     let mvx = (fx * iz + rx * ix) * spd, mvz = (fz * iz + rz * ix) * spd;
     if (quickTurn.active) { mvx *= feel.QUICK_TURN.damp; mvz *= feel.QUICK_TURN.damp; }
     targetSpeedNow = Math.hypot(mvx, mvz);
@@ -1764,7 +1833,15 @@ async function init() {
     const body = physics.moveCapsule({
       pos: player, vel: _vel.set(player.vx, 0, player.vz), dt, radius: BODY_RADIUS, height: BODY.height, crouchHeight: BODY.crouch, crouching: crouch,
     });
-    const nx = body.pos.x, nz = body.pos.z;
+    let nx = body.pos.x, nz = body.pos.z;
+    // Nobody stands inside a servant, and being pushed by one never puts the player into a wall.
+    const [px, pz] = enemies.keepApart(nx, nz, BODY_RADIUS);
+    if (px !== nx || pz !== nz) {
+      const out = physics.moveCapsule({
+        pos: { x: nx, y: player.y, z: nz }, vel: _vel.set((px - nx) / dt, 0, (pz - nz) / dt), dt, radius: BODY_RADIUS, height: BODY.height, crouchHeight: BODY.crouch, crouching: crouch,
+      });
+      nx = out.pos.x; nz = out.pos.z;
+    }
     player.y += (body.pos.y - player.y) * (1 - Math.exp(-dt * 14)); // a tread is climbed, not jumped
     const walked = Math.hypot(nx - player.x, nz - player.z);
     // What the collision let through is the real velocity: pushing into a wall stores no phantom momentum.
@@ -2054,6 +2131,18 @@ async function init() {
       torch: { held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
     });
 
+    if (enemies.count()) {
+      const resting = interact.isExamining() || uiOpen(); // time stands still for them while a panel is open
+      enemies.update(resting ? 0 : dt, {
+        x: live ? player.x : camera.position.x, y: live ? player.y : 0, z: live ? player.z : camera.position.z, eye: live ? player.eye : camera.position.y,
+        crouching: player.crouching, held, room: portals.room(), out: live && !intro?.active(),
+      });
+      if (enemies.moved()) cullStale = Math.max(cullStale, 1);
+      const dread = enemies.tension();
+      if (Math.abs(dread - tension) > 0.008 || (dread === 0 && tension !== 0)) { tension = dread; pushTension(); }
+      enemies.blobs(contactBlobs.userData.setGuest);
+    }
+
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);
     compositeMat.uniforms.uTime.value = t;
@@ -2126,6 +2215,10 @@ async function init() {
         if (p.open < 0.02) continue;
         const across = p.axis === 'x' ? handFlamePos.x : handFlamePos.z, along = p.axis === 'x' ? handFlamePos.z : handFlamePos.x;
         if (Math.abs(across - p.wall) < 1.6 && along > p.lo - 1.2 && along < p.hi + 1.2) for (const id of p.rooms) lit.add(REGION[id]);
+      }
+      for (const [shadow, { parts, room }] of bodyProxies) {
+        const region = REGION[room()];
+        parts.forEach((m, i) => { m.userData.regions[0] = region; shadow.pose(i, m.matrix); m.matrixWorldNeedsUpdate = true; });
       }
       for (const m of handShadowScene.children) m.visible = m.userData.regions.some((q) => lit.has(q));
       for (const [proxy, leaf] of doorProxies) if (proxy.visible) { proxy.matrix.copy(leaf.matrixWorld); proxy.matrixWorldNeedsUpdate = true; }

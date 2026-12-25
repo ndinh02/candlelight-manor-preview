@@ -149,6 +149,9 @@ export function buildContactShadows(material) {
   const quad = new THREE.PlaneGeometry(1, 1);
   quad.rotateX(-Math.PI / 2);
 
+  const GUESTS = 4; // the last few follow whoever walks about
+  const own = entries.length;
+  for (let i = 0; i < GUESTS; i++) pushBlob(0, -5, 0, 0.01, 0.01, 0, 0, 0);
   const count = entries.length;
   const mesh = new THREE.InstancedMesh(quad, material, count);
   mesh.name = 'ContactShadowBlobs';
@@ -171,6 +174,19 @@ export function buildContactShadows(material) {
   mesh.instanceMatrix.needsUpdate = true;
   quad.setAttribute('aOpacity', new THREE.InstancedBufferAttribute(opacities, 1));
   quad.setAttribute('aShape', new THREE.InstancedBufferAttribute(shapes, 1));
+
+  /** Puts guest `i`'s shadow at (x, z), `sx` by `sz` metres; without a place it is hidden. */
+  mesh.userData.setGuest = (i, x = null, z = 0, sx = 0.6, sz = 0.5, rotY = 0) => {
+    if (i >= GUESTS) return;
+    dummy.position.set(x ?? 0, x === null ? -5 : 0.013, z);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(own + i, dummy.matrix);
+    opacities[own + i] = x === null ? 0 : 0.72;
+    mesh.instanceMatrix.needsUpdate = true;
+    quad.attributes.aOpacity.needsUpdate = true;
+  };
 
   return mesh;
 }

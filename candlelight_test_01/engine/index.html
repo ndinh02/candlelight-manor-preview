@@ -290,6 +290,22 @@
     .aim-pips.on { opacity: 0.8; transition-duration: 0.15s; }
     .aim-pips i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid #b89a64; }
     .aim-pips i.full { background: #e4bd74; }
+    .hurt-edge {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.7s ease-out; z-index: 4;
+      background: radial-gradient(ellipse at center, rgba(90, 8, 4, 0) 52%, rgba(96, 8, 4, 0.62) 100%);
+    }
+    .hurt-edge.low { opacity: 0.42; }
+    .hurt-edge.on { opacity: 1; transition-duration: 0.05s; }
+    .fall {
+      position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: #050302;
+      opacity: 0; visibility: hidden; transition: opacity 0.9s ease, visibility 0.9s;
+    }
+    .fall.on { opacity: 1; visibility: visible; transition: opacity 0.9s ease, visibility 0s; } /* visible at once, so that its button can take the focus */
+    .fall-card { width: min(420px, calc(100% - 48px)); text-align: center; color: #dcc5a4; }
+    .fall h2 { font: 600 15px Georgia, serif; letter-spacing: 0.16em; text-transform: uppercase; color: #f6cf8e; }
+    .fall p { margin: 14px 0 22px; font: italic 16px/1.6 Georgia, serif; }
+    .fall :focus-visible { outline: 2px solid #f4c882; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .fall, .hurt-edge { transition: none; } }
     .bag-held {
       position: absolute; left: 4px; right: 4px; bottom: 3px; padding: 1px 0; border-radius: 5px;
       font: 600 8.5px/1.5 -apple-system, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;

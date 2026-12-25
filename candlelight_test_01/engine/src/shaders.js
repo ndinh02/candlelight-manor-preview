@@ -118,6 +118,8 @@ uniform float uGiGain[NUM_GI_ROOMS];
 // Revolver muzzle flash: black except for the few hundredths of a second after a shot
 uniform vec3 uMuzzlePos;
 uniform vec3 uMuzzleCol;
+uniform vec3 uTaperPos;
+uniform vec3 uTaperCol;
 
 ${MOON_GLSL}
 
@@ -351,6 +353,11 @@ void evalStudyParlorLights(
   }
   if (uMuzzleCol.r > 0.001) {
     evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uMuzzlePos, uMuzzleCol, 0.05, outDiff, outSpec);
+  }
+  if (uTaperCol.r > 0.001) {
+    // Three stubs on a shoulder: nothing past four metres, and not through a wall.
+    float reach = 1.0 - smoothstep(2.4, 4.0, distance(worldPos, uTaperPos));
+    if (reach > 0.001) evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uTaperPos, uTaperCol * reach, 0.035, outDiff, outSpec);
   }
   if (uMoonEnabled > 0.001) {
     float m = moonMask(worldPos + N * 0.01) * uMoonEnabled;

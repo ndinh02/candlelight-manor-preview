@@ -59,6 +59,25 @@ Code: `portals.js` (which rooms are in sight, which doorways light passes), `giS
 (geometry), `wing2.js` (what things do), `batch.js` (joins static meshes).
 Test hooks: `__MANOR__.portalState()`, `setPortalState(id, state)`, `getCurrentRoom()`, `teleportToRoom(id)`.
 
+## The household
+
+Two wax-bound servants keep Wing 2: one walks the cloister, one the atelier. They are in the house only once the west door is no
+longer locked, so the demo that ends in the hall never meets them. `?calm=1` leaves them out.
+
+- They see light, not people: a held flame at five metres is noticed in under a second, a dark crouching player hardly at all, and
+  nobody from behind. A hooded lantern counts as dark.
+- They hear steps (by floor and gait), doors, shots, the shutter and a reload. Sound goes through doorways; shut doors dull it.
+- They open closed doors, never locked ones, and never enter the steward's office. One that follows the player there stops outside,
+  tries the handle once and goes to the far end of the cloister, so the doorway is always free to leave by.
+- A swing costs 24 of 100. Shove as it lands to turn it aside. Two shots to the head put one down, a leg brings it to its knees,
+  the aimed bull's-eye blinds it for a moment (the light must leave its face before that works again).
+- Beaten, the player wakes at the ledger if a page was sealed there, otherwise in the hall. Bag, doors and notes stay as they were.
+  Servants that were put down stay down; the others are back at their posts.
+
+Code: `nav.js` (routes through doors, A* inside a room), `ai/enemyManager.js` (what they notice and do), `ai/archetypes.js` (all the
+numbers and who starts where), `ai/soundBus.js` (`emitSound`, the noise table), `ai/waxPlaceholder.js` (body and clips built in code
+until `assets/models/enemies/wax_servant.glb` exists; same bone and clip names), `ai/defeat.js` (the card).
+
 ## Ids and events
 See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveItem). Clue authors dispatch
 `manor:clue` with their own title and text; the notes page only stores and shows them. The pick reaches the bag

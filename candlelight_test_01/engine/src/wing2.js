@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CLUE, ITEM, TARGET, announceClue, giveItem } from './puzzleConfig.js';
 import { buildOakDoor, tag, SLATE } from './wing2Builder.js';
 import { createRakeClue } from './portraitClue.js';
+import { emitSound, NOISE } from './ai/soundBus.js';
 
 /**
  * What the doors and things of Wing 2 do. The rooms themselves are in wing2Builder.js, the room graph in portals.js.
@@ -56,9 +57,15 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   }
   const retarget = (id) => { doors.get(id).group.updateWorldMatrix(true, true); interact.addTarget(doors.get(id).leaf); };
 
-  function open(id) { sound.play('door-open', { pos: at(id), pitch: 0.92 }); byHand.add(id); setDoor(id, 'open'); }
-  function close(id, softly = false) { sound.play('door-bolt', { pos: at(id), gain: softly ? 0.5 : 0.9, pitch: 1.25 }); byHand.delete(id); setDoor(id, 'closed'); }
-  const locked = (id, line) => { sound.play('door-locked', { pos: at(id) }); say(line); };
+  function open(id) { sound.play('door-open', { pos: at(id), pitch: 0.92 }); emitSound('door', NOISE.door, at(id)); byHand.add(id); setDoor(id, 'open'); }
+  function close(id, softly = false) { sound.play('door-bolt', { pos: at(id), gain: softly ? 0.5 : 0.9, pitch: 1.25 }); emitSound('door', softly ? NOISE.door * 0.4 : NOISE.door, at(id)); byHand.delete(id); setDoor(id, 'closed'); }
+  const locked = (id, line) => { sound.play('door-locked', { pos: at(id) }); emitSound('rattle', NOISE.rattle, at(id)); say(line); };
+  /** Somebody else's hand on it. */
+  function openBy(id) { if (portals.portals.get(id).state !== 'closed') return; sound.play('door-open', { pos: at(id), pitch: 0.80 }); setDoor(id, 'open'); }
+  function rattle(id) {
+    sound.play('door-locked', { pos: at(id), pitch: 0.9 });
+    puzzle.tween(0.9, (t) => doors.get(id).setRattle(0.003 * Math.sin(t * 40) * (1 - t), 0.6 * Math.sin(t * Math.PI) * Math.abs(Math.sin(t * 14))), () => doors.get(id).setRattle(0, 0));
+  }
 
   function use(id) {
     const { state } = portals.portals.get(id);
@@ -242,7 +249,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   }
 
   return {
-    update, setDoor, doors, slateClue,
+    update, setDoor, openBy, rattle, doors, slateClue,
     state: () => ({ ...JSON.parse(JSON.stringify(mine)), ledger: progress.ledger, slate: slateClue.state(), swing: Object.fromEntries(swing) }),
   };
 }

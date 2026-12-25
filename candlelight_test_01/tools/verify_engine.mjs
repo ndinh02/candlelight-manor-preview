@@ -69,8 +69,9 @@ const grab = async (page) => {
 const kinds = (list) => list.filter((w) => !/GPU stall|GL Driver Message|wound against their own normals/i.test(w));
 
 /** Boots with the west door open, and the hands to play with. */
-async function bootWing2() {
-  const page = await boot('?capture=1&wing2=1', { size: [640, 360] });
+/** `calm` leaves the household out, so that a test about rooms is not interrupted. */
+async function bootWing2(calm = true) {
+  const page = await boot(`?capture=1&wing2=1${calm ? '&calm=1' : ''}`, { size: [640, 360] });
   const M = (fn, arg) => page.evaluate(fn, arg);
   const go = async (id) => { await M((r) => window.__MANOR__.teleportToRoom(r), id); await page.step(3, 16); await M(() => window.__step(1, 16)); };
   const state = () => M(() => { const m = window.__MANOR__; return { room: m.getCurrentRoom(), visible: [...m.portals.visible], calls: m.getPerfStats().calls, portals: m.portalState(), wing2: m.wing2.state(), puzzle: m.puzzleState() }; });
@@ -629,11 +630,169 @@ const sections = {
 
     // The ledger survives a reload, and the player wakes beside it with everything they had.
     await M(() => { const s = JSON.parse(localStorage.getItem('manor-progress')); s.introSeen = true; localStorage.setItem('manor-progress', JSON.stringify(s)); });
-    await page.goto(`${base}?wing2=1`);
+    await page.goto(`${base}?wing2=1&calm=1`);
     await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
     await page.step(4, 16);
     const back = await state();
     check('after a reload the game starts at the ledger with bag, notes and doors kept', back.room === 'zone_e' && back.puzzle.bag.includes('mason_key') && back.portals.portal_ef === 'open' && back.wing2.mold === 'empty', { room: back.room, bag: back.puzzle.bag, portals: back.portals });
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** The household: getting about, noticing, fighting, and staying out of the safe room. */
+  async enemies() {
+    const { page, M, go } = await bootWing2(false);
+    const hall = await boot('?capture=1', { size: [320, 180] });
+    check('nobody is in the house while the west door is locked', (await hall.evaluate(() => { window.__step(60, 16); return window.__MANOR__.enemies().length; })) === 0);
+    await hall.context().close();
+    const sim = (s) => page.step(Math.round(s / 0.033), 33);
+    const one = () => M(() => window.__MANOR__.enemies()[0]);
+    /** A fresh servant at (x, z) and nobody else; the player at (px, pz) facing it. */
+    const scene = async ({ at: [x, z], yaw = 0, room = 'zone_d', from: [px, pz], held = null, look = [x, z], y = 1.3 }) => {
+      await M(() => { const m = window.__MANOR__; m.enemyManager.clear(); m.combat.setHp(100); });
+      await M((a) => {
+        const m = window.__MANOR__;
+        m.setHeld(a.held); m.spawnEnemy('wax_servant', a.room, a.x, a.z, { yaw: a.yaw, retreat: [-4.68, -11.08] });
+        m.setCamera(a.px, 1.6, a.pz, a.look[0], a.y, a.look[1], 55);
+      }, { x, z, yaw, room, px, pz, held, look, y });
+      // Off the viewpoint and onto the player's own feet, which is when anyone can be seen.
+      await page.keyboard.down('KeyW'); await page.step(1, 16); await page.keyboard.up('KeyW');
+      await page.step(2, 16);
+    };
+
+    const both = await M(() => window.__MANOR__.enemies().map((e) => [e.room, e.state]));
+    check('one servant keeps the cloister and one the atelier', both.length === 2 && both[0][0] === 'zone_d' && both[1][0] === 'zone_f', both);
+
+    const routes = await M(() => {
+      const { nav, setPortalState } = window.__MANOR__, ids = ['zone_a', 'zone_b', 'zone_c', 'zone_d', 'zone_f'];
+      const out = { safe: ids.map((r) => nav.findRoomPath(r, 'zone_e').cost), toStudy: nav.findRoomPath('zone_f', 'zone_b').portals };
+      setPortalState('portal_ad', 'locked'); out.locked = nav.findRoomPath('zone_f', 'zone_b').cost; setPortalState('portal_ad', 'open');
+      out.through = nav.soundDistance(-2, -9.2, -5.6, -9.2); setPortalState('portal_ad', 'closed'); out.shut = nav.soundDistance(-2, -9.2, -5.6, -9.2); setPortalState('portal_ad', 'open');
+      return JSON.parse(JSON.stringify(out, (k, v) => (v === Infinity ? 'never' : v)));
+    });
+    check('rooms are joined through their doors, and never into the safe room', routes.safe.every((c) => c === 'never') && routes.toStudy.join() === 'portal_df,portal_ad,portal_ab' && routes.locked === 'never', routes);
+    check('a shut door makes a sound seem further off', routes.shut > routes.through * 1.5, routes);
+
+    // A minute of rounds: nobody sticks, nobody walks through anything.
+    await scene({ at: [-5.75, -2.75], from: [-9, -4] });
+    await M(() => { const m = window.__MANOR__; m.enemyManager.clear(); m.setPortalState('portal_df', 'open'); m.spawnEnemy('wax_servant', 'zone_d', -5.6, -3, { route: [[-5.6, -3], [-9.5, -9.5], [-8.4, -10.7], [-5.6, -10.6]] }); m.teleportToRoom('zone_e'); });
+    let gone = 0, tight = 9, last = null; const rooms = new Set();
+    for (let i = 0; i < 120; i++) {
+      await sim(0.5);
+      const e = await one();
+      if (last) gone += Math.hypot(e.x - last.x, e.z - last.z);
+      tight = Math.min(tight, await M((p) => window.__MANOR__.walkMap.sample(p.x, p.z), e));
+      rooms.add(e.room); last = e;
+    }
+    check('it walks its round through two rooms without touching the furniture', gone > 22 && tight > 0.22 && rooms.has('zone_d') && rooms.has('zone_f'), { metres: gone, closest: tight, rooms: [...rooms] });
+
+    // Seeing.
+    const notice = async (o) => { await scene(o); let most = 0; for (let i = 0; i < 8; i++) { await sim(0.25); const e = await one(); most = Math.max(most, e.S); if (e.state === 'chase') return { state: 'chase', after: (i + 1) / 4 }; } return { ...(await one()), most }; };
+    const lit = await notice({ at: [-5.6, -9], yaw: 0, from: [-5.6, -4], held: 'lantern' });
+    const dark = await notice({ at: [-5.6, -9], yaw: 0, from: [-5.6, -4] });
+    const behind = await notice({ at: [-5.6, -9], yaw: Math.PI, from: [-5.6, -4], held: 'lantern' });
+    check('a lantern is seen at five metres, the dark is not, and not from behind', lit.state === 'chase' && dark.state !== 'chase' && behind.most === 0, { lit, dark: dark.most, behind: behind.most });
+
+    // Hearing: a shot in the hall brings it through the closed door.
+    await scene({ at: [-5.6, -8], yaw: Math.PI, from: [2.5, -1.5] });
+    await M(() => { const m = window.__MANOR__; m.setPortalState('portal_ad', 'closed'); });
+    await sim(1.5);
+    await M(() => window.__MANOR__.emitSound('gunshot', 24, [-1.5, 1.6, -8]));
+    await sim(12);
+    const came = await one();
+    check('it goes to look at a noise, and opens the door on the way', came.room === 'zone_a' && (await M(() => window.__MANOR__.portalState().portal_ad)) === 'open', { room: came.room, state: came.state });
+
+    // Being struck, and knocking the blow aside.
+    await scene({ at: [-5.6, -7], yaw: 0, from: [-5.6, -5.8], held: 'lantern' });
+    for (let i = 0; i < 60 && (await one()).state !== 'attack'; i++) await sim(0.1);
+    await page.shot('enemy-attack');
+    await sim(0.9);
+    const hurt = await M(() => window.__MANOR__.getPlayerHP());
+    const tense = await M(() => window.__MANOR__.getTension());
+    check('its swing costs 24 of 100 and the heart is going', hurt === 76 && tense > 0.5, { hurt, tense });
+    let parried = null;
+    for (let i = 0; i < 300; i++) {
+      const e = await M(() => { const r = window.__MANOR__.enemyManager.raw()[0]; return { up: r.state === 'attack' && !r.struck, t: r.t }; });
+      if (e.up && e.t > 0.50) { await M(() => window.__MANOR__.combat.shove()); break; }
+      await page.step(1, 16);
+    }
+    await sim(0.4); parried = await one();
+    check('a shove as it lands turns the blow aside', parried.state === 'staggered' && (await M(() => window.__MANOR__.getPlayerHP())) === 76, { state: parried.state, hp: await M(() => window.__MANOR__.getPlayerHP()) });
+
+    // The revolver: a head takes two, a leg brings it to its knees.
+    const shoot = async (zone, drop = 0) => {
+      await M(([k, d]) => {
+        const m = window.__MANOR__, p = m.getPlayer(), z = m.enemyManager.raw()[0].model.zones().find((q) => q.zone === k);
+        m.combat.setRandom(() => 0);
+        m.setCamera(p.x, 1.6, p.z, z.center.x, z.center.y - d, z.center.z, 55);
+      }, [zone, drop]);
+      await M(() => window.__MANOR__.setAds(true)); await page.step(2, 16);
+      await M(() => window.__MANOR__.combat.pull()); await page.step(12, 16);
+      return one();
+    };
+    await M(() => { const m = window.__MANOR__; m.giveItem('revolver_webley'); });
+    await scene({ at: [-5.6, -8], yaw: Math.PI, from: [-5.6, -5], held: 'revolver_webley' });
+    await sim(0.6);
+    const shot = await shoot('head');
+    await page.shot('enemy-shot');
+    check('a shot to the head staggers it', shot.state === 'staggered' && shot.hp < 15, { state: shot.state, hp: shot.hp });
+    await sim(1.0);
+    const down = await shoot('head');
+    await sim(2.5);
+    await page.shot('enemy-down');
+    check('and a second puts it down', down.state === 'downed' && (await one()).clip === 'down_loop', { state: down.state, hp: down.hp, clip: (await one()).clip });
+
+    await scene({ at: [-5.6, -8], yaw: Math.PI, from: [-5.6, -5], held: 'revolver_webley' });
+    await sim(0.6);
+    const knee = await shoot('leg_l', 0.2);
+    check('a shot to the leg brings it to its knees', knee.clip === 'stagger_leg' && knee.limp > 9, { clip: knee.clip, hp: knee.hp });
+
+    // The lantern in its face.
+    await scene({ at: [-5.6, -8], yaw: 0, from: [-5.6, -5], held: 'flashlight', y: 1.55 });
+    await M(() => window.__MANOR__.setAds(true));
+    let blind = false;
+    for (let i = 0; i < 40 && !blind; i++) { await page.step(2, 33); blind = (await one()).clip === 'blind_recoil'; }
+    check('the aimed bull\'s-eye blinds it', blind);
+    await M(() => window.__MANOR__.setAds(false));
+
+    // Safe room: it stops outside, tries the handle, and goes away.
+    await scene({ at: [-5.75, -7.0], yaw: 0, from: [-5.75, -4.4], held: 'lantern' });
+    await sim(1.0);
+    const hunting = (await one()).state;
+    await M(() => { const m = window.__MANOR__; m.setPortalState('portal_de', 'open'); m.teleportToRoom('zone_e'); });
+    let nearest = 99, inside = false, rattled = false;
+    for (let i = 0; i < 60; i++) {
+      await sim(0.5);
+      const e = await one();
+      nearest = Math.min(nearest, Math.hypot(e.x + 7.4, e.z + 3.85)); inside ||= e.room === 'zone_e';
+      rattled ||= await M(() => !!window.__MANOR__.enemyManager.raw()[0].rattled);
+    }
+    const left = await one();
+    check('it will not enter the safe room, and leaves the doorway free', hunting !== 'patrol' && !inside && rattled && Math.hypot(left.x + 7.4, left.z + 3.85) >= 7, { hunting, nearest, inside, x: left.x, z: left.z });
+    check('and in there the heart settles', (await M(() => window.__MANOR__.getTension())) < 0.05);
+
+    // Losing.
+    await scene({ at: [-5.6, -7], yaw: 0, from: [-5.6, -5.8], held: 'lantern' });
+    await M(() => window.__MANOR__.combat.setHp(20));
+    for (let i = 0; i < 100 && !(await M(() => window.__MANOR__.defeat.active())); i++) await sim(0.1);
+    await page.waitForTimeout(1100);
+    await page.shot('enemy-fall');
+    const fell = await M(() => ({ on: window.__MANOR__.defeat.active(), hp: window.__MANOR__.getPlayerHP() }));
+    await page.keyboard.press('Enter'); await page.step(3, 16);
+    const woke = await M(() => { const m = window.__MANOR__; return { on: m.defeat.active(), hp: m.getPlayerHP(), room: m.getCurrentRoom(), foe: m.enemies()[0].state, bag: m.interact().bag.length }; });
+    check('beaten, the player wakes whole in the hall with the servant back at its post', fell.on && fell.hp === 0 && !woke.on && woke.hp === 100 && woke.room === 'zone_a' && woke.foe === 'patrol' && woke.bag > 0, { fell, woke });
+
+    // Cost.
+    await scene({ at: [-5.6, -7], yaw: 0, from: [-5.6, -4.5], held: 'lantern' });
+    const cost = await M(() => {
+      const m = window.__MANOR__; window.__step(3, 16); const a = m.getPerfStats();
+      for (const [x, z] of [[-5, -8], [-6, -8.6], [-5.2, -9.4], [-5.7, -10.2]]) m.spawnEnemy('wax_servant', 'zone_d', x, z);
+      window.__step(3, 16); const b = m.getPerfStats();
+      const n = 120, t0 = Date.now(); m.setRenderEnabled(false); window.__step(n, 16); const ms = (Date.now() - t0) / n; m.setRenderEnabled(true);
+      const mesh = m.scene.getObjectByName('wax_servant');
+      return { one: a.calls, four: b.calls, active: m.enemies().filter((e) => e.active).length, of: m.enemies().length, tris: mesh.geometry.index.count / 3, ms };
+    });
+    check('no more than four are ever awake, and they are cheap to draw', cost.active === 4 && cost.of === 5 && cost.four - cost.one < 60 && cost.tris > 6000 && cost.tris < 24000, cost);
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },

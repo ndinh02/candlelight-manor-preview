@@ -1,3 +1,4 @@
+import { emitSound, NOISE } from './ai/soundBus.js';
 import * as THREE from 'three';
 import {
   WEAPONS, LANTERN_ADS, ADS_OUT_K, MAX_HP, TONIC_HP, SHOVE,
@@ -36,7 +37,7 @@ const AIM_DIST = 0.40;
 function el(tag, cls) { const n = document.createElement(tag); if (cls) n.className = cls; return n; }
 
 export function createCombat({ hud, camera, scene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, progress, save, onHealth, revolverModel = null }) {
-  const player = { hp: Math.min(MAX_HP, Math.max(1, progress.hp ?? MAX_HP)) };
+  const player = { hp: progress.hp > 0 ? Math.min(MAX_HP, progress.hp) : MAX_HP }; // a save made at the last breath starts whole
   const aim = createAim(), recoil = createRecoil(), sway = { yaw: 0, pitch: 0 };
   let held = null, time = 0, wantAim = false, aiming = false, ads = 0, stop = 0, shake = 0;
   let rnd = Math.random;
@@ -73,7 +74,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
         play(s.dry); turnedTo += Math.PI / 3;
         rig.right.play(clip('fire_dry'), { fade: 0.02, restart: true, then: idleClip() });
         break;
-      case 'open': play(s.open); rig.right.play(clip('reload_open'), { fade: 0.1, restart: true }); break;
+      case 'open': play(s.open); noise('reload', NOISE.reload, camera.position); rig.right.play(clip('reload_open'), { fade: 0.1, restart: true }); break;
       case 'eject': throwCases(detail.count); break;
       case 'round-start':
         rig.right.play(clip('reload_shell'), { fade: 0.05, restart: true });
@@ -93,7 +94,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
   /** The acoustic side of anything loud. The AI listens for this. */
   function noise(kind, radius, pos) {
-    window.dispatchEvent(new CustomEvent('manor:sound', { detail: { kind, radius, pos: pos.toArray(), source: 'player' } }));
+    emitSound(kind, radius, pos.toArray());
   }
 
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3();
@@ -199,7 +200,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       play('shove-whoosh');
     } else if (type === 'shove-hit-test') {
       const landed = enemies.onShove?.({ reach: SHOVE.reach, arc: SHOVE.arc, push: SHOVE.push, damage: SHOVE.damage, stagger: SHOVE.stagger, origin: camera.position, yaw: camera.rotation.y });
-      if (landed) { play('shove-hit', { pos: landed.pos }); rig.left.play('fp_shove_connect', { fade: 0.03, restart: true }); shake = 0.5; }
+      if (landed) { play('shove-hit', { pos: landed.pos }); noise('shove', NOISE.shove, camera.position); rig.left.play('fp_shove_connect', { fade: 0.03, restart: true }); shake = 0.5; }
       return !!landed;
     } else if (type === 'parry') {
       play('parry-clang'); stop = SHOVE.hitstop; shake = 1;
@@ -224,6 +225,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     if (held !== 'flashlight' || on === hood.open) return false;
     hood.open = on;
     play(on ? 'shutter-open' : 'shutter-close');
+    noise('shutter', NOISE.shutter, camera.position);
     return true;
   }
   const hoodEase = () => hood.k * hood.k * (3 - 2 * hood.k);
