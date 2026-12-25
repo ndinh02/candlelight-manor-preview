@@ -41,6 +41,24 @@ canvas at a glancing angle (raking light).
 | `EVT_PORTRAIT_WHISPER` | The numerals have been showing for 0.4 s | A draught in the curtain, the lamp dips, a rustle |
 | `EVT_MOONLIGHT_THRESHOLD` | Only from the test hook until Wing 3 exists | 7000 K moonlight. Wing 1 never has any |
 
+## Wing 2 (Act II)
+The rooms west of the hall. `CAMPAIGN_MODE` in `puzzleConfig.js` is `'demo'`: the west door stays locked and the brass key
+opens the front door, as before. `?wing2=1` opens the west door for a look round, `?campaign=full` makes the brass key open it.
+
+1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). With the wing
+   open, the revolver and its cartridges are in the walnut cabinet instead of the study.
+2. **Steward's hearth** (`zone_e`). The safe room. Its door draws itself shut behind the player. Clicking the ledger saves, and the
+   next visit starts at the desk. The door in its north wall is bolted from the other side.
+3. **Mason's atelier** (`zone_f`). The sooted slate on the trestle shows a drawing when a torch or lantern skims it
+   (`atelier-slate`): third shelf, a hare that comes apart down the middle. The mould on that shelf has two brass pins low on its
+   back left; pull them and the key is inside (`mold-seam`, item `mason_key`). The slate is a hint, not a gate.
+4. The bolt on the atelier's side opens the way straight back to the hearth, for good.
+5. The iron door at the north end of the cloister takes the mason's key, but stays shut until Wing 3 exists.
+
+Code: `portals.js` (which rooms are in sight, which doorways light passes), `giStream.js` (baked light per room), `wing2Builder.js`
+(geometry), `wing2.js` (what things do), `batch.js` (joins static meshes).
+Test hooks: `__MANOR__.portalState()`, `setPortalState(id, state)`, `getCurrentRoom()`, `teleportToRoom(id)`.
+
 ## Ids and events
 See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveItem). Clue authors dispatch
 `manor:clue` with their own title and text; the notes page only stores and shows them. The pick reaches the bag

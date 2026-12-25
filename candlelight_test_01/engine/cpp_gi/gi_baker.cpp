@@ -2,6 +2,11 @@
 // SAH-BVH Raytracer + 4-Bounce Monte Carlo Radiosity + 3D L1-SH Irradiance Probe Volume
 // + Floor Crystal Caustic & Armature Contact AO Map
 // Zero external dependencies. Compile: g++ -O3 -std=c++20 -fopenmp gi_baker.cpp -o gi_baker
+//
+//   gi_baker                                   the old single 34x16x28 volume, Float32, written to engine/data/
+//   gi_baker --room zone_d [--room zone_e]     one probe grid per room (sizes from gi_chunks in the spec), all doors
+//   gi_baker --room all                        shut, half-float, written to engine/data/gi/<room>_sh_{r,g,b,dyn}.bin
+//   options: --spec <scene_spec.json>  --format f16|f32  --proxies <dir with <room>_gi.obj>
 
 #include <algorithm>
 #include <array>
@@ -10,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -294,10 +300,26 @@ float parse_float_near(const std::string& s, size_t start, const std::string& ke
     return fallback;
 }
 
+/** A slit of moonlight: parallel light through a small opening. Same geometry as moonMask() in shaders.js. */
+struct MoonSlit {
+    bool on = false;
+    Vec3 pos, dir, side, up, flux;
+    float half_w = 0, half_h = 0, reach = 0;
+    Vec3 at(const Vec3& p, const Vec3& n) const {
+        float ndotl = -dot(n, dir);
+        if (!on || ndotl <= 0.0f) return {};
+        Vec3 rel = p - pos;
+        float along = dot(rel, dir);
+        if (along < 0.0f || along > reach || std::fabs(dot(rel, side)) > half_w || std::fabs(dot(rel, up)) > half_h) return {};
+        return flux * ndotl;
+    }
+};
+
 struct SceneLights {
     std::vector<CandleLight> zone_a_candles;
     std::vector<CandleLight> all_static;
     std::vector<CandleLight> hearth;
+    MoonSlit moon;
 };
 
 // Parse all Zone A, Zone B, and Zone C emitters from scene_spec.json
@@ -603,6 +625,188 @@ void build_manor_geometry(std::vector<Triangle>& tris) {
     add_quad_grid(tris, {4.70f, 3.25f, CZ0}, {8.60f, 3.25f, CZ0}, {8.60f, CH, CZ0}, {4.70f, CH, CZ0}, 6, 2, alb_walnut);
 }
 
+std::string read_text(const std::string& path) {
+    std::ifstream f(path);
+    if (!f) { std::cerr << "ERROR: cannot open " << path << "\n"; std::exit(1); }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+struct Room {
+    std::string id;
+    Vec3 lo, hi;
+    float wall_h = 0;
+    int nx = 0, ny = 0, nz = 0;
+    Vec3 g_lo, g_hi;
+    bool dynamic = false;
+};
+
+/** Every built room, from rooms[] and gi_chunks{} in the spec. */
+std::vector<Room> load_rooms(const std::string& s) {
+    std::vector<Room> out;
+    size_t from = s.find("\"rooms\": [\n    {"), end = s.find("\"portals\": ["), chunks = s.find("\"gi_chunks\"");
+    if (from == std::string::npos || chunks == std::string::npos) return out;
+    for (size_t p = from; (p = s.find("\"id\": \"", p)) != std::string::npos && p < end; ++p) {
+        Room r;
+        size_t a = p + 7, next = std::min(s.find("\"id\": \"", a), end), e;
+        r.id = s.substr(a, s.find('"', a) - a);
+        std::string body = s.substr(p, next - p);
+        if (body.find("\"enabled\": false") != std::string::npos) continue;
+        parse_vec3_after(body, 0, "\"min\"", r.lo, e);
+        parse_vec3_after(body, 0, "\"max\"", r.hi, e);
+        r.wall_h = parse_float_near(body, 0, "\"wall_height\"", r.hi.y, body.size());
+        size_t c = s.find("\"" + r.id + "\"", chunks);
+        if (c == std::string::npos) continue;
+        r.nx = static_cast<int>(parse_float_near(s, c, "\"nx\"", 0));
+        r.ny = static_cast<int>(parse_float_near(s, c, "\"ny\"", 0));
+        r.nz = static_cast<int>(parse_float_near(s, c, "\"nz\"", 0));
+        parse_vec3_after(s, c, "\"min\"", r.g_lo, e);
+        parse_vec3_after(s, c, "\"max\"", r.g_hi, e);
+        size_t d = s.find("\"dynamic\"", c);
+        r.dynamic = s.compare(s.find(':', d) + 2, 4, "true") == 0;
+        out.push_back(r);
+    }
+    return out;
+}
+
+/** Wing 2's emitters. Unlike Wing 1's they are baked at the strength the engine draws them at. */
+void load_wing2_lights(const std::string& s, SceneLights& lights) {
+    auto fires = [&](const std::string& zone, const std::string& until, bool hearth) {
+        size_t p = s.find("\"" + zone + "\""), end = until.empty() ? s.size() : s.find("\"" + until + "\"", p);
+        size_t moon = s.find("\"moon_slit\"", p);
+        end = std::min(end, moon);
+        size_t fixed = s.find("\"desk_lamp\"", p);
+        Vec3 pos;
+        for (size_t next; p < end && parse_vec3_after(s, p, "\"pos\"", pos, next, end); p = next) {
+            CandleLight cl;
+            cl.pos = pos;
+            cl.power = parse_float_near(s, next, "\"power\"", 1.0f);
+            cl.emission = kelvin_to_fire_rgb(parse_float_near(s, next, "\"kelvin\"", 2050.0f)) * cl.power;
+            if (hearth && next < fixed) { cl.power /= 1.85f; lights.hearth.push_back(cl); } // pass 1 multiplies hearths by 1.85
+            else lights.all_static.push_back(cl);
+        }
+    };
+    fires("zone_d_lights", "zone_e_lights", false);
+    fires("zone_e_lights", "zone_f_lights", true);
+    fires("zone_f_lights", "", false);
+    size_t m = s.find("\"moon_slit\""), e;
+    if (m == std::string::npos) return;
+    MoonSlit& k = lights.moon;
+    Vec3 rgb;
+    k.on = parse_vec3_after(s, m, "\"pos\"", k.pos, e) && parse_vec3_after(s, m, "\"dir\"", k.dir, e) && parse_vec3_after(s, m, "\"rgb\"", rgb, e);
+    k.dir = normalize(k.dir);
+    k.side = normalize(cross(k.dir, {0, 1, 0}));
+    k.up = cross(k.side, k.dir);
+    k.half_w = parse_float_near(s, m, "\"half_width\"", 0.1f);
+    k.half_h = parse_float_near(s, m, "\"half_height\"", 0.4f);
+    k.reach = parse_float_near(s, m, "\"reach\"", 7.0f);
+    k.flux = rgb * (3.2f * parse_float_near(s, m, "\"power\"", 0.2f, 700)); // 3.2 as in evalStudyParlorLights
+}
+
+/** Mean linear reflectance of a texture set, for `usemtl` names in a proxy. A manifest entry may give its own `albedo_rgb`. */
+Vec3 material_albedo(const std::string& manifest, const std::string& name) {
+    static const std::vector<std::pair<const char*, Vec3>> known = {
+        {"baroque_fresco_wall", {0.52f, 0.43f, 0.30f}}, {"fresco_vault_ceiling", {0.46f, 0.37f, 0.26f}}, {"aged_stucco_rubble", {0.40f, 0.34f, 0.26f}},
+        {"carved_limestone_ashlar", {0.48f, 0.42f, 0.33f}}, {"diamond_stone_floor", {0.31f, 0.25f, 0.18f}}, {"dark_walnut_boiserie", {0.17f, 0.10f, 0.06f}},
+        {"aged_hardwood_planks", {0.24f, 0.15f, 0.09f}}, {"antique_bookshelf_spines", {0.24f, 0.15f, 0.10f}}, {"persian_rug_crimson", {0.30f, 0.10f, 0.08f}},
+        {"tufted_oxblood_leather", {0.22f, 0.09f, 0.06f}}, {"champagne_velvet_fabric", {0.46f, 0.34f, 0.24f}}, {"vintage_damask_green", {0.16f, 0.17f, 0.11f}},
+        {"baroque_ormolu_texture", {0.62f, 0.46f, 0.20f}}, {"patinated_antique_brass", {0.40f, 0.29f, 0.14f}}, {"patinated_dark_bronze", {0.12f, 0.10f, 0.07f}},
+    };
+    Vec3 rgb;
+    size_t at = manifest.find("\"" + name + "\""), e;
+    if (at != std::string::npos && parse_vec3_after(manifest, at, "\"albedo_rgb\"", rgb, e, std::min(manifest.size(), manifest.find('}', at)))) return rgb;
+    for (const auto& [k, v] : known) if (name == k) return v;
+    std::cerr << "[C++20 GI Baker] no albedo for material " << name << ", using grey\n";
+    return {0.35f, 0.30f, 0.24f};
+}
+
+/** Wavefront .obj: v, f (triangles or fans; v, v/vt, v/vt/vn, negative indices) and usemtl. False when there is no such file. */
+bool load_obj_proxy(const std::string& path, const std::string& manifest, std::vector<Triangle>& tris) {
+    std::ifstream f(path);
+    if (!f) return false;
+    std::vector<Vec3> v;
+    Vec3 albedo{0.35f, 0.30f, 0.24f};
+    size_t before = tris.size();
+    for (std::string line; std::getline(f, line);) {
+        std::istringstream in(line);
+        std::string op;
+        in >> op;
+        if (op == "v") { Vec3 p; in >> p.x >> p.y >> p.z; v.push_back(p); }
+        else if (op == "usemtl") { std::string name; in >> name; albedo = material_albedo(manifest, name); }
+        else if (op == "f") {
+            std::vector<Vec3> poly;
+            for (std::string tok; in >> tok;) {
+                int i = std::atoi(tok.c_str());
+                i = i < 0 ? static_cast<int>(v.size()) + i : i - 1;
+                if (i >= 0 && i < static_cast<int>(v.size())) poly.push_back(v[i]);
+            }
+            for (size_t k = 2; k < poly.size(); ++k) {
+                Triangle tr;
+                tr.v0 = poly[0]; tr.v1 = poly[k - 1]; tr.v2 = poly[k];
+                Vec3 cr = cross(tr.v1 - tr.v0, tr.v2 - tr.v0);
+                tr.area = 0.5f * length(cr);
+                tr.normal = normalize(cr);
+                tr.center = (tr.v0 + tr.v1 + tr.v2) * (1.0f / 3.0f);
+                tr.albedo = albedo;
+                if (tr.area > 1e-6f) tris.push_back(tr);
+            }
+        }
+    }
+    std::cout << "[C++20 GI Baker] " << path << ": " << tris.size() - before << " triangles\n";
+    return true;
+}
+
+/** A Wing 2 room as a closed box (every door shut) with its big furniture. Only used when there is no proxy for it. */
+void build_wing2_shell(const Room& r, std::vector<Triangle>& tris) {
+    const Vec3 stone{0.40f, 0.35f, 0.27f}, slabs{0.27f, 0.23f, 0.17f}, plaster{0.50f, 0.44f, 0.34f}, wood{0.17f, 0.10f, 0.06f}, planks{0.22f, 0.14f, 0.08f};
+    const bool e = r.id == "zone_e";
+    const Vec3 wall = e ? Vec3{0.44f, 0.37f, 0.27f} : r.id == "zone_f" ? plaster : stone;
+    const float x0 = r.lo.x, x1 = r.hi.x, z0 = r.lo.z, z1 = r.hi.z, h = r.wall_h;
+    const int nx = std::max(4, static_cast<int>((x1 - x0) / 0.4f)), nz = std::max(4, static_cast<int>((z1 - z0) / 0.4f)), ny = std::max(4, static_cast<int>(h / 0.4f));
+    add_quad_grid(tris, {x0, 0, z1}, {x1, 0, z1}, {x1, 0, z0}, {x0, 0, z0}, nx, nz, e ? planks : slabs);
+    add_quad_grid(tris, {x0, 0, z1}, {x0, 0, z0}, {x0, h, z0}, {x0, h, z1}, nz, ny, wall);
+    add_quad_grid(tris, {x1, 0, z0}, {x1, 0, z1}, {x1, h, z1}, {x1, h, z0}, nz, ny, wall);
+    const float top = r.hi.y;
+    add_quad_grid(tris, {x0, 0, z0}, {x1, 0, z0}, {x1, top, z0}, {x0, top, z0}, nx, ny, wall);
+    add_quad_grid(tris, {x1, 0, z1}, {x0, 0, z1}, {x0, top, z1}, {x1, top, z1}, nx, ny, wall);
+    // Ceiling: flat, or a barrel vault springing from the wall tops.
+    const int arc = top > h + 0.01f ? 8 : 1;
+    for (int i = 0; i < arc; ++i) {
+        auto at = [&](int k) {
+            float a = PI * static_cast<float>(k) / arc;
+            return arc == 1 ? Vec3(k ? x1 : x0, h, 0) : Vec3((x0 + x1) * 0.5f - std::cos(a) * (x1 - x0) * 0.5f, h + std::sin(a) * (top - h), 0);
+        };
+        Vec3 a = at(i), b = at(i + 1);
+        add_quad_grid(tris, {a.x, a.y, z0}, {b.x, b.y, z0}, {b.x, b.y, z1}, {a.x, a.y, z1}, arc == 1 ? nx : 1, nz, e ? wood : wall);
+    }
+    if (e) {
+        add_box(tris, {-10.55f, 0.0f, -1.72f}, {-8.65f, 0.78f, -1.02f}, wood);
+        add_box(tris, {-8.35f, 0.0f, -2.35f}, {-7.50f, 0.55f, -1.30f}, wood);
+    } else if (r.id == "zone_f") {
+        add_box(tris, {-12.80f, 0.80f, -11.38f}, {-9.90f, 0.90f, -10.62f}, wood);
+        add_box(tris, {-9.35f, 0.78f, -8.90f}, {-8.65f, 0.86f, -7.50f}, wood);
+        for (float y : {0.45f, 0.95f, 1.45f, 1.95f}) add_box(tris, {-13.42f, y - 0.03f, -10.40f}, {-13.02f, y, -7.90f}, wood);
+    }
+}
+
+// IEEE 754 binary16, rounded to nearest. Values too small for it become 0.
+uint16_t to_half(float value) {
+    uint32_t x;
+    std::memcpy(&x, &value, 4);
+    uint32_t sign = (x >> 16) & 0x8000u;
+    int32_t exp = static_cast<int32_t>((x >> 23) & 0xffu) - 112;
+    uint32_t man = x & 0x7fffffu;
+    if (exp >= 31) return static_cast<uint16_t>(sign | 0x7bffu);
+    if (exp <= 0) {
+        if (exp < -10) return static_cast<uint16_t>(sign);
+        man |= 0x800000u;
+        uint32_t shift = static_cast<uint32_t>(14 - exp);
+        return static_cast<uint16_t>(sign | ((man + (1u << (shift - 1))) >> shift));
+    }
+    return static_cast<uint16_t>(sign | std::min(0x7bffu, (static_cast<uint32_t>(exp) << 10) + ((man + 0x1000u) >> 13)));
+}
+
 Vec3 cosine_hemisphere(const Vec3& n, float u1, float u2) {
     float r = std::sqrt(u1);
     float phi = 2.0f * PI * u2;
@@ -616,15 +820,51 @@ Vec3 cosine_hemisphere(const Vec3& n, float u1, float u2) {
     return normalize(t * x + b * y + n * z);
 }
 
-int main() {
-    const std::string data_dir = "candlelight_test_01/engine/data/";
-    auto lights = load_all_lights_from_json(data_dir + "scene_spec.json");
+int main(int argc, char** argv) {
+    std::string spec_path = "candlelight_test_01/engine/data/scene_spec.json", format, proxies;
+    std::vector<std::string> wanted;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (i + 1 >= argc) { std::cerr << "ERROR: " << a << " needs a value\n"; return 1; }
+        std::string v = argv[++i];
+        if (a == "--spec") spec_path = v;
+        else if (a == "--room") wanted.push_back(v);
+        else if (a == "--format" && (v == "f16" || v == "f32")) format = v;
+        else if (a == "--proxies") proxies = v;
+        else { std::cerr << "ERROR: unknown option " << a << " " << v << "\n"; return 1; }
+    }
+    const bool chunked = !wanted.empty();
+    const bool half = format.empty() ? chunked : format == "f16";
+    const std::filesystem::path spec_dir = std::filesystem::path(spec_path).parent_path();
+    const std::string data_dir = (spec_dir / "").string();
+    auto lights = load_all_lights_from_json(spec_path);
+    std::vector<Room> rooms;
+    if (chunked) {
+        const std::string text = read_text(spec_path);
+        rooms = load_rooms(text);
+        load_wing2_lights(text, lights);
+        if (proxies.empty()) proxies = (spec_dir / "../../assets/blender_src/proxies").string();
+        for (const auto& w : wanted) {
+            if (w != "all" && std::none_of(rooms.begin(), rooms.end(), [&](const Room& r) { return r.id == w; })) {
+                std::cerr << "ERROR: the spec has no built room called " << w << "\n";
+                return 1;
+            }
+        }
+    }
     std::cout << "[C++20 GI Baker] Loaded " << lights.zone_a_candles.size() << " Zone A candles, "
               << (lights.all_static.size() - lights.zone_a_candles.size()) << " Zone B/C static lights, "
               << lights.hearth.size() << " dynamic hearth emitters\n";
 
     BVH bvh;
     build_manor_geometry(bvh.tris);
+    if (chunked) {
+        const auto manifest_path = spec_dir / "../../textures/material_manifest.json";
+        const std::string manifest = std::filesystem::exists(manifest_path) ? read_text(manifest_path.string()) : "";
+        for (const Room& r : rooms) {
+            if (r.lo.x >= -3.81f) continue; // Wing 1 keeps its hand-built shell
+            if (!load_obj_proxy(proxies + "/" + r.id + "_gi.obj", manifest, bvh.tris)) build_wing2_shell(r, bvh.tris);
+        }
+    }
     bvh.build();
     std::cout << "[C++20 GI Baker] Built 3-zone SAH-BVH over " << bvh.tris.size()
               << " architectural patches (" << bvh.nodes.size() << " BVH nodes)\n";
@@ -660,6 +900,19 @@ int main() {
 
             float atten = spot_atten / (dist2 + 0.025f);
             irrad += c.emission * (ndotl * atten);
+        }
+        if (lights.moon.on) { // the beam is narrower than a patch, so average it over the patch
+            RNG rng(static_cast<uint64_t>(i) * 31ULL + 17ULL);
+            const int N = 64;
+            Vec3 sum;
+            for (int k = 0; k < N; ++k) {
+                float a = std::sqrt(rng.next_f()), b = rng.next_f();
+                Vec3 p = tr.v0 * (1 - a) + tr.v1 * (a * (1 - b)) + tr.v2 * (a * b) + tr.normal * 0.015f;
+                Vec3 e = lights.moon.at(p, tr.normal);
+                if (e.z <= 0.0f || bvh.occluded(Ray(p, lights.moon.dir * -1.0f), dot(p - lights.moon.pos, lights.moon.dir) - 0.10f)) continue;
+                sum += e;
+            }
+            irrad += sum / static_cast<float>(N);
         }
         tr.direct_irrad = irrad;
         tr.total_radiance = tr.albedo * irrad * INV_PI;
@@ -748,10 +1001,33 @@ int main() {
     // =========================================================================
     // PASS 3: Final Gather into 34x16x28 3D L1-SH Probe Volume (Static + Hearth)
     // =========================================================================
-    const int NX = 34, NY = 16, NZ = 28;
-    const Vec3 g_min{-3.70f, 0.12f, -11.30f};
-    const Vec3 g_max{9.74f, 5.65f, -0.10f};
-    const int PROBE_RAYS = 192;
+    const int PROBE_RAYS = chunked ? 512 : 192;
+    if (chunked) std::filesystem::create_directories(data_dir + "gi");
+    auto write_bin = [&](const std::string& filename, const std::vector<float>& buf) {
+        std::ofstream out(data_dir + filename, std::ios::binary);
+        size_t bytes = buf.size() * (half ? 2 : 4);
+        if (half) {
+            std::vector<uint16_t> h(buf.size());
+            std::transform(buf.begin(), buf.end(), h.begin(), to_half);
+            out.write(reinterpret_cast<const char*>(h.data()), static_cast<std::streamsize>(bytes));
+        } else out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(bytes));
+        if (!out) { std::cerr << "ERROR: could not write " << data_dir + filename << "\n"; std::exit(1); }
+        std::cout << "[C++20 GI Baker] Wrote " << data_dir + filename << " (" << bytes / 1024 << " KB)\n";
+    };
+    bool want_floor = !chunked;
+    if (!chunked) {
+        Room whole;
+        whole.nx = 34; whole.ny = 16; whole.nz = 28;
+        whole.g_lo = {-3.70f, 0.12f, -11.30f};
+        whole.g_hi = {9.74f, 5.65f, -0.10f};
+        whole.dynamic = true;
+        rooms.push_back(whole);
+    }
+    for (const Room& room : rooms) {
+    if (chunked && std::find(wanted.begin(), wanted.end(), room.id) == wanted.end() && std::find(wanted.begin(), wanted.end(), "all") == wanted.end()) continue;
+    want_floor |= room.id == "zone_a";
+    const int NX = room.nx, NY = room.ny, NZ = room.nz;
+    const Vec3 g_min = room.g_lo, g_max = room.g_hi;
 
     const size_t n_probes = static_cast<size_t>(NX) * NY * NZ;
     std::vector<float> sh_r(n_probes * 4, 0.0f);
@@ -781,6 +1057,11 @@ int main() {
                     g_min.z + fz * (g_max.z - g_min.z)
                 };
 
+                if (p.x < -3.92f) { // Wing 2: under the vault, and out of the furniture
+                    float ax = std::clamp((p.x - room.lo.x) / (room.hi.x - room.lo.x), 0.0f, 1.0f);
+                    float dome = std::sqrt(std::max(0.0f, 1.0f - (2 * ax - 1) * (2 * ax - 1)));
+                    p.y = std::min(p.y, room.wall_h + (room.hi.y - room.wall_h) * dome - 0.12f);
+                } else {
                 // Push probes cleanly out of the X in [3.80, 4.04] dividing wall unless inside the open doorway!
                 bool in_door = (p.z >= -9.75f && p.z <= -8.65f && p.y <= 2.48f);
                 if (!in_door && p.x > 3.68f && p.x < 4.16f) {
@@ -798,6 +1079,7 @@ int main() {
                 } else {
                     if (p.y > 3.48f) p.y = 3.48f;
                     if (p.x > 9.08f) p.x = 9.08f; // stay inside Zone C East wall
+                }
                 }
 
                 float cr[4] = {0, 0, 0, 0};
@@ -836,16 +1118,22 @@ int main() {
         }
     }
 
-    auto write_bin = [&](const std::string& filename, const std::vector<float>& buf) {
-        std::ofstream out(data_dir + filename, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(float)));
-        std::cout << "[C++20 GI Baker] Wrote " << data_dir + filename
-                  << " (" << (buf.size() * sizeof(float)) / 1024 << " KB)\n";
-    };
-    write_bin("gi_sh_r.bin", sh_r);
-    write_bin("gi_sh_g.bin", sh_g);
-    write_bin("gi_sh_b.bin", sh_b);
-    write_bin("gi_hearth_sh.bin", sh_hearth);
+    if (!chunked) {
+        write_bin("gi_sh_r.bin", sh_r);
+        write_bin("gi_sh_g.bin", sh_g);
+        write_bin("gi_sh_b.bin", sh_b);
+        write_bin("gi_hearth_sh.bin", sh_hearth);
+    } else {
+        write_bin("gi/" + room.id + "_sh_r.bin", sh_r);
+        write_bin("gi/" + room.id + "_sh_g.bin", sh_g);
+        write_bin("gi/" + room.id + "_sh_b.bin", sh_b);
+        if (room.dynamic) write_bin("gi/" + room.id + "_sh_dyn.bin", sh_hearth);
+        double mean = 0;
+        for (size_t i = 0; i < n_probes; ++i) mean += sh_g[i * 4] + sh_hearth[i * 4];
+        std::cout << "[C++20 GI Baker] " << room.id << ": mean irradiance " << mean / static_cast<double>(n_probes) << "\n";
+    }
+    }
+    if (!want_floor) return 0;
     const auto& candles = lights.zone_a_candles;
 
     // =========================================================================

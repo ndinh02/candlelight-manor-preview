@@ -7,7 +7,7 @@ import * as THREE from 'three';
  */
 
 const CELL = 0.03;
-const BOUNDS = { x0: -3.9, x1: 10.0, z0: -11.5, z1: 0.1 };
+const BOUNDS = { x0: -13.6, x1: 10.0, z0: -11.5, z1: 0.1 };
 const BAND_LO = 0.15; // lower than this is stepped over: rugs, hearth slab, flat debris
 const BAND_HI = 1.75; // higher than this is walked under: lintels, ceilings, hanging lamps
 export const BODY_RADIUS = 0.22;
@@ -15,16 +15,22 @@ export const BODY_RADIUS = 0.22;
 const NX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / CELL);
 const NZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / CELL);
 
-// Floor zones of the three runtime rooms (bible 02 §4.1). Zone A (the hall) ends at the dividing wall; the study is the
+// Floor zones (bible 02 §4.1). Zone A (the hall) ends at the dividing wall; the study is the
 // east wing north of z = -5.20 and the parlor alcove is the part south of it.
 const WING_X = 3.92;
+const WEST_X = -3.92, CLOISTER_X = -7.36, ATELIER_Z = -5.72; // Wing 2: cloister, then the safe room (south) and the atelier (north)
+const SAFE_RUG = { x0: -10.95, x1: -8.75, z0: -4.05, z1: -2.55 }, SAFE_HEARTH = { x1: -10.89, z0: -4.23, z1: -2.37 };
 const STUDY_PARLOR_Z = -5.20;
 const STUDY_RUG = { x0: 5.25, x1: 8.65, z0: -10.50, z1: -6.00 };           // 3.40 x 4.50 m, centred (6.95, -8.25)
 const HEARTH_APRON = { x0: 4.94, x1: 6.98, z0: -11.40, z1: -10.68 };       // 2.04 x 0.74 m slab, studyParlorBuilder.js:280,1042
 const PARLOR_RUG = { cx: 6.64, cz: -2.55, r2: 1.82 * 1.82 };               // round rug, r = 1.82 m
 
-/** What the floor is made of at (x, z). `roomId` is accepted for future wings, whose zones will come from their room data. */
-export function getFloorMaterial(x, z, roomId) {
+/** What the floor is made of at (x, z). */
+export function getFloorMaterial(x, z) {
+  if (x < CLOISTER_X && z > ATELIER_Z) {
+    if (x >= SAFE_RUG.x0 && x <= SAFE_RUG.x1 && z >= SAFE_RUG.z0 && z <= SAFE_RUG.z1) return 'rug';
+    return x <= SAFE_HEARTH.x1 && z >= SAFE_HEARTH.z0 && z <= SAFE_HEARTH.z1 ? 'stone' : 'wood';
+  }
   if (x < WING_X) return 'stone';
   if (z < STUDY_PARLOR_Z) {
     if (x >= STUDY_RUG.x0 && x <= STUDY_RUG.x1 && z >= STUDY_RUG.z0 && z <= STUDY_RUG.z1) return 'rug';
@@ -35,8 +41,10 @@ export function getFloorMaterial(x, z, roomId) {
   return dx * dx + dz * dz <= PARLOR_RUG.r2 ? 'rug' : 'wood';
 }
 
-/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor'. Same split as the floor zones. */
+/** Which acoustic room a point is in: 'hall' | 'study' | 'parlor' | 'cloister' | 'safe_room' | 'atelier'. */
 export function getRoomAt(x, z) {
+  if (x < CLOISTER_X) return z > ATELIER_Z ? 'safe_room' : 'atelier';
+  if (x < WEST_X) return 'cloister';
   if (x < WING_X) return 'hall';
   return z < STUDY_PARLOR_Z ? 'study' : 'parlor';
 }

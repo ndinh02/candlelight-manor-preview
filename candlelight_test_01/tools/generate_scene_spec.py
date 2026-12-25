@@ -351,7 +351,112 @@ def build_zone_c_lights():
     }
 
 
+# =============================================================================
+# ROOMS, PORTALS AND GI CHUNKS
+# =============================================================================
+# These are the bounds the engine runs on. studies/01_3d_dimensions_and_layout.md gives nominal figures for two rooms
+# (Zone B X [3.80, 9.60], Z [-12.00, -5.20]; Zone C X [3.80, 9.00]). The built rooms sit 0.24 m further east, behind the
+# hall's real partition wall at X [3.80, 4.04], and Zone B stops flush with the hall at Z = -11.40. Every pair of
+# neighbours has a 0.24 m wall between them, except B and C: they meet at Z = -5.20 and their archway panel is centred there.
+WALL = 0.24
+
+ROOMS = [
+    # id, name, x, z, height at the wall, height at the highest point, wing, options
+    ("zone_a", "Grand Baroque Frescoed Hall", (-3.80, 3.80), (-11.40, 0.00), 4.60, 5.85, 1, {}),
+    ("zone_b", "Dark Mahogany Library Study", (4.04, 9.84), (-11.40, -5.20), 3.70, 3.70, 1, {}),
+    ("zone_c", "Walnut-Paneled Parlor Alcove", (4.04, 9.24), (-5.20, 0.00), 3.65, 3.65, 1, {}),
+    ("zone_d", "Portrait & Servants' Cloister", (-7.24, -4.04), (-11.40, -1.00), 2.55, 3.60, 2, {}),
+    ("zone_e", "Steward's Hearth Room", (-12.04, -7.48), (-5.60, -1.00), 3.10, 3.10, 2, {"safe_room": True}),
+    ("zone_f", "Mason's Atelier & Workshop", (-13.44, -7.48), (-11.40, -5.84), 4.10, 4.10, 2, {}),
+    # Wing 3 is reserved: nothing is built or baked for it yet.
+    ("zone_g", "Clockwork & Bell Rotunda", (-7.24, 3.80), (-18.44, -11.64), 5.20, 7.20, 3, {"enabled": False}),
+    ("zone_h", "Moonlit Conservatory & Cistern Loggia", (-13.44, -7.48), (-18.44, -11.64), 5.20, 5.20, 3, {"enabled": False}),
+    ("zone_i", "Horologist's Reliquary & Chime Vault", (4.04, 9.84), (-18.44, -11.64), 4.40, 4.40, 3, {"enabled": False}),
+]
+
+PROBE_SPACING = 0.42
+
+
+def build_rooms():
+    rooms = []
+    for rid, name, x, z, eave, apex, wing, extra in ROOMS:
+        rooms.append({
+            "id": rid, "name": name, "wing": wing, "enabled": True, "safe_room": False,
+            "min": [x[0], 0.0, z[0]], "max": [x[1], apex, z[1]], "wall_height": eave, **extra,
+        })
+    return rooms
+
+
+def build_portals():
+    def portal(pid, rooms, axis, wall, lo, hi, height, state, **extra):
+        return {"id": pid, "rooms": rooms, "axis": axis, "wall": wall, "lo": lo, "hi": hi, "height": height, "state": state, **extra}
+    return [
+        portal("portal_ab", ["zone_a", "zone_b"], "x", 3.92, -9.80, -8.60, 2.58, "open", leaf=False),
+        portal("portal_bc", ["zone_b", "zone_c"], "z", -5.20, 4.70, 8.60, 3.25, "open", leaf=False),
+        portal("portal_ad", ["zone_a", "zone_d"], "x", -3.92, -9.80, -8.60, 2.58, "locked", keyId="key"),
+        portal("portal_de", ["zone_d", "zone_e"], "x", -7.36, -4.40, -3.30, 2.30, "closed", safe_seal=True),
+        portal("portal_df", ["zone_d", "zone_f"], "x", -7.36, -10.40, -9.20, 2.50, "closed"),
+        portal("portal_ef", ["zone_e", "zone_f"], "z", -5.72, -10.20, -9.10, 2.35, "bolted", unboltSide="zone_f"),
+        portal("portal_dg", ["zone_d", "zone_g"], "z", -11.52, -6.20, -5.00, 2.40, "locked", keyId="mason_key"),
+        portal("portal_exit", ["zone_a", "exterior"], "z", 0.00, -0.52, 0.52, 2.28, "locked"),
+    ]
+
+
+def build_gi_chunks(rooms):
+    """One probe grid per built room, 0.10 m inside its walls, about 0.42 m between probes."""
+    chunks = {}
+    for r in rooms:
+        if not r["enabled"]:
+            continue
+        lo = [round(r["min"][0] + 0.10, 3), 0.12, round(r["min"][2] + 0.10, 3)]
+        hi = [round(r["max"][0] - 0.10, 3), round(r["max"][1] - 0.16, 3), round(r["max"][2] - 0.10, 3)]
+        nx, ny, nz = (max(2, int(round((hi[k] - lo[k]) / PROBE_SPACING)) + 1) for k in range(3))
+        chunks[r["id"]] = {
+            "nx": nx, "ny": ny, "nz": nz, "min": lo, "max": hi, "format": "rgba16f", "sh_order": 1,
+            # The fire that flickers is baked on its own, so the engine can move it. A room it never reaches has no file for it.
+            "dynamic": r["id"] in ("zone_a", "zone_b", "zone_c", "zone_e"),
+        }
+    return chunks
+
+
+def build_wing2_lights():
+    """Fire at 1900-2200 K, and in the atelier one 7000 K slit of moonlight at about a fifth of the lantern's strength."""
+    return {
+        "zone_d_lights": {
+            "sconces": [
+                {"pos": [-4.30, 1.94, -6.90], "kelvin": 2080.0, "power": 1.15, "phase": 0.9},
+                {"pos": [-6.98, 1.94, -8.25], "kelvin": 2020.0, "power": 0.80, "phase": 2.6},
+                {"pos": [-4.30, 1.94, -2.70], "kelvin": 2120.0, "power": 1.05, "phase": 4.8},
+            ],
+        },
+        "zone_e_lights": {
+            "hearth_emitters": [
+                {"pos": [-11.34, 0.66, -3.42], "kelvin": 1900.0, "power": 3.0, "phase": 1.1},
+                {"pos": [-11.28, 0.74, -3.18], "kelvin": 1960.0, "power": 2.7, "phase": 2.9},
+            ],
+            "desk_lamp": {"pos": [-9.12, 1.02, -1.42], "kelvin": 2180.0, "power": 2.1, "phase": 0.3},
+        },
+        "zone_f_lights": {
+            "bench_lantern": {"pos": [-11.55, 1.04, -10.88], "kelvin": 2100.0, "power": 4.0, "phase": 5.2},
+            "moon_slit": {
+                "pos": [-13.40, 3.34, -7.05], "dir": [0.62, -0.72, -0.27], "half_width": 0.10, "half_height": 0.46,
+                "reach": 7.5, "kelvin": 7000.0, "rgb": [0.62, 0.76, 1.0], "power": 0.20,
+            },
+        },
+    }
+
+
+def validate_rooms(rooms):
+    """No two rooms share any space."""
+    for i, a in enumerate(rooms):
+        for b in rooms[i + 1:]:
+            if all(a["min"][k] < b["max"][k] - 1e-6 and b["min"][k] < a["max"][k] - 1e-6 for k in range(3)):
+                raise SystemExit(f"{a['id']} and {b['id']} overlap")
+
+
 def main():
+    rooms = build_rooms()
+    validate_rooms(rooms)
     spec = {
         "room": {
             "name": "Grand Baroque Frescoed Hall (Zone A)",
@@ -399,6 +504,10 @@ def main():
         "chandelier": build_chandelier(),
         "zone_b_lights": build_zone_b_lights(),
         "zone_c_lights": build_zone_c_lights(),
+        "rooms": rooms,
+        "portals": build_portals(),
+        "gi_chunks": build_gi_chunks(rooms),
+        **build_wing2_lights(),
     }
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)

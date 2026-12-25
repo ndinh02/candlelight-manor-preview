@@ -86,7 +86,7 @@ function createDust(scene, size = 220) {
   };
 }
 
-export function createWorldEvents({ progress, save, sound, dustScene, sharedUniforms, chandelier, westDoor, impulseCurtain }) {
+export function createWorldEvents({ progress, save, sound, dustScene, sharedUniforms, chandelier, westDoor, impulseCurtain, isShut = () => true }) {
   const seen = progress.worldEvents;
   const running = new Map(); // id -> seconds since it began
   const cues = [];           // sounds and dust still to come: { id, at, run }
@@ -122,6 +122,7 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
       sharedUniforms.uMoonOrigin.value.set(...(o.origin ?? [-3.6, 4.3, -2.9]));
       sharedUniforms.uMoonDir.value.set(...(o.dir ?? [0.62, -0.74, 0.02])).normalize();
       sharedUniforms.uMoonExtent.value.set(...(o.extent ?? [0.85, 1.32, 9]));
+      sharedUniforms.uMoonBars.value = 1;
       say('moonlight-wind', sharedUniforms.uMoonOrigin.value.toArray());
     },
   };
@@ -152,7 +153,7 @@ export function createWorldEvents({ progress, save, sound, dustScene, sharedUnif
     if (player.walking) {
       if (room === 'study' && player.room === 'hall' && (progress.drawerOpen || hasKey)) once('EVT_CHAIN_GROAN');
       const heard = progress.boxOpen || progress.notes.some((n) => n.id === CLUE.letter);
-      if (heard && Math.hypot(player.x - WEST_DOOR.x, player.z - WEST_DOOR.z) < WEST_DOOR.near) once('EVT_DOOR_FOOTSTEPS');
+      if (heard && isShut() && Math.hypot(player.x - WEST_DOOR.x, player.z - WEST_DOOR.z) < WEST_DOOR.near) once('EVT_DOOR_FOOTSTEPS');
     }
     room = player.room;
     if (pickTaken && !busy) { pickTaken = false; once('EVT_HEARTH_FLARE'); } // the card hides the room, so the fire waits for it to close

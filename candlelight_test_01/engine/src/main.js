@@ -15,7 +15,14 @@ import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
 import { createSound } from './sound.js';
-import { buildDoor, buildWestDoor } from './puzzleProps.js';
+import { buildDoor } from './puzzleProps.js';
+import { createPortals, createRoomCuller } from './portals.js';
+import { createGiStream } from './giStream.js';
+import { batchStatic, batchModel } from './batch.js';
+import { buildWing2, makeSlateTexture, makeWritingTexture } from './wing2Builder.js';
+import { buildDoors, createWing2 } from './wing2.js';
+import { drawRequisition, drawLedgerPage } from './writing.js';
+import { ITEM, TARGET, CAMPAIGN_MODE } from './puzzleConfig.js';
 import { createWorldEvents } from './worldEvents.js';
 import { createIntro, INTRO } from './introBeat.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
@@ -117,33 +124,13 @@ const VIEWPOINTS = [
   },
 ];
 
-async function loadFloatBin(url) {
+/** A half-float RGBA map. Half floats filter linearly in every WebGL2 context; Float32 needs an extension for that. */
+async function loadHalfFloatMap(url, w, h) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  return new Float32Array(await res.arrayBuffer());
-}
-
-function make3DTexture(data, nx, ny, nz) {
-  const tex = new THREE.Data3DTexture(data, nx, ny, nz);
-  tex.format = THREE.RGBAFormat;
-  tex.type = THREE.FloatType;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.wrapR = THREE.ClampToEdgeWrapping;
-  tex.unpackAlignment = 1;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function make2DFloatTexture(data, w, h) {
-  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.flipY = false;
+  const tex = new THREE.DataTexture(new Uint16Array(await res.arrayBuffer()), w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -173,7 +160,7 @@ function kelvinToFireColor(kelvin) {
   return new THREE.Vector3(1.0, 0.34 + 0.20 * t, 0.055 + 0.085 * t);
 }
 
-// Live 1-bounce dynamic VPL solver across all 3 connected rooms (Zone A, Zone B, Zone C).
+// Live 1-bounce dynamic VPL solver: one ray fan inside the box of the room the light is in.
 // Runs every frame while a light is held, so everything it touches is preallocated.
 const _vplDirs = [
   new THREE.Vector3(), new THREE.Vector3(),
@@ -184,18 +171,17 @@ const _vplPlanes = [
   { axis: 'z', n: [0, 0, 1], val: 0, alb: null }, { axis: 'z', n: [0, 0, -1], val: 0, alb: null },
   { axis: 'y', n: [0, 1, 0], val: 0, alb: null }, { axis: 'y', n: [0, -1, 0], val: 0, alb: null },
 ];
-const _VPL_ALB_WING = [0.28, 0.18, 0.11], _VPL_ALB_HALL = [0.54, 0.44, 0.30], _VPL_ALB_FLOOR = [0.34, 0.24, 0.16];
+const _VPL_ALB_WING = [0.28, 0.18, 0.11], _VPL_ALB_HALL = [0.54, 0.44, 0.30], _VPL_ALB_FLOOR = [0.34, 0.24, 0.16], _VPL_ALB_STONE = [0.40, 0.34, 0.25];
 const _VPL_ALB_DEFAULT = [0.42, 0.32, 0.22];
 const _vplHit = new THREE.Vector3();
 const _vplOut = { pos: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), col: new THREE.Vector3() };
 
-function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
-  const inEastWing = handPos.x >= 3.92;
-  const xMin = inEastWing ? 4.04 : -3.80;
-  const xMax = inEastWing ? (handPos.z <= -5.20 ? 9.84 : 9.24) : 3.80;
-  const zMin = -11.40;
-  const zMax = 0.00;
-  const yMax = inEastWing ? 3.68 : 4.60;
+function computeDynamicHandheldVPL(portals, handPos, camDir, handFlux) {
+  const id = portals.locate(handPos.x, handPos.z), room = portals.rooms.get(id);
+  const inEastWing = id === 'zone_b' || id === 'zone_c'; // one open space, so light runs from end to end
+  const xMin = room.min[0], xMax = room.max[0];
+  const zMin = inEastWing ? -11.40 : room.min[2], zMax = inEastWing ? 0 : room.max[2];
+  const yMax = room.wall_height;
 
   _vplDirs[0].copy(camDir).normalize();
   _vplDirs[1].set(camDir.x, -0.55, camDir.z).normalize();
@@ -205,7 +191,7 @@ function computeDynamicHandheldVPL(handPos, camDir, handFlux) {
   const bestN = _vplOut.normal.set(0, 1, 0);
   let bestAlb = _VPL_ALB_DEFAULT;
 
-  const wallAlb = inEastWing ? _VPL_ALB_WING : _VPL_ALB_HALL;
+  const wallAlb = inEastWing ? _VPL_ALB_WING : id === 'zone_a' ? _VPL_ALB_HALL : _VPL_ALB_STONE;
   const planes = _vplPlanes;
   planes[0].val = xMin; planes[1].val = xMax; planes[2].val = zMin; planes[3].val = zMax; planes[4].val = 0; planes[5].val = yMax;
   for (let i = 0; i < 6; i++) planes[i].alb = i === 4 ? _VPL_ALB_FLOOR : wallAlb;
@@ -257,36 +243,17 @@ async function init() {
   renderer.autoClear = false;
 
   const gl = renderer.getContext();
-  const hasFloatLinear = !!gl.getExtension('OES_texture_float_linear');
   const hasColorFloat = !!gl.getExtension('EXT_color_buffer_float');
-  console.log('[Engine] WebGL2 extensions:', { hasFloatLinear, hasColorFloat });
+  console.log('[Engine] WebGL2 extensions:', { hasColorFloat });
 
   setStatus('Loading Shared Scene Spec & C++20 4-Bounce Multi-Room GI Volumes...');
-  const [spec, shRData, shGData, shBData, shHearthData, floorMapData] = await Promise.all([
+  const [spec, floorCausticAo] = await Promise.all([
     fetch('./data/scene_spec.json').then((r) => r.json()),
-    loadFloatBin('./data/gi_sh_r.bin'),
-    loadFloatBin('./data/gi_sh_g.bin'),
-    loadFloatBin('./data/gi_sh_b.bin'),
-    loadFloatBin('./data/gi_hearth_sh.bin'),
-    loadFloatBin('./data/floor_caustic_ao.bin'),
+    loadHalfFloatMap('./data/floor_caustic_ao.bin', 256, 384),
   ]);
-
-  const { nx, ny, nz } = spec.gi_grid;
-  const giShR = make3DTexture(shRData, nx, ny, nz);
-  const giShG = make3DTexture(shGData, nx, ny, nz);
-  const giShB = make3DTexture(shBData, nx, ny, nz);
-  const giHearth = make3DTexture(shHearthData, nx, ny, nz);
-  if (!hasFloatLinear) {
-    for (const t of [giShR, giShG, giShB, giHearth]) {
-      t.minFilter = THREE.NearestFilter;
-      t.magFilter = THREE.NearestFilter;
-    }
-  }
-  const floorCausticAo = make2DFloatTexture(floorMapData, 256, 384);
-  if (!hasFloatLinear) {
-    floorCausticAo.minFilter = THREE.NearestFilter;
-    floorCausticAo.magFilter = THREE.NearestFilter;
-  }
+  const portals = createPortals(spec);
+  const gi = createGiStream(spec);
+  await gi.follow('zone_a', portals);
 
   const assets = createAssetLoaders(renderer);
   setStatus('Loading Banana Pro PBR Texture Sets (Zones A, B & C)...');
@@ -347,6 +314,11 @@ async function init() {
       phase: spec.zone_c_lights.accent_lamp.phase,
       kind: 'parlor_candle',
     },
+    // Wing 2, at the strength the baker used (11-13, 14-15, 16, 17: see NUM_STUDY_LIGHTS in shaders.js)
+    ...spec.zone_d_lights.sconces.map((l) => ({ ...l, kind: 'sconce' })),
+    ...spec.zone_e_lights.hearth_emitters.map((l) => ({ ...l, kind: 'hearth' })),
+    { ...spec.zone_e_lights.desk_lamp, kind: 'parlor_candle' },
+    { ...spec.zone_f_lights.bench_lantern, kind: 'parlor_candle' },
   ];
   const studyPosArr = studyLightDefs.map((l) => new THREE.Vector3(...l.pos));
   const studyBaseColArr = studyLightDefs.map((l) => kelvinToFireColor(l.kelvin).multiplyScalar(l.power));
@@ -366,7 +338,7 @@ async function init() {
     depthBuffer: true,
     stencilBuffer: false,
   };
-  // One cube for both static key lights, 16 bits of depth each: RG = chandelier, BA = parlor pendant.
+  // One cube for two key lights, 16 bits of depth each: RG = chandelier, BA = the key light of whichever other room we are in.
   const shadowCube = new THREE.WebGLCubeRenderTarget(512, shadowCubeOpts);
   shadowCube.texture.colorSpace = THREE.NoColorSpace;
   const shadowSpotAtlas = new THREE.WebGLRenderTarget(2048, 1024, {
@@ -380,7 +352,6 @@ async function init() {
     uTime: { value: 0 },
     uGiEnabled: { value: 1.0 },
     uGiIntensity: { value: 0.68 },
-    uStudyParlorGiScale: { value: 0.28 },
     uDebugPass: { value: 0 },
     uCameraPos: { value: new THREE.Vector3() },
     uCandlePos: { value: candlePosArr },
@@ -402,16 +373,15 @@ async function init() {
     uMoonDir: { value: new THREE.Vector3(0.62, -0.74, 0).normalize() },
     uMoonOrigin: { value: new THREE.Vector3() },
     uMoonExtent: { value: new THREE.Vector3(1, 1, 1) },
+    uMoonBars: { value: 1 },
     uVplPos: { value: new THREE.Vector3() },
     uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
     uVplCol: { value: new THREE.Vector3() },
-    uGiShR: { value: giShR },
-    uGiShG: { value: giShG },
-    uGiShB: { value: giShB },
-    uGiHearth: { value: giHearth },
+    ...gi.uniforms,
+    ...portals.uniforms,
+    uKeySlotLight: { value: 9 },
+    uVolCenter: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     uHearthFlicker: { value: 1.0 },
-    uGiMin: { value: new THREE.Vector3(...spec.gi_grid.min) },
-    uGiMax: { value: new THREE.Vector3(...spec.gi_grid.max) },
     uShadowsEnabled: { value: 1.0 },
     uContactShadowsEnabled: { value: 1.0 },
     uShadowCube: { value: shadowCube.texture },
@@ -604,6 +574,22 @@ async function init() {
       tint: 0xdac6ae,
       doubleSided: true,
     }),
+    // Wing 2: the same stone, plaster, oak and brass, left darker and duller than the rooms for company.
+    diamondRunner: createManorSurfaceMaterial(sharedUniforms, { ...texDiamond, normalStrength: 1.4, roughScale: 0.95, tint: 0x574a3c }),
+    slabFloor: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.5, roughScale: 1.0, tint: 0x6d5f4e }),
+    cloisterStone: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.4, roughScale: 1.0, tint: 0x8a7a66 }),
+    limewash: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x9c8b71 }),
+    agedOak: createManorSurfaceMaterial(sharedUniforms, { ...texHardwood, normalStrength: 1.2, roughScale: 0.85, tint: 0x5b4330 }),
+    canvasBack: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.0, roughScale: 1.0, tint: 0x9a8465 }),
+    dustSheet: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.7, roughScale: 1.0, sheen: 0.2, tint: 0xa79b88, doubleSided: true }),
+    plasterCast: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.5, roughScale: 1.0, tint: 0xcfc4b2 }),
+    plasterInner: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 1.0, tint: 0xa89a84 }),
+    sawdust: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.8, roughScale: 1.0, tint: 0x8a7452 }),
+    waxSeal: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.2, roughScale: 0.35, tint: 0x6e1712 }),
+    ledgerPage: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 512, '#cdbb98', drawLedgerPage), normalStrength: 0.15, roughScale: 0.95 }),
+    requisition: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 532, '#4b4a49', drawRequisition), normalStrength: 0.4, roughScale: 0.8 }),
+    sootSlate: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, reveal: makeSlateTexture(), revealChalk: 1, normalStrength: 0.6, roughScale: 0.62, tint: 0x3a3634 }),
+    moonSky: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.76, 1.0).multiplyScalar(0.55) }),
     antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
     darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBronze, false),
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
@@ -648,6 +634,10 @@ async function init() {
   opaqueScene.add(studyParlor.opaqueGroup);
   flameScene.add(studyParlor.flameGroup);
 
+  const wing2Rooms = buildWing2(spec, materials, sharedUniforms);
+  opaqueScene.add(wing2Rooms.root);
+  flameScene.add(wing2Rooms.flameGroup);
+
   // Interactive Handheld Candle / Chamberstick. What is held lives in the viewmodel scene, with the hands.
   const handheld = buildHandheldCandle(materials);
   handheld.root.visible = false;
@@ -660,7 +650,7 @@ async function init() {
   contactShadowScene.add(buildContactShadows(createContactShadowMaterial(sharedUniforms)));
 
   // 3D Floating Illuminated Dust Motes around the Chandelier, Study Hearth & Parlor Pendant
-  const moteCount = 620;
+  const moteCount = 740;
   const motePos = new Float32Array(moteCount * 3);
   const moteSeeds = new Float32Array(moteCount);
   let mSeed = 424242;
@@ -681,6 +671,12 @@ async function init() {
       motePos[i * 3 + 0] = 4.6 + mRand() * 4.2;
       motePos[i * 3 + 1] = 0.25 + mRand() * 2.8;
       motePos[i * 3 + 2] = -10.9 + mRand() * 4.8;
+    } else if (i >= 620) {
+      // Wing 2: a third each for the cloister, the safe room and the atelier
+      const [x, w, z, d] = [[-7.0, 2.7, -11.0, 9.6], [-11.8, 4.1, -5.4, 4.2], [-13.2, 5.5, -11.2, 5.1]][i % 3];
+      motePos[i * 3 + 0] = x + mRand() * w;
+      motePos[i * 3 + 1] = 0.25 + mRand() * 2.6;
+      motePos[i * 3 + 2] = z + mRand() * d;
     } else {
       // Zone C Parlor (pendant & parlor candle pools)
       motePos[i * 3 + 0] = 4.8 + mRand() * 3.8;
@@ -747,6 +743,9 @@ async function init() {
   let puzzle = null;
   // Anything that takes over the screen and keys: the bag, or the brass box's dial panel.
   let intro = null, events = null;
+  const ROOM_SPOTS = {
+    zone_a: [0.0, -1.2, 0], zone_b: [8.4, -6.4, 0.6], zone_c: [6.2, -4.4, Math.PI], zone_d: [-5.7, -9.0, Math.PI], zone_e: [-8.6, -3.8, 1.3], zone_f: [-9.6, -6.6, 0.6],
+  };
   const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active();
   const sound = createSound();
   let giEnabled = true;
@@ -865,7 +864,7 @@ async function init() {
 
   function setRE4Mood(on) {
     re4Mood = !!on;
-    sharedUniforms.uStudyParlorGiScale.value = re4Mood ? 0.28 : 1.0;
+    for (const id of ['zone_b', 'zone_c']) gi.setGain(id, re4Mood ? 0.28 : 1.0);
     compositeMat.uniforms.uSplitToneStrength.value = re4Mood ? 0.78 : 0.0;
     compositeMat.uniforms.uShadowToe.value = re4Mood ? 1.24 : 1.14;
     updateHUD();
@@ -1140,14 +1139,14 @@ async function init() {
   const handShadowCam = new THREE.PerspectiveCamera(110, 1.0, 0.18, 12.0);
 
   /** Draws one light's distances into its half (slot 0: RG, slot 1: BA) of the shared cube. */
-  function renderShadowCube(slot, lightPos, near, far) {
+  function renderShadowCube(slot, lightPos, near, far, casters = opaqueScene) {
     cubeFaceCam.near = near;
     cubeFaceCam.far = far;
     cubeFaceCam.updateProjectionMatrix();
     cubeFaceCam.position.copy(lightPos);
 
-    const prevOverride = opaqueScene.overrideMaterial;
-    opaqueScene.overrideMaterial = shadowDepthMat;
+    const prevOverride = casters.overrideMaterial;
+    casters.overrideMaterial = shadowDepthMat;
     shadowDepthMat.uniforms.uShadowLightPos.value.copy(lightPos);
     shadowDepthMat.uniforms.uShadowFar.value = far;
     shadowDepthMat.uniforms.uPack16.value = 1;
@@ -1162,27 +1161,31 @@ async function init() {
       renderer.setRenderTarget(shadowCube, f);
       renderer.setClearColor(0xffffff, 1);
       renderer.clear(true, true, false);
-      renderer.render(opaqueScene, cubeFaceCam);
+      renderer.render(casters, cubeFaceCam);
     }
 
     gl.colorMask(true, true, true, true);
     shadowDepthMat.uniforms.uPack16.value = 0;
-    opaqueScene.overrideMaterial = prevOverride;
+    casters.overrideMaterial = prevOverride;
     renderer.setRenderTarget(null);
   }
 
   // The handheld shadow is redrawn every frame. Drawing opaqueScene there costs one call per
-  // prop, so static casters are merged once into one position-only mesh per zone.
+  // prop, so static casters are merged once into one position-only mesh per region (a region is a space with walls all
+  // round it: the hall, the study with the parlour, the cloister, the safe room, the atelier).
+  const REGION = { zone_a: 0, zone_b: 1, zone_c: 1, zone_d: 2, zone_e: 3, zone_f: 4 }; // regionOf() in shaders.js
+  const regionAt = (x, z) => REGION[portals.locate(x, z)];
+  const doorProxies = []; // [proxy, leaf]: door leaves swing, so theirs follow them
   function buildHandShadowScene() {
     opaqueScene.updateMatrixWorld(true);
     const scene = new THREE.Scene();
-    const zones = [0, 1, 2].map(() => ({ pos: [], idx: [] }));
+    const zones = [0, 1, 2, 3, 4].map(() => ({ pos: [], idx: [] }));
     const world = new THREE.Matrix4();
     const v = new THREE.Vector3();
     const append = (geo, matrix) => {
       if (!geo.boundingBox) geo.computeBoundingBox();
       geo.boundingBox.getCenter(v).applyMatrix4(matrix);
-      const zone = zones[v.x < 3.92 ? 0 : (v.z < -5.20 ? 1 : 2)];
+      const zone = zones[regionAt(v.x, v.z)];
       const p = geo.getAttribute('position');
       const base = zone.pos.length / 3;
       for (let i = 0; i < p.count; i++) {
@@ -1194,11 +1197,34 @@ async function init() {
     };
     const visit = (o) => {
       if (o === handheld.root || !o.visible) return;
+      if (o.userData.doorLeaf) {
+        // One proxy for the whole leaf, in the leaf's own space.
+        const inv = o.matrixWorld.clone().invert(), pos = [], idx = [];
+        o.traverse((k) => {
+          if (!k.isMesh) return;
+          const p = k.geometry.getAttribute('position'), base = pos.length / 3;
+          world.multiplyMatrices(inv, k.matrixWorld);
+          for (let i = 0; i < p.count; i++) pos.push(...v.fromBufferAttribute(p, i).applyMatrix4(world).toArray());
+          const n = k.geometry.index ? k.geometry.index.count : p.count;
+          for (let i = 0; i < n; i++) idx.push(base + (k.geometry.index ? k.geometry.index.getX(i) : i));
+        });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        const proxy = new THREE.Mesh(geo, shadowDepthMat);
+        proxy.matrixAutoUpdate = false;
+        proxy.frustumCulled = false;
+        proxy.userData.regions = portals.portals.get(o.userData.doorLeaf).rooms.map((id) => REGION[id]);
+        doorProxies.push([proxy, o]);
+        scene.add(proxy);
+        return;
+      }
       if (o.isMesh && o.userData.dynamicShadowCaster) {
         const proxy = new THREE.Mesh(o.geometry, shadowDepthMat);
         proxy.matrixAutoUpdate = false;
         proxy.matrix.copy(o.matrixWorld);
         proxy.frustumCulled = false;
+        proxy.userData.regions = [regionAt(o.matrixWorld.elements[12], o.matrixWorld.elements[14])];
         scene.add(proxy);
       } else if (o.isInstancedMesh) {
         for (let i = 0; i < o.count; i++) {
@@ -1218,7 +1244,7 @@ async function init() {
       geo.setIndex(new THREE.Uint32BufferAttribute(zone.idx, 1));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, shadowDepthMat);
-      mesh.userData.eastWing = zoneId > 0;
+      mesh.userData.regions = [zoneId];
       scene.add(mesh);
     }
     return scene;
@@ -1280,6 +1306,35 @@ async function init() {
     handheld.root.visible = prevHandVis;
   }
 
+  /** Room key lights that take turns in the second cube slot: index in uStudyLightsPos, by region. The hall borrows the parlour's. */
+  const KEY_LIGHT = [9, 9, 11, 14, 17];
+  let keyRegion = 0;
+  function bakeKeyLight(region) {
+    if (KEY_LIGHT[region] === KEY_LIGHT[keyRegion]) { keyRegion = region; return; }
+    keyRegion = region;
+    const home = region || 1; // the hall sees the parlour's pendant
+    const pos = sharedUniforms.uParlorShadowPos.value.copy(studyPosArr[KEY_LIGHT[region]]);
+    if (region === 3) pos.copy(studyPosArr[14]).add(studyPosArr[15]).multiplyScalar(0.5);
+    for (const m of handShadowScene.children) m.visible = m.userData.regions.includes(home) && m.userData.regions.length === 1;
+    renderShadowCube(1, pos, 0.34, 11.0, handShadowScene);
+    renderer.setClearColor(0x000000, 1);
+    sharedUniforms.uKeySlotLight.value = KEY_LIGHT[region];
+  }
+
+  // The dust glows round the nearest pools of light in sight: [room, x, y, z, strength].
+  const LIGHT_POOLS = [
+    ['zone_a', -0.82, 2.45, -5.80, 0.60], ['zone_a', -0.50, 1.55, -5.60, 1.00], ['zone_a', -0.12, 0.88, -5.35, 1.48],
+    ['zone_a', 0.42, 0.48, -5.12, 1.00], ['zone_a', -0.78, 0.22, -4.75, 0.70],
+    ['zone_b', 5.98, 0.55, -10.85, 1.35], ['zone_b', 7.72, 1.05, -8.40, 0.55], ['zone_c', 8.25, 2.18, -2.35, 0.90],
+    ...spec.zone_d_lights.sconces.map((l) => ['zone_d', ...l.pos, 0.20 * l.power]),
+    ['zone_e', -11.31, 0.78, -3.30, 0.95], ['zone_e', ...spec.zone_e_lights.desk_lamp.pos, 0.30],
+    ['zone_f', ...spec.zone_f_lights.bench_lantern.pos, 0.60],
+  ];
+  function placeLightPools() {
+    const near = LIGHT_POOLS.filter(([id]) => portals.visible.has(id)).sort((a, b) => portals.depthOf.get(a[0]) - portals.depthOf.get(b[0]));
+    sharedUniforms.uVolCenter.value.forEach((v, i) => (near[i] ? v.set(...near[i].slice(1)) : v.set(0, 0, 0, 0)));
+  }
+
   // The hall's locked door goes in before the walk map so it is solid. (The leaf is not rebuilt when it opens.)
   const hallDoor = buildDoor(materials);
   opaqueScene.add(hallDoor.group);
@@ -1288,16 +1343,33 @@ async function init() {
   await Promise.all(Object.entries(PROP_GLB_OVERRIDES).map(([name, { url, examineMaterial }]) => (
     assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial }))));
 
+  // Everything that never moves and is never looked at on its own becomes one mesh per room and material.
+  const { cabinetDoors } = wing2Rooms.d, { ledger, trunk, keys: keyBoard } = wing2Rooms.e, { mold, slate, block } = wing2Rooms.f;
+  const ownThings = new Set([hallDoor.group, opaqueGroup, cabinetDoors, wing2Rooms.d.statue, wing2Rooms.d.requisition, wing2Rooms.d.portraits[1], ledger, trunk, keyBoard, mold.group, slate, block]);
+  const onItsOwn = (o) => ownThings.has(o) || !!o.userData.examine || !!o.userData.dynamicShadowCaster || !!PROP_GLB_OVERRIDES[o.name];
+  const joined = batchStatic(opaqueScene, { skip: onItsOwn, zoneOf: (x, z) => portals.locate(x, z) });
+  for (const o of ownThings) if (o !== hallDoor.group && o !== opaqueGroup && o !== cabinetDoors) batchStatic(o, { skip: (k) => k === mold.near || k === mold.key || mold.pins.includes(k) });
+  for (const o of [mold.near, mold.far, mold.key, hallDoor.leaf, hallDoor.lock, hallDoor.knocker]) batchModel(o);
+
+  // Doors are hung after that: they are left out of the walk map, so it knows the rooms behind them.
+  const doors = buildDoors(spec, materials);
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
-  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot] });
+  for (const d of doors.values()) opaqueScene.add(d.group);
+  const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...[...doors.values()].map((d) => d.leaf)] });
   physics.addSolidMover(hallDoor.leaf);
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
-  const items = buildItems(materials, sharedUniforms, handheld.root);
   const progress = loadProgress();
-  for (const def of items) if (def.place) physics.addMover(def.object);
+  // ?wing2=1 opens the west door from the start, and the revolver waits in the cloister's cabinet instead of the study.
+  const wing2Open = query.has('wing2') && query.get('wing2') !== '0';
+  const fullCampaign = CAMPAIGN_MODE === 'full' || query.get('campaign') === 'full';
+  const [sx, sy, sz] = wing2Rooms.d.cabinetShelf;
+  const items = buildItems(materials, sharedUniforms, handheld.root, wing2Open || fullCampaign ? {
+    revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 }, ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
+  } : {});
+  for (const def of items) if (def.place) { batchModel(def.object); physics.addMover(def.object); }
   // Things the player already took in an earlier visit are not placed again.
   const isGone = (def) => progress.taken.includes(def.id) || progress.bag.includes(def.id);
   for (const def of items) if (def.place && !isGone(def)) opaqueScene.add(def.object);
@@ -1355,20 +1427,16 @@ async function init() {
   });
   hpNorm = combat.hp() / MAX_HP;
 
-  const westDoor = buildWestDoor(materials);
-  opaqueScene.add(westDoor.group);
-  Object.defineProperty(westDoor.leaf.userData, 'examine', {
-    configurable: true, writable: true,
-    value: {
-      name: 'West door', verb: 'Inspect', targetId: 'west-door', text: '', view: { yaw: 0.4, pitch: 0.2 },
-      activate() { sound.play('door-locked', { pos: [-3.7, 1.1, -9.2] }); bag.toast('Locked. No light under it.', 3600); return true; },
-    },
-  });
-  westDoor.group.updateWorldMatrix(true, true);
-  interact.addTarget(westDoor.leaf);
+  if (wing2Open && !progress.portals.portal_ad) progress.portals.portal_ad = 'open';
+  const wing2 = createWing2({ rooms: wing2Rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere: wing2Open || fullCampaign });
+  if (fullCampaign) puzzle.addRules(ITEM.key, { [TARGET.westDoor]() { sound.play('key-turn'); wing2.setDoor('portal_ad', 'open'); return true; } });
+  sound.setMuffle((p) => portals.muffle(portals.locate(p.x ?? p[0], p.z ?? p[2]), portals.room()));
   events = createWorldEvents({
-    progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor, impulseCurtain: studyParlor.impulseCurtain,
+    progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor: doors.get('portal_ad'), impulseCurtain: studyParlor.impulseCurtain,
+    isShut: () => portals.portals.get('portal_ad').state === 'locked',
   });
+  const culler = createRoomCuller(portals, [opaqueScene, flameScene, crystalScene]);
+  let cullStale = 2, cullAge = 0;
   actionHandlers.reload = () => combat.reload();
   actionHandlers.shove_parry = () => combat.shove();
 
@@ -1440,6 +1508,20 @@ async function init() {
     surface: surfaceNow, room: roomNow, tension, hpNorm, gameplayMode, lastAction,
   });
   // Test hooks for tools/verify_engine.mjs.
+  window.__MANOR__.portals = portals;
+  window.__MANOR__.gi = gi;
+  window.__MANOR__.wing2 = wing2;
+  window.__MANOR__.batched = joined;
+  window.__MANOR__.portalState = () => portals.state();
+  window.__MANOR__.setPortalState = (id, state) => wing2.setDoor(id, state);
+  window.__MANOR__.getCurrentRoom = () => portals.room();
+  /** Stands the player in a room, facing into it. */
+  window.__MANOR__.teleportToRoom = (id) => {
+    const spot = ROOM_SPOTS[id];
+    if (!spot) return false;
+    standAt(...spot);
+    return true;
+  };
   window.__MANOR__.renderer = renderer;
   window.__MANOR__.materials = materials;
   window.__MANOR__.scene = opaqueScene;
@@ -1512,6 +1594,18 @@ async function init() {
     }
   }
   applyViewpoint(0);
+  /** Puts the player's body at the nearest free spot to (x, z), facing `heading` (0 looks north, down the hall). */
+  function standAt(x, z, heading = 0) {
+    [x, z] = walkMap.nearestStand(x, z);
+    Object.assign(player, { x, y: physics.groundHeight(x, 0, z) ?? 0, z, eye: eyeHeight, vx: 0, vz: 0, offX: 0, offZ: 0, strafeRoll: 0 });
+    cancelQuickTurn();
+    posed = false;
+    yaw = heading; pitch = 0;
+    vm.reset = true;
+    camera.fov = walkFov;
+    camera.updateProjectionMatrix();
+    updateHUD();
+  }
   /** Stands the player up where the opening leaves them, looking down the hall, candle in hand. */
   function endIntro() {
     const [x, z] = walkMap.nearestStand(...INTRO.at);
@@ -1532,12 +1626,18 @@ async function init() {
     intro = createIntro({ camera, rig, sound, reduced: reduceMotionMQ.matches, eye: eyeHeight, onEnd: endIntro });
     updateHUD();
   }
+  else if (progress.ledger && !captureMode) {
+    // The last sealed page: the player wakes at the ledger desk, whatever happened after it.
+    standAt(-9.7, -2.8, Math.PI);
+    if (bag.ids().includes('candle')) setHeld('candle');
+  }
   document.getElementById('loading-overlay')?.classList.add('done');
 
   // =========================================================================
   // MAIN REAL-TIME RENDER LOOP
   // =========================================================================
   let prevTime = performance.now();
+  let giRoom = 'zone_a';
   let fpsAccum = 0, fpsFrames = 0;
   const fpsEl = document.getElementById('hud-fps');
 
@@ -1617,7 +1717,7 @@ async function init() {
       camera.position.z += (fz * iz + rz * ix) * speed * dt;
       if (keys.has('KeyE')) camera.position.y += speed * 0.7 * dt;
       if (keys.has('KeyQ')) camera.position.y -= speed * 0.7 * dt;
-      camera.position.x = Math.max(-3.75, Math.min(9.75, camera.position.x));
+      camera.position.x = Math.max(-13.35, Math.min(9.75, camera.position.x));
       camera.position.y = Math.max(0.1, Math.min(4.85, camera.position.y));
       camera.position.z = Math.max(-11.3, Math.min(-0.1, camera.position.z));
       player.speed = 0; player.vx = player.vz = 0; player.isJogging = false;
@@ -1889,7 +1989,7 @@ async function init() {
     // A beam puts far less light into the room as a whole than a bare flame of the same peak brightness.
     _bounce.copy(_flux);
     if (held === 'flashlight') _bounce.multiplyScalar(0.28);
-    const vpl = computeDynamicHandheldVPL(_tip, _camDir, _bounce);
+    const vpl = computeDynamicHandheldVPL(portals, _tip, _camDir, _bounce);
     sharedUniforms.uVplPos.value.copy(vpl.pos);
     sharedUniforms.uVplNormal.value.copy(vpl.normal);
     sharedUniforms.uVplCol.value.copy(vpl.col);
@@ -1937,6 +2037,8 @@ async function init() {
     updatePose(dt, stance, locoInput.ix);
     if (intro?.active()) intro.update(clockDt);
     camera.updateMatrixWorld();
+    if (portals.update(camera)) cullStale = 2;
+    if (portals.room() !== giRoom) { giRoom = portals.room(); gi.follow(giRoom, portals).catch(() => {}); }
     updateAudioListener();
     puzzle.update(dt);
     interact.update(dt, keys);
@@ -1946,6 +2048,11 @@ async function init() {
       busy: interact.isExamining(), hasKey: bag.ids().includes('key'), reveal: portraitClueState().reveal,
     });
     compositeMat.uniforms.uExposure.value = exposure * mood.exposure;
+    wing2.update(dt, {
+      x: live ? player.x : camera.position.x, z: live ? player.z : camera.position.z, walking: live && !intro?.active(),
+      moonBusy: 'EVT_MOONLIGHT_THRESHOLD' in events.state().running,
+      torch: { held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
+    });
 
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);
@@ -1970,6 +2077,10 @@ async function init() {
         fl *= mood.hearth;
       } else if (def.kind === 'pendant') {
         fl = mood.pendant;
+      } else if (def.kind === 'sconce') {
+        // Burned almost out: it gutters, and now and then nearly goes.
+        const gutter = Math.max(0, Math.sin(t * 0.9 + def.phase) * Math.sin(t * 2.3 + def.phase * 3.1) - 0.55) * 1.6;
+        fl = (1.0 + 0.09 * Math.sin(t * 7.1 + def.phase) + 0.06 * Math.sin(t * 17.9 + def.phase * 2.7)) * (1 - gutter * 0.6);
       } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
         fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
       }
@@ -1992,6 +2103,9 @@ async function init() {
     // PASS 0 (when active): Dynamic Handheld Candle Spot Shadow into Atlas Right Half
     let passCalls = 0;
     let passTris = 0;
+    // Only what can be seen from here is drawn. Things picked up or put down are looked at again now and then.
+    if (cullStale > 0 || ++cullAge > 20) { culler.apply(); placeLightPools(); cullStale--; cullAge = 0; }
+    bakeKeyLight(REGION[portals.room()]);
     const accumInfo = () => {
       passCalls += renderer.info.render.calls;
       passTris += renderer.info.render.triangles;
@@ -2006,11 +2120,15 @@ async function init() {
         handFlamePos.z + handCamDir.z
       );
       handShadowCam.updateMatrixWorld(true);
-      // Casters behind the dividing wall only matter when the flame can see through the doorway.
-      const nearDoor = Math.abs(handFlamePos.x - 3.92) < 1.6 && Math.abs(handFlamePos.z + 9.2) < 1.8;
-      for (const m of handShadowScene.children) {
-        if (m.userData.eastWing !== undefined) m.visible = nearDoor || m.userData.eastWing === (handFlamePos.x >= 3.92);
+      // Casters in another room only matter when the flame is near the open doorway to it.
+      const lit = new Set([regionAt(handFlamePos.x, handFlamePos.z)]);
+      for (const p of portals.portals.values()) {
+        if (p.open < 0.02) continue;
+        const across = p.axis === 'x' ? handFlamePos.x : handFlamePos.z, along = p.axis === 'x' ? handFlamePos.z : handFlamePos.x;
+        if (Math.abs(across - p.wall) < 1.6 && along > p.lo - 1.2 && along < p.hi + 1.2) for (const id of p.rooms) lit.add(REGION[id]);
       }
+      for (const m of handShadowScene.children) m.visible = m.userData.regions.some((q) => lit.has(q));
+      for (const [proxy, leaf] of doorProxies) if (proxy.visible) { proxy.matrix.copy(leaf.matrixWorld); proxy.matrixWorldNeedsUpdate = true; }
       renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value, handShadowScene);
       accumInfo();
     }

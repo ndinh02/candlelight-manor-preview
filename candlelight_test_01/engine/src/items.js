@@ -93,6 +93,17 @@ function buildKey(m) {
   return g;
 }
 
+/** The mason's: plain iron, a single ring, a bit cut with wards. */
+function buildMasonKey(m) {
+  const g = new THREE.Group(), iron = m.wroughtIron;
+  g.add(mesh(new THREE.TorusGeometry(0.022, 0.0052, 10, 32), iron, [-0.062, 0.0056, 0], [Math.PI / 2, 0, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.104, 16), iron, [0.010, 0.0056, 0], [0, 0, Math.PI / 2]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0082, 0.0082, 0.009, 16), iron, [-0.034, 0.0082, 0], [0, 0, Math.PI / 2]));
+  for (const [x, w, d] of [[0.041, 0.006, 0.030], [0.049, 0.006, 0.022], [0.057, 0.006, 0.030]]) g.add(mesh(new THREE.BoxGeometry(w, 0.006, d), iron, [x, 0.0050, d / 2 + 0.003]));
+  g.add(mesh(new THREE.BoxGeometry(0.022, 0.006, 0.007), iron, [0.049, 0.0050, 0.012]));
+  return g;
+}
+
 function buildLetter(m) {
   const g = new THREE.Group();
   g.add(mesh(new THREE.BoxGeometry(0.19, 0.005, 0.125), m.parchment, [0, 0.0025, 0]));
@@ -375,7 +386,8 @@ function lying(gun) {
   return g;
 }
 
-export function buildItems(materials, sharedUniforms, candleSource) {
+/** `places`: { id: { pos, rotY } } moves an item from its usual spot. */
+export function buildItems(materials, sharedUniforms, candleSource, places = {}) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
   const defs = [
     {
@@ -424,6 +436,12 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       object: buildPick(materials), view: { yaw: 0.3, pitch: 1.0 },
     },
     {
+      // Out of the cracked mould in the atelier, through manor:give.
+      id: ITEM.masonKey, name: 'Mason\'s iron key',
+      text: 'Cold black iron with plaster dust in the wards. The bow is a plain ring; it was made to be used, not shown.',
+      object: buildMasonKey(materials), view: { yaw: 0.2, pitch: 1.0 },
+    },
+    {
       id: 'revolver_webley', name: 'Webley revolver', equip: 'revolver_webley',
       text: 'A break-top service revolver, six chambers, the bluing worn silver at the muzzle. It is heavy, and it is loud.',
       object: lying(buildRevolver(materials).root), place: { pos: [7.52, 0.787, -8.06], rotY: 2.3 },
@@ -457,6 +475,7 @@ export function buildItems(materials, sharedUniforms, candleSource) {
     },
   ];
   for (const def of defs) {
+    if (places[def.id]) def.place = places[def.id];
     if (!def.place) continue;
     def.object.position.set(...def.place.pos);
     def.object.rotation.y = def.place.rotY;

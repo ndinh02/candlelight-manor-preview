@@ -456,6 +456,10 @@ export function createSound() {
     bus.active = 1 - bus.active;
   }
 
+  /** fn(pos) => 0..4: how shut off a place is from the listener, for sounds that do not say so themselves. */
+  let muffle = null;
+  function setMuffle(fn) { muffle = fn; }
+
   function setRoom(id) {
     const room = normalizeRoom(id);
     if (!room) { console.warn(`[sound] setRoom: unknown room "${id}"`); return roomId; }
@@ -565,7 +569,7 @@ export function createSound() {
     if (jitter) rate *= 1 + (Math.random() * 2 - 1) * jitter;
 
     const spatial = !!o.pos && m.route !== 'wet'; // any event with a position is placed in the room
-    const occ = occlusionParams(o.occlusion ?? 0, occTmp);
+    const occ = occlusionParams(o.occlusion ?? (spatial && muffle ? muffle(o.pos) : 0), occTmp);
     const room = normalizeRoom(o.roomId) ?? roomId;
     const send = (m.gun ? ROOM_PRESETS[room].gunSend : ROOM_PRESETS[room].stepSend);
 
@@ -674,7 +678,7 @@ export function createSound() {
     play,
     ready,
     setListener,
-    setRoom,
+    setRoom, setMuffle,
     setTension,
     duckAmbience,
     occlusionParams,

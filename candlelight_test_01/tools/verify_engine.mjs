@@ -68,6 +68,27 @@ const grab = async (page) => {
 };
 const kinds = (list) => list.filter((w) => !/GPU stall|GL Driver Message|wound against their own normals/i.test(w));
 
+/** Boots with the west door open, and the hands to play with. */
+async function bootWing2() {
+  const page = await boot('?capture=1&wing2=1', { size: [640, 360] });
+  const M = (fn, arg) => page.evaluate(fn, arg);
+  const go = async (id) => { await M((r) => window.__MANOR__.teleportToRoom(r), id); await page.step(3, 16); await M(() => window.__step(1, 16)); };
+  const state = () => M(() => { const m = window.__MANOR__; return { room: m.getCurrentRoom(), visible: [...m.portals.visible], calls: m.getPerfStats().calls, portals: m.portalState(), wing2: m.wing2.state(), puzzle: m.puzzleState() }; });
+  /** Looks at a named thing from an offset and clicks it. */
+  const click = async (name, off) => {
+    const c = await M((n) => window.__MANOR__.interact().targets.find((t) => t.name === n)?.center, name);
+    if (!c) throw new Error(`nothing called "${name}" to click`);
+    await M(([p, f]) => window.__MANOR__.setCamera(...f, ...p, 45), [c, c.map((x, i) => x + off[i])]);
+    await page.step(2); await page.mouse.move(320, 181); await page.step(4); await page.mouse.move(320, 180); await page.step(8, 30);
+    const seen = await M(() => window.__MANOR__.interact().hovered);
+    await page.mouse.click(320, 180); await page.step(4, 30);
+    return seen?.name;
+  };
+  const press = async (name) => { const b = page.getByRole('button', { name, exact: true }); if (!await b.count()) throw new Error(`no button "${name}"`); await b.evaluate((e) => e.click()); await page.step(4, 30); };
+  const escape = async () => { await page.keyboard.press('Escape'); await page.step(20, 30); };
+  return { page, M, go, state, click, press, escape };
+}
+
 const sections = {
   /** Context flags, zero 404s, sampler budget. */
   async context() {
@@ -499,6 +520,140 @@ const sections = {
     await page.step(2, 16, true);
     await page.shot('portrait-rake');
     await page.context().close();
+  },
+
+  /** The rooms west of the hall: doors on foot, room culling, the light atlas, the ledger. */
+  async wing2() {
+    const { page, M, go, state, click } = await bootWing2();
+    const atlas = await M(() => {
+      const u = window.__MANOR__.gi.uniforms, t = u.uGiShR.value;
+      return { type: t.type, min: t.minFilter, mag: t.magFilter, loaded: window.__MANOR__.gi.state().loaded.length };
+    });
+    check('the light atlas is half float and filtered linearly', atlas.type === 1016 && atlas.min === 1006 && atlas.mag === 1006, atlas);
+
+    // Walk it, on foot, through the west door, down the cloister and into the safe room.
+    await go('zone_a');
+    const hall = await state();
+    /** Holds W from one spot straight at another. */
+    const walk = async ([x0, z0], [x1, z1]) => {
+      await M((a) => window.__MANOR__.setCamera(...a), [x0, 1.6, z0, x1, 1.6, z1, 55]);
+      await page.keyboard.down('KeyW');
+      for (let i = 0; i < 60; i++) {
+        await page.step(8, 16);
+        const p = await M(() => window.__MANOR__.getPlayer());
+        if ((p.bodyX - x0) * (x1 - x0) + (p.bodyZ - z0) * (z1 - z0) >= (x1 - x0) ** 2 + (z1 - z0) ** 2) break;
+      }
+      await page.keyboard.up('KeyW');
+      await page.step(10, 16);
+    };
+    await walk([-2.4, -9.2], [-5.6, -9.2]);
+    await M(() => window.__step(1, 16));
+    const inD = await state();
+    check('the west door leads into the cloister', inD.room === 'zone_d', inD.room);
+    await page.shot('wing2-cloister');
+    await click('Steward\'s door', [1.3, 0.25, 0]);
+    await page.step(100, 16);
+    check('the steward\'s door opens', (await state()).portals.portal_de === 'open');
+    await walk([-5.9, -3.85], [-8.8, -3.85]);
+    check('and lets a body through', (await state()).room === 'zone_e', await M(() => { const p = window.__MANOR__.getPlayer(); return [p.bodyX, p.bodyZ]; }));
+    await page.step(140, 16);
+    await M(() => window.__step(2, 16));
+    const inE = await state();
+    check('it draws itself shut behind the player', inE.portals.portal_de === 'closed' && inE.wing2.swing.portal_de === 0, inE.wing2.swing);
+    check('shut in, only the safe room is drawn', inE.visible.join() === 'zone_e' && inE.calls < hall.calls * 0.65, { hall: hall.calls, visible: inE.visible, safeRoom: inE.calls });
+    await page.shot('wing2-safe-room');
+
+    check('the bolted door says so from here', await click('Bolted door', [0, 0.2, 1.3]) === 'Bolted door' && (await state()).portals.portal_ef === 'bolted');
+    await click('Steward\'s ledger', [0, 0.6, -0.5]);
+    check('the ledger seals the page', (await state()).puzzle && !!(await state()).wing2.ledger, (await state()).wing2.ledger);
+
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** Act II: the mason's clues, his key, and what a reload keeps. */
+  async act2() {
+    const { page, M, go, state, click, press, escape } = await bootWing2();
+    await go('zone_d');
+    await click('Requisition slate', [0.9, 0, 0]);
+    await escape();
+    check('the requisition slate is noted', (await state()).puzzle.notes.some((n) => n.id === 'workman-fled'), (await state()).puzzle.notes.map((n) => n.id));
+    await click('Walnut cabinet', [1.1, 0.2, 0]);
+    await page.step(50, 30);
+    const cab = await M(() => window.__MANOR__.interact().targets.find((t) => /Webley/.test(t.name))?.center);
+    check('the cabinet holds the revolver', (await state()).wing2.cabinet && cab?.[0] < -4, { open: (await state()).wing2.cabinet, cab });
+    await page.shot('wing2-cabinet');
+
+    await go('zone_f');
+    await M(() => { const m = window.__MANOR__; m.giveItem('flashlight'); m.setHeld('flashlight'); });
+    const face = await M(() => window.__MANOR__.interact().targets.find((t) => t.name === 'Blackened slate').center);
+    await M((c) => window.__MANOR__.setCamera(c[0] - 1.0, c[1], c[2], ...c, 55), face);
+    await page.step(90, 16);
+    const square = (await state()).wing2.slate;
+    await M((c) => window.__MANOR__.setCamera(c[0] - 0.55, c[1] + 0.1, c[2] + 1.3, c[0], c[1], c[2], 55), face);
+    await page.step(90, 16);
+    await page.shot('wing2-slate');
+    const raked = (await state()).wing2.slate;
+    check('the slate shows nothing lit square on and its drawing lit along the surface', !square.announced && square.reveal < 0.2 && raked.announced, { square, raked });
+    await M(() => window.__MANOR__.setHeld(null));
+
+    await click('Hare mould', [1.0, 0.15, 0]);
+    await M(() => window.__step(4, 40));
+    await page.shot('wing2-mould');
+    // Turn it until the pins face the camera, a little at a time and in every direction the player might try first.
+    let pins = 0, turns = 0;
+    for (; turns < 20 && !pins; turns++) {
+      await page.mouse.move(330, 300); await page.mouse.down(); await page.mouse.move(258, 300, { steps: 3 }); await page.mouse.up();
+      await M(() => window.__step(10, 50));
+      pins = await page.getByRole('button', { name: 'Pull the pins' }).count();
+    }
+    check('turned round, the mould shows its pins', pins === 1 && turns > 1, turns);
+    await page.shot('wing2-mould-pins');
+    await press('Pull the pins');
+    await M(() => window.__step(2, 40));
+    await page.shot('wing2-mould-open');
+    await press('Take the key');
+    await escape();
+    const got = await state();
+    check('the key was in the mould', got.puzzle.bag.includes('mason_key') && got.wing2.mold === 'empty' && got.puzzle.notes.some((n) => n.id === 'mold-seam'), got.puzzle.bag);
+
+    await go('zone_f');
+    await click('Bolted door', [0, 0.2, -1.3]);
+    await page.step(120, 16);
+    check('from the atelier the bolt draws and the door opens', (await state()).portals.portal_ef === 'open');
+    await go('zone_d');
+    await click('Iron-bound door', [-0.2, 0.1, 1.3]);
+    check('the rotunda stays locked', (await state()).portals.portal_dg === 'locked');
+
+    await click('Steward\'s ledger', [0, 0.6, -0.5]);
+
+    // The ledger survives a reload, and the player wakes beside it with everything they had.
+    await M(() => { const s = JSON.parse(localStorage.getItem('manor-progress')); s.introSeen = true; localStorage.setItem('manor-progress', JSON.stringify(s)); });
+    await page.goto(`${base}?wing2=1`);
+    await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
+    await page.step(4, 16);
+    const back = await state();
+    check('after a reload the game starts at the ledger with bag, notes and doors kept', back.room === 'zone_e' && back.puzzle.bag.includes('mason_key') && back.portals.portal_ef === 'open' && back.wing2.mold === 'empty', { room: back.room, bag: back.puzzle.bag, portals: back.portals });
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** Without ?wing2=1 the west door is shut and the first act plays as it always did. */
+  async wing1() {
+    const page = await boot('?capture=1', { size: [480, 270] });
+    const M = (fn, arg) => page.evaluate(fn, arg);
+    await page.step(2); await M(() => window.__step(2, 16));
+    const s = await M(() => { const m = window.__MANOR__; return { portals: m.portalState(), visible: [...m.portals.visible], calls: m.getPerfStats().calls, moon: m.sharedUniforms?.uMoonEnabled.value }; });
+    check('the west door starts locked and hides the wing behind it', s.portals.portal_ad === 'locked' && !s.visible.some((r) => 'zone_d zone_e zone_f'.includes(r)), s);
+    check('the hall draws in 180 calls or fewer', s.calls <= 180, s.calls);
+    const got = await M(() => window.__MANOR__.interact().targets.find((t) => /Webley/.test(t.name))?.center);
+    check('the revolver waits in the study', got?.[0] > 3.9, got);
+    // A save from before Wing 2 had doors.
+    const old = await boot('?capture=1', { storage: { v: 1, bag: ['letter', 'pick'], notes: [], introSeen: true } });
+    const o = await old.evaluate(() => ({ bag: window.__MANOR__.puzzleState().bag, portals: window.__MANOR__.portalState() }));
+    check('an older save still loads', o.portals.portal_ad === 'locked', o);
+    check('no errors', !page.problems.length && !old.problems.length, [page.problems, old.problems]);
+    await page.context().close(); await old.context().close();
   },
 
   /** Click the leaning bust, turn it over, take the pick; then examine the watch and the hare. */

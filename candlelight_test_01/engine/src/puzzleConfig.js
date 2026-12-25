@@ -6,6 +6,9 @@
 /** The box's four-digit code: the time the pocket watch stopped (11:47). */
 export const CODE = '1147';
 
+/** 'demo': the brass key opens the hall's front door and that is the end. 'full' (Prompt 7, or ?campaign=full): it opens the west door. */
+export const CAMPAIGN_MODE = 'demo';
+
 /** Item ids (the `id` of an item def in items.js). */
 export const ITEM = {
   key: 'key',
@@ -13,6 +16,7 @@ export const ITEM = {
   torch: 'flashlight',
   letter: 'letter',
   watch: 'watch',
+  masonKey: 'mason_key',
 };
 
 /** Things in the room that items can be used on. */
@@ -20,6 +24,9 @@ export const TARGET = {
   door: 'door',
   drawer: 'drawer',
   box: 'box',
+  westDoor: 'west-door',
+  slate: 'target_slate',
+  mold: 'hare-mold',
 };
 
 /**
@@ -40,6 +47,9 @@ export const CLUE = {
   watch: 'watch-time',
   door: 'door-lock',
   box: 'box-nudge',
+  workman_fled: 'workman-fled',
+  atelier_slate: 'atelier-slate',
+  mold_seam: 'mold-seam',
 };
 
 export function announceClue(id, title, text) {

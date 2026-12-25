@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIDDEN_LAYER } from './portals.js';
 
 /**
  * Hover, highlight and zoom. Anything in the scene with `userData.examine = { name, text }` is
@@ -161,6 +162,7 @@ export function createInteraction({
   let useMode = null;      // { label, apply(hit), cancel() } while the player is using an item on the world
   const seen = new Set();
   const ray = new THREE.Raycaster();
+  ray.layers.enable(HIDDEN_LAYER);
   const ndc = new THREE.Vector2();
   const v = new THREE.Vector3();
   const box = new THREE.Box3();
@@ -307,8 +309,8 @@ export function createInteraction({
     cardNote.textContent = '';
     cardNote.hidden = true;
     examiner.watchUnderside(null);
-    if (def.onUnderside) {
-      // Hook for objects with something on their underside. It may set a line on the card and add buttons
+    if (def.onUnderside || def.onOpen) {
+      // Hook for objects with something on their underside (or toward `def.underDir`), and for what an open card offers. It may set a line on the card and add buttons
       // that keep the card open; the hook decides what is new.
       const dynamic = new Map();
       const api = {
@@ -326,8 +328,10 @@ export function createInteraction({
           dynamic.delete(key);
         },
         hide(obj) { examiner.hideLive(obj); },
+        turnTo(view) { examiner.turnTo(view); },
       };
-      examiner.watchUnderside(() => def.onUnderside(api));
+      if (def.onUnderside) examiner.watchUnderside(() => def.onUnderside(api), def.underDir);
+      def.onOpen?.(api);
     }
     card.classList.add('on');
     sound.play('examine-open');

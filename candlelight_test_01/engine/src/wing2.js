@@ -1,0 +1,248 @@
+import * as THREE from 'three';
+import { CLUE, ITEM, TARGET, announceClue, giveItem } from './puzzleConfig.js';
+import { buildOakDoor, tag, SLATE } from './wing2Builder.js';
+import { createRakeClue } from './portraitClue.js';
+
+/**
+ * What the doors and things of Wing 2 do. The rooms themselves are in wing2Builder.js, the room graph in portals.js.
+ * Everything that must outlast a visit goes in progress.portals, progress.wing2 and progress.ledger.
+ */
+const SWING_SECONDS = 1.25, LATCH_AFTER = 1.5; // metres from the safe room's door before it draws itself shut
+
+const TEXT = {
+  west: 'Locked. No light under it.',
+  westKey: 'The double bow fits. The bolt goes back.',
+  boltedFar: 'Bolted, from the other side.',
+  unbolted: 'The bolt slides back. The way through stays open now.',
+  rotunda: 'Iron, and locked. The keyhole is cut for a plain, heavy key.',
+  rotundaKey: 'The key turns. The door does not: something heavy is leaning on the other side.',
+  sealed: 'Ledger sealed.',
+};
+
+const DOOR_NAMES = { portal_ad: 'West door', portal_de: 'Steward\'s door', portal_df: 'Atelier door', portal_ef: 'Bolted door', portal_dg: 'Iron-bound door' };
+
+/** The hinged doors, built before the collision map so that physics can know about them. */
+export function buildDoors(spec, materials) {
+  const doors = new Map();
+  for (const p of spec.portals) {
+    if (!DOOR_NAMES[p.id]) continue;
+    doors.set(p.id, buildOakDoor(materials, p, { iron: p.id === 'portal_dg', bolt: p.id === 'portal_ef' ? 1 : 0 }));
+  }
+  return doors;
+}
+
+export function createWing2({ rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere }) {
+  const mine = progress.wing2;
+  const say = puzzle.say;
+  const at = (id, y = 1.1) => { const p = portals.portals.get(id); const mid = (p.lo + p.hi) / 2; return p.axis === 'x' ? [p.wall, y, mid] : [mid, y, p.wall]; };
+
+  // ---------------------------------------------------------------------------------------------------------- doors
+  const swing = new Map([...doors.keys()].map((id) => [id, portals.portals.get(id).open]));
+  const byHand = new Set(); // doors the player opened themselves: only those close on their own
+  const angleOf = (t) => t * t * (3 - 2 * t) * 1.75;
+  function pose(id) {
+    const t = swing.get(id);
+    doors.get(id).setOpen(t);
+    // How much of the doorway the leaf leaves free, which is also how much light gets by.
+    portals.setOpen(id, t <= 0 ? 0 : Math.min(1, 1 - Math.cos(Math.min(Math.PI / 2, angleOf(t)))));
+  }
+  function setDoor(id, state, { instant = false } = {}) {
+    if (!portals.setState(id, state)) return false;
+    progress.portals[id] = state === 'open' && portals.portals.get(id).safe_seal ? 'closed' : state;
+    if (id === 'portal_ef') doors.get(id).setBolt(state === 'bolted' ? 0 : 1);
+    if (instant && doors.has(id)) { swing.set(id, state === 'open' ? 1 : 0); pose(id); retarget(id); }
+    puzzle.save();
+    return true;
+  }
+  const retarget = (id) => { doors.get(id).group.updateWorldMatrix(true, true); interact.addTarget(doors.get(id).leaf); };
+
+  function open(id) { sound.play('door-open', { pos: at(id), pitch: 0.92 }); byHand.add(id); setDoor(id, 'open'); }
+  function close(id, softly = false) { sound.play('door-bolt', { pos: at(id), gain: softly ? 0.5 : 0.9, pitch: 1.25 }); byHand.delete(id); setDoor(id, 'closed'); }
+  const locked = (id, line) => { sound.play('door-locked', { pos: at(id) }); say(line); };
+
+  function use(id) {
+    const { state } = portals.portals.get(id);
+    if (state === 'open') close(id);
+    else if (state === 'closed') open(id);
+    else if (id === 'portal_ad') locked(id, TEXT.west);
+    else if (id === 'portal_dg') locked(id, TEXT.rotunda);
+    else if (id === 'portal_ef') {
+      if (portals.room() !== portals.portals.get(id).unboltSide) locked(id, TEXT.boltedFar);
+      else {
+        sound.play('door-bolt', { pos: at(id, 1.42) });
+        say(TEXT.unbolted);
+        puzzle.tween(0.45, (t) => doors.get(id).setBolt(t), () => open(id));
+      }
+    }
+    return true;
+  }
+  for (const [id, door] of doors) {
+    tag(door.leaf, {
+      name: DOOR_NAMES[id], targetId: id === 'portal_ad' ? TARGET.westDoor : id, text: '', view: { yaw: 0.4, pitch: 0.2 },
+      get verb() {
+        const { state } = portals.portals.get(id);
+        if (state === 'bolted' && portals.room() === portals.portals.get(id).unboltSide) return 'Draw the bolt';
+        return { open: 'Close', closed: 'Open' }[state] ?? 'Inspect';
+      },
+      activate: () => use(id),
+    });
+    physics.addSolidMover(door.leaf);
+  }
+  puzzle.addRules(ITEM.masonKey, { portal_dg() { sound.play('key-turn', { pos: at('portal_dg') }); say(TEXT.rotundaKey, 5000); return true; } });
+
+  // ------------------------------------------------------------------------------------------------------ cloister
+  const { d, e, f } = rooms;
+  tag(d.statue, { name: 'Sheeted figure', view: { yaw: 0.4, pitch: 0.15 }, text: 'Something tall under a dust sheet, corded at the neck so the cloth would stay. The cord is newer than the cloth.' });
+  tag(d.portraits[1], {
+    name: 'Portrait, turned', view: { yaw: 0.35, pitch: 0.1 },
+    text: 'Hung with its face to the plaster, like all the others along here. A pencil note on the stretcher: "Not until she has gone past."',
+  });
+  tag(d.requisition, {
+    name: 'Requisition slate', view: { yaw: 0.12, pitch: 0.05 },
+    text: 'For the mason: 3 sacks fine plaster, 2 lb brass pin wire, lamp oil. Struck through, and under it in another hand: "Paid off. He will not stay a night more. Left his tools, left the hare on the shelf. The key he would not give up; he says it is where the hare was."',
+    onExamine: () => announceClue(CLUE.workman_fled, 'The mason would not stay', 'The slate in the cloister says the mason fled his work and would not hand over a key. "It is where the hare was." His atelier is at the north end of the passage.'),
+  });
+
+  const cabinetDef = {
+    name: 'Walnut cabinet', targetId: 'cabinet', text: '', view: { yaw: 0.4, pitch: 0.1 }, verb: 'Open',
+    activate() {
+      if (mine.cabinet) return true;
+      mine.cabinet = true;
+      puzzle.save();
+      sound.play('drawer-open', { pos: [-6.95, 1.35, -6.4] });
+      puzzle.tween(0.9, (t) => d.setCabinet(t * t * (3 - 2 * t)), () => interact.removeTarget(d.cabinetDoors));
+      if (!revolverHere) say('Bare shelves, and a clean shape in the dust where something lay.');
+      return true;
+    },
+  };
+  tag(d.cabinetDoors, cabinetDef);
+  if (mine.cabinet) d.setCabinet(1);
+
+  // ----------------------------------------------------------------------------------------------------- safe room
+  tag(e.ledger, {
+    name: 'Steward\'s ledger', targetId: 'ledger', verb: 'Seal the page', text: '', view: { yaw: 0, pitch: 1.0 },
+    activate() {
+      progress.ledger = { seals: (progress.ledger?.seals ?? 0) + 1, room: 'zone_e' };
+      puzzle.save();
+      e.seal.visible = true;
+      sound.play('note-added');
+      say(TEXT.sealed);
+      return true;
+    },
+  });
+  e.seal.visible = !!progress.ledger;
+  tag(e.trunk, { name: 'Travelling trunk', view: { yaw: -1.2, pitch: 0.35 }, text: 'Deep, dry and empty, lined with an old newspaper. The steward\'s initials are burnt into the lid. Whatever was left in it would keep.' });
+  tag(e.keys, { name: 'Key board', view: { yaw: 0.15, pitch: 0.05 }, text: 'Seven hooks, five keys, and none of the five fits a door that is still standing. The two bare hooks are worn the brightest.' });
+
+  // ------------------------------------------------------------------------------------------------------- atelier
+  tag(f.slate, {
+    name: 'Blackened slate', targetId: TARGET.slate, view: { yaw: 0.25, pitch: 0.08 },
+    text: 'A builder\'s slate, smoked black with a lamp on purpose. Under the soot the surface is not smooth.',
+  });
+  tag(f.block, { name: 'Unfinished block', view: { yaw: 0.4, pitch: 0.15 }, text: 'A hare coming out of the stone as far as the shoulders. The chisel marks stop in the middle of a stroke.' });
+  // Points on the drawing that must all catch the light: the struck shelf, the arrow, the ringed hare and the arrows apart.
+  const slatePoint = (u, v) => [SLATE.pos[0], SLATE.pos[1] + (v - 0.5) * SLATE.h, SLATE.pos[2] + (u - 0.5) * SLATE.w];
+  const slateClue = createRakeClue({ points: [[0.25, 0.55], [0.40, 0.45], [0.72, 0.55], [0.72, 0.30]].map((p) => slatePoint(...p)), n: [-1, 0, 0] });
+
+  // The mould. Two pins low on its rear left hold it shut; the key is in the hollow. Nothing else has to be found first.
+  const { mold } = f;
+  function partMold() {
+    for (const p of mold.pins) p.removeFromParent();
+    mold.near.removeFromParent();
+  }
+  if (mine.mold) partMold();
+  if (mine.mold === 'empty') mold.key.removeFromParent();
+  const offerKey = (api) => api.action('take-key', 'Take the key', () => {
+    if (mine.mold === 'empty') return;
+    mine.mold = 'empty';
+    api.hide(mold.key);
+    mold.key.removeFromParent();
+    api.removeAction('take-key');
+    api.note('Cold iron, and heavier than it looks.');
+    giveItem(ITEM.masonKey);
+  }, true);
+  tag(mold.group, {
+    name: 'Hare mould', targetId: TARGET.mold, view: { yaw: -0.9, pitch: 0.12 },
+    get text() {
+      return mine.mold === 'empty' ? 'Half a plaster mould. The hollow in it has the shape of a hare, and of a key.'
+        : mine.mold ? 'Half a plaster mould. A key lies in the hollow where the hare was.'
+          : 'A plaster mould for one of his hares, in two halves and still shut. It is cracked, and it was closed again after it cracked.';
+    },
+    underDir: [-0.50, -0.08, -0.86],
+    onOpen(api) { if (mine.mold === 'open') offerKey(api); },
+    onUnderside(api) {
+      if (mine.mold) return;
+      announceClue(CLUE.mold_seam, 'The seam in the mould', 'Low on the hare\'s left haunch, at the back, two soft brass pins hold the halves of the cracked mould together.');
+      api.note('Low on the left haunch two brass pins hold the halves together. They are soft.');
+      api.action('pull-pins', 'Pull the pins', () => {
+        if (mine.mold) return;
+        mine.mold = 'open';
+        puzzle.save();
+        sound.play('pick-use');
+        for (const o of [...mold.pins, mold.near]) api.hide(o);
+        partMold();
+        api.turnTo({ yaw: 0.3, pitch: 0.1 });
+        api.removeAction('pull-pins');
+        api.note('The halves part. A key lies in the hollow where the hare was.');
+        offerKey(api);
+      }, true);
+    },
+  });
+
+  for (const o of [d.statue, d.portraits[1], d.requisition, e.ledger, e.trunk, e.keys, f.slate, f.block, mold.group]) interact.addTarget(o);
+  if (!mine.cabinet) interact.addTarget(d.cabinetDoors);
+
+  // --------------------------------------------------------------------------------------------- saved door states
+  for (const id of doors.keys()) {
+    const saved = progress.portals[id];
+    if (saved) portals.setState(id, saved);
+    if (id === 'portal_ef') doors.get(id).setBolt(portals.portals.get(id).state === 'bolted' ? 0 : 1);
+    swing.set(id, portals.portals.get(id).state === 'open' ? 1 : 0);
+    pose(id);
+    retarget(id);
+  }
+
+  const slit = spec.zone_f_lights.moon_slit;
+  const slitDir = new THREE.Vector3(...slit.dir).normalize();
+  let room = null;
+
+  /** `walking`: the player is on their feet. `moonBusy`: a world event has the moonlight just now. */
+  function update(dt, { x, z, walking, moonBusy, torch }) {
+    for (const [id, was] of swing) {
+      const want = portals.portals.get(id).state === 'open' ? 1 : 0;
+      if (was === want) continue;
+      const t = want > was ? Math.min(1, was + dt / SWING_SECONDS) : Math.max(0, was - dt / SWING_SECONDS);
+      swing.set(id, t);
+      pose(id);
+      if (t === want) retarget(id);
+    }
+    // The steward's door draws itself shut behind whoever used it.
+    if (byHand.has('portal_de') && walking) {
+      const [dx, , dz] = at('portal_de');
+      if (swing.get('portal_de') === 1 && Math.hypot(x - dx, z - dz) > LATCH_AFTER) close('portal_de', true);
+    }
+    const now = portals.room();
+    if (now !== room) {
+      room = now;
+      if (now === 'zone_e' && walking && !mine.safeSeen) { mine.safeSeen = true; puzzle.save(); sound.play('sting-safe-room'); }
+    }
+    if (!moonBusy) {
+      const on = portals.visible.has('zone_f');
+      sharedUniforms.uMoonEnabled.value = on ? slit.power : 0;
+      if (on) {
+        sharedUniforms.uMoonOrigin.value.set(...slit.pos);
+        sharedUniforms.uMoonDir.value.copy(slitDir);
+        sharedUniforms.uMoonExtent.value.set(slit.half_width, slit.half_height, slit.reach);
+        sharedUniforms.uMoonBars.value = 0;
+      }
+    }
+    if (slateClue.update({ ...torch, dt })) {
+      announceClue(CLUE.atelier_slate, 'Under the soot', 'Light that skims the blackened slate finds the mason\'s drawing: four shelves, the third struck twice, and a hare in a ring that comes apart down the middle.');
+    }
+  }
+
+  return {
+    update, setDoor, doors, slateClue,
+    state: () => ({ ...JSON.parse(JSON.stringify(mine)), ledger: progress.ledger, slate: slateClue.state(), swing: Object.fromEntries(swing) }),
+  };
+}

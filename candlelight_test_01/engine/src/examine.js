@@ -101,6 +101,7 @@ export function createExaminer(renderer, sharedUniforms) {
   const euler = new THREE.Euler();
   let rootCopy = null;
   // Underside watch: an optional callback fired once each time the object's base faces the camera for a moment.
+  const undersideDir = new THREE.Vector3(0, -1, 0);
   let undersideCb = null, undersideHeld = 0, undersideArmed = true;
 
   function show(source, view = {}) {
@@ -110,6 +111,7 @@ export function createExaminer(renderer, sharedUniforms) {
     pivot.add(wrap);
     rootCopy = wrap.children[0].children[0];
     // Same starting pose as the old yaw/pitch (Euler XYZ) view.
+    turning = null;
     orient.setFromEuler(euler.set(view.pitch ?? 0.28, view.yaw ?? 0.5, 0, 'XYZ'));
     undersideCb = null;
     undersideHeld = 0;
@@ -124,16 +126,24 @@ export function createExaminer(renderer, sharedUniforms) {
     undersideCb = null;
   }
 
+  let turning = null;
+  /** Turns the object by itself to a view, over about a second. The player's own hand takes over at once. */
+  function turnTo({ yaw = 0, pitch = 0 }) {
+    turning = new THREE.Quaternion().setFromEuler(euler.set(pitch, yaw, 0, 'XYZ'));
+  }
+
   function rotate(dx, dy) {
+    turning = null;
     qStep.setFromAxisAngle(AXIS_Y, dx * 0.008);
     orient.premultiply(qStep);
     qStep.setFromAxisAngle(AXIS_X, dy * 0.008);
     orient.premultiply(qStep).normalize();
   }
 
-  /** Call `fn` each time the object's underside has faced the camera for about 0.4 s. */
-  function watchUnderside(fn) {
+  /** Call `fn` each time the object's underside (or the side `dir` points to) has faced the camera for about 0.4 s. */
+  function watchUnderside(fn, dir = [0, -1, 0]) {
     undersideCb = fn;
+    undersideDir.set(...dir).normalize();
     undersideHeld = 0;
     undersideArmed = true;
   }
@@ -147,9 +157,13 @@ export function createExaminer(renderer, sharedUniforms) {
 
   const downVec = new THREE.Vector3();
   function trackUnderside(dt) {
+    if (turning) {
+      orient.slerp(turning, 1 - Math.exp(-dt * 5));
+      if (orient.angleTo(turning) < 0.01) turning = null;
+    }
     if (!undersideCb || !rootCopy) return;
-    // The object's own down vector, in view space: toward the camera (+z) means the base is showing.
-    downVec.set(0, -1, 0).applyQuaternion(rootCopy.quaternion).applyQuaternion(orient);
+    // The watched direction, in view space: toward the camera (+z) means that side is showing.
+    downVec.copy(undersideDir).applyQuaternion(rootCopy.quaternion).applyQuaternion(orient);
     if (downVec.z > 0.6) {
       undersideHeld += dt;
       if (undersideHeld >= 0.4 && undersideArmed) {
@@ -258,5 +272,5 @@ export function createExaminer(renderer, sharedUniforms) {
     return stats;
   }
 
-  return { show, hide, rotate, zoom, render, icon, audit, watchUnderside, hideLive, isOpen: () => open };
+  return { show, hide, rotate, zoom, render, icon, audit, watchUnderside, turnTo, hideLive, isOpen: () => open };
 }

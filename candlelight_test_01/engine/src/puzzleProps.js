@@ -350,28 +350,3 @@ export function buildDrawer(m) {
   }
   return { group: g, slide, body, box, setSlide };
 }
-
-/** The closed oak door in the hall's west recess, facing +x. `setRattle(metres, turn)` shakes the leaf and works the latch ring. */
-export function buildWestDoor(m) {
-  const g = new THREE.Group();
-  g.name = 'WestDoor';
-  g.position.set(-3.70, 0, -9.20);
-  const leaf = new THREE.Group();
-  g.add(leaf);
-  addBox(leaf, 0.036, 2.50, 1.14, [0, 1.27, 0], m.darkWood, null, [0.45, 0.35]);
-  for (const z of [-0.285, 0.285]) for (const [y, h] of [[0.50, 0.66], [1.30, 0.74], [2.05, 0.56]]) {
-    addBox(leaf, 0.020, h, 0.42, [0.022, y, z], m.walnutBoiserie, null, [0.3, 0.3]);
-    addBox(leaf, 0.012, h - 0.09, 0.33, [0.034, y, z], m.darkWood, null, [0.3, 0.3]);
-  }
-  for (const y of [0.24, 2.36]) addBox(leaf, 0.008, 0.045, 0.92, [0.022, y, -0.09], m.wroughtIron); // strap hinges
-  addBox(leaf, 0.007, 0.26, 0.085, [0.0215, 1.10, 0.49], m.antiqueBrass);
-  addBox(leaf, 0.004, 0.030, 0.009, [0.0262, 1.03, 0.49], m.darkVoid);
-  const ring = new THREE.Group();
-  ring.position.set(0.034, 1.16, 0.49);
-  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0048, 10, 28), m.antiqueBrass);
-  hoop.rotation.y = Math.PI / 2;
-  hoop.position.y = -0.032;
-  ring.add(hoop, new THREE.Mesh(new THREE.SphereGeometry(0.011, 14, 10), m.antiqueBrass));
-  leaf.add(ring);
-  return { group: g, leaf, setRattle(d, turn) { leaf.position.x = d; ring.rotation.x = turn * 0.9; } };
-}

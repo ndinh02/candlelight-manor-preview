@@ -1,15 +1,45 @@
 import * as THREE from 'three';
 
 export const NUM_SPEC_CANDLES = 32;
-export const NUM_STUDY_LIGHTS = 11;
+export const NUM_STUDY_LIGHTS = 18; // 0-5 study chandelier, 6-8 hearth, 9 pendant, 10 parlor candle, 11-13 cloister, 14-15 brazier, 16 ledger lamp, 17 atelier
+export const NUM_GI_ROOMS = 6;
 
 /** Moonlight through one tall window: parallel light inside a rectangle, with glazing bars. Off (0) all through Wing 1. */
+/** Which side of the thick walls a point is on, and whether light gets from one point to another through the doorways. */
+const PORTAL_GLSL = /* glsl */ `
+uniform vec4 uRegionCuts;    // x of the hall's east and west walls, x of the cloister's west wall, z between safe room and atelier
+uniform vec4 uPortalRect[5]; // wall plane, low edge, high edge, height: hall-study, hall-cloister, cloister-safe room, cloister-atelier, safe room-atelier
+uniform float uPortalOpen[5];
+// 0 hall, 1 study and parlor (one open space), 2 cloister, 3 safe room, 4 atelier
+int regionOf(vec3 p) {
+  return p.x >= uRegionCuts.x ? 1 : p.x >= uRegionCuts.y ? 0 : p.x >= uRegionCuts.z ? 2 : p.z > uRegionCuts.w ? 3 : 4;
+}
+float doorwayVisibility(vec3 p, vec3 lPos) {
+  int a = regionOf(p), b = regionOf(lPos);
+  if (a == b) return 1.0;
+  int lo = min(a, b), hi = max(a, b);
+  int k = hi == 1 ? 0 : (lo == 0 && hi == 2) ? 1 : lo == 2 ? hi - 1 : lo == 3 ? 4 : -1; // rooms that do not touch share no light
+  if (k < 0) return 0.0;
+  float open = uPortalOpen[k];
+  if (open < 0.004) return 0.0;
+  vec4 r = uPortalRect[k];
+  float dp = (k == 4 ? p.z : p.x) - r.x, dl = (k == 4 ? lPos.z : lPos.x) - r.x;
+  vec3 hit = mix(p, lPos, dp / (dp - dl));
+  float along = k == 4 ? hit.x : hit.z;
+  float edge = r.z - (r.z - r.y) * open; // the doors hang on their low edge, so the gap grows from the high one
+  float aVis = smoothstep(edge - 0.06, edge + 0.10, along) * (1.0 - smoothstep(r.z - 0.10, r.z + 0.06, along));
+  float yVis = smoothstep(-0.05, 0.05, hit.y) * (1.0 - smoothstep(r.w - 0.10, r.w + 0.06, hit.y));
+  return aVis * yVis;
+}
+`;
+
 const MOON_GLSL = /* glsl */ `
 uniform float uMoonEnabled;
 uniform vec3 uMoonColor;
 uniform vec3 uMoonDir;    // the way the light travels
 uniform vec3 uMoonOrigin; // centre of the window
 uniform vec3 uMoonExtent; // half width, half height, reach
+uniform float uMoonBars;   // 1 for a glazed window, 0 for a bare slit
 float moonMask(vec3 p) {
   vec3 rel = p - uMoonOrigin;
   float along = dot(rel, uMoonDir);
@@ -20,7 +50,7 @@ float moonMask(vec3 p) {
   vec2 edge = 1.0 - smoothstep(vec2(1.0 - soft), vec2(1.0 + soft), abs(q));
   vec2 bar = 0.5 - abs(fract((q * 0.5 + 0.5) * vec2(2.0, 4.0)) - 0.5);
   bar = smoothstep(vec2(0.0), vec2(0.04, 0.06) + soft, bar);
-  return edge.x * edge.y * mix(0.12, 1.0, bar.x * bar.y) * (1.0 - smoothstep(uMoonExtent.z * 0.8, uMoonExtent.z, along));
+  return edge.x * edge.y * mix(1.0, mix(0.12, 1.0, bar.x * bar.y), uMoonBars) * (1.0 - smoothstep(uMoonExtent.z * 0.8, uMoonExtent.z, along));
 }
 `;
 
@@ -36,6 +66,7 @@ precision highp sampler3D;
 #endif
 #define NUM_CANDLES ${NUM_SPEC_CANDLES}
 #define NUM_STUDY_LIGHTS ${NUM_STUDY_LIGHTS}
+#define NUM_GI_ROOMS ${NUM_GI_ROOMS}
 
 uniform float uTime;
 uniform float uGiEnabled;
@@ -76,9 +107,13 @@ uniform sampler3D uGiShG;
 uniform sampler3D uGiShB;
 uniform sampler3D uGiHearth;
 uniform float uHearthFlicker;
-uniform float uStudyParlorGiScale;
-uniform vec3 uGiMin;
-uniform vec3 uGiMax;
+uniform int uKeySlotLight; // whose shadows the second cube slot holds just now
+uniform vec3 uGiAtlas;                // probes along x, y and z of the whole atlas
+uniform vec3 uGiMin[NUM_GI_ROOMS];
+uniform vec3 uGiMax[NUM_GI_ROOMS];
+uniform vec4 uGiCells[NUM_GI_ROOMS];  // probes along x, y, z, and the first z layer
+uniform vec4 uGiPlan[NUM_GI_ROOMS];   // the room's x0, x1, z0, z1
+uniform float uGiGain[NUM_GI_ROOMS];
 
 // Revolver muzzle flash: black except for the few hundredths of a second after a shot
 uniform vec3 uMuzzlePos;
@@ -197,20 +232,7 @@ float evalDebugKeyShadow(vec3 worldPos, vec3 N, float chShad, float handShad) {
   return keyS;
 }
 
-// Analytical wall-portal visibility across Zone A <-> Zone B/C dividing wall at x = 3.92
-// Open doorway portal: z in [-9.80, -8.60], y in [0.0, 2.58]
-float doorwayVisibility(vec3 p, vec3 lPos) {
-  float wallX = 3.92;
-  float dp = p.x - wallX;
-  float dl = lPos.x - wallX;
-  if (dp * dl >= 0.0) return 1.0; // same side of dividing wall
-  float t = dp / (dp - dl);
-  vec3 hit = mix(p, lPos, t);
-  float zVis = smoothstep(-9.86, -9.70, hit.z) * (1.0 - smoothstep(-8.70, -8.54, hit.z));
-  float yVis = smoothstep(-0.05, 0.05, hit.y) * (1.0 - smoothstep(2.48, 2.64, hit.y));
-  return zVis * yVis;
-}
-
+${PORTAL_GLSL}
 // Perturb world normal using tangent-space OpenGL (+Y) normal map via screen-space derivatives
 vec3 perturbNormal(vec3 worldPos, vec3 worldN, vec2 uv, vec3 mapN, float strength) {
   vec3 q0 = dFdx(worldPos);
@@ -294,7 +316,7 @@ void evalStudyParlorLights(
     hearthShad = mix(0.08, 1.0, hPcf);
   }
   float parlorShad = 1.0;
-  if (worldPos.x > 3.4 && worldPos.z > -6.0) {
+  if (uKeySlotLight == 9 ? (worldPos.x > 3.4 && worldPos.z > -6.0) : regionOf(worldPos) == regionOf(uParlorShadowPos)) {
     float pPcf = sampleCubeShadowPCF(1.0, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
     parlorShad = mix(0.10, 1.0, pPcf);
   }
@@ -302,12 +324,12 @@ void evalStudyParlorLights(
   for (int i = 0; i < NUM_STUDY_LIGHTS; i++) {
     float s = 1.0;
     if (i >= 6 && i <= 8) s = hearthShad;
-    else if (i == 9) s = parlorShad;
+    else if (i == uKeySlotLight || (uKeySlotLight == 14 && i == 15)) s = parlorShad; // the brazier's two flames share one
     // Tighter softRadius2 (0.018) gives strong inverse-square light pools & deep unlit corners like Zone A
     evalPointBRDF(
       worldPos, N, V, albedo, roughness, metallic, F0,
       // Hearth emitters (6..8) stand in for a fire ~0.4m wide; as tight points they blow out the adjacent limestone into bloom
-      uStudyLightsPos[i], uStudyLightsCol[i] * s, (i >= 6 && i <= 8) ? 0.42 : 0.018,
+      uStudyLightsPos[i], uStudyLightsCol[i] * s, (i >= 6 && i <= 8) ? 0.42 : (i == 14 || i == 15) ? 0.16 : 0.018,
       outDiff, outSpec
     );
   }
@@ -337,34 +359,31 @@ void evalStudyParlorLights(
   }
 }
 
-// Sample C++20 4-Bounce L1-SH 3D Irradiance Volume + Dynamic Split Hearth Fire GI Channel
+// C++20 4-bounce L1-SH probes, one grid per room in a shared atlas, plus the flickering hearth on its own channel.
+vec3 sampleRoomGI(int r, vec3 p, vec3 N) {
+  vec4 cells = uGiCells[r];
+  vec3 c = clamp((p - uGiMin[r]) / (uGiMax[r] - uGiMin[r]), 0.0, 1.0) * (cells.xyz - 1.0) + 0.5; // from the first probe's centre to the last's
+  vec3 uvw = vec3(c.xy, c.z + cells.w) / uGiAtlas;
+  vec4 shR = texture(uGiShR, uvw), shG = texture(uGiShG, uvw), shB = texture(uGiShB, uvw), shH = texture(uGiHearth, uvw);
+  vec3 irrad = max(vec3(0.0), vec3(shR.x + dot(shR.yzw, N), shG.x + dot(shG.yzw, N), shB.x + dot(shB.yzw, N)));
+  return (irrad + vec3(1.0, 0.34, 0.055) * (max(0.0, shH.x + dot(shH.yzw, N)) * uHearthFlicker)) * uGiGain[r];
+}
 vec3 sampleMultiBounceGI(vec3 worldPos, vec3 N) {
   if (uGiEnabled < 0.5) return vec3(0.0);
-  // Subtle normal offset + wall-aware X clamp avoids probe light-leaking across Zone A <-> Zone B/C wall!
-  vec3 sampleP = worldPos + N * 0.14;
-  bool inDoor = (worldPos.z >= -9.80 && worldPos.z <= -8.60 && worldPos.y <= 2.58);
-  if (!inDoor) {
-    if (worldPos.x < 3.92) sampleP.x = min(sampleP.x, 3.68);
-    else sampleP.x = max(sampleP.x, 4.16);
+  // The two nearest rooms. Across the thickness of a wall one hands over to the other, which only a doorway ever shows.
+  int r0 = 0, r1 = 0;
+  float d0 = 1e6, d1 = 1e6;
+  for (int i = 0; i < NUM_GI_ROOMS; i++) {
+    vec4 b = uGiPlan[i];
+    float d = max(max(b.x - worldPos.x, worldPos.x - b.y), max(b.z - worldPos.z, worldPos.z - b.w));
+    if (d < d0) { d1 = d0; r1 = r0; d0 = d; r0 = i; } else if (d < d1) { d1 = d; r1 = i; }
   }
-  vec3 uvw = clamp((sampleP - uGiMin) / (uGiMax - uGiMin), vec3(0.015), vec3(0.985));
-
-  vec4 shR = texture(uGiShR, uvw);
-  vec4 shG = texture(uGiShG, uvw);
-  vec4 shB = texture(uGiShB, uvw);
-  vec4 shH = texture(uGiHearth, uvw);
-
-  vec3 irrad = vec3(
-    max(0.0, shR.x + dot(shR.yzw, N)),
-    max(0.0, shG.x + dot(shG.yzw, N)),
-    max(0.0, shB.x + dot(shB.yzw, N))
-  );
-  float hearthIrrad = max(0.0, shH.x + dot(shH.yzw, N)) * uHearthFlicker;
-  irrad += vec3(1.0, 0.34, 0.055) * hearthIrrad;
-
+  vec3 p = worldPos + N * 0.14; // off the surface, away from the probes behind it
+  vec3 irrad = sampleRoomGI(r0, p, N);
+  float w = clamp(0.5 - (d1 - d0) / 0.48, 0.0, 0.5);
+  if (w > 0.001) irrad = mix(irrad, sampleRoomGI(r1, p, N), w);
   float breath = 1.0 + 0.012 * sin(uTime * 3.7) + 0.008 * cos(uTime * 8.3);
-  float zoneScale = mix(1.0, uStudyParlorGiScale, smoothstep(3.75, 4.10, worldPos.x));
-  return irrad * uGiIntensity * breath * zoneScale;
+  return irrad * uGiIntensity * breath;
 }
 
 // Evaluate live 1-bounce dynamic VPL bounced off nearest wall/floor from handheld candle
@@ -415,6 +434,7 @@ vec4 studioResolve(vec3 direct, vec3 albedo, float rough, float metallic, vec3 F
 const REVEAL_DECL = /* glsl */ `
       uniform sampler2D uRevealMap;
       uniform vec2 uRevealTexel;
+      uniform float uRevealChalk;
 `;
 const REVEAL_BODY = /* glsl */ `
         vec3 hN = N;
@@ -437,6 +457,7 @@ const REVEAL_BODY = /* glsl */ `
             hN = perturbNormal(P, N, vMapUv, vec3(0.5 - 0.5 * slope.x, 0.5 - 0.5 * slope.y, 1.0), 1.0);
             // A darker, warmer, glossier glaze where the paint was laid over.
             hAlb = albedo * mix(vec3(1.0), vec3(0.50, 0.37, 0.24), glaze * rv * 0.85);
+            hAlb = mix(hAlb, vec3(0.50, 0.46, 0.39), glaze * rv * uRevealChalk); // on a slate it is chalk, not glaze
             hRough = mix(rough, rough * 0.45, glaze * rv);
           }
         }
@@ -477,6 +498,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   }
   if (reveal) {
     extra.uRevealMap = { value: reveal };
+    extra.uRevealChalk = { value: opts.revealChalk ?? 0 };
     extra.uRevealTexel = { value: new THREE.Vector2(1 / reveal.image.width, 1 / reveal.image.height) };
   }
   if (isFloor || reveal) mat.defines = { ...mat.defines, USE_UV: '' }; // both read the untransformed uv
@@ -570,7 +592,8 @@ void manorRoomDirect(
   inout vec3 diff, inout vec3 spec
 ) {
   vec3 d = vec3(0.0), s = vec3(0.0);
-  for (int i = 0; i < NUM_CANDLES; i++) {
+  int here = regionOf(P);
+  if (here == 0 || here == 1 || (here == 2 && uPortalOpen[1] > 0.004)) for (int i = 0; i < NUM_CANDLES; i++) {
     evalPointBRDF(P, N, V, albedo, rough, metal, F0, uCandlePos[i], uCandleCol[i], softR2, d, s);
   }
   diff += d * chShadow;
@@ -817,6 +840,7 @@ export function createManorSurfaceMaterial(sharedUniforms, opts) {
     isFloor: opts.isFloor,
     isMetal: metallic >= 0.5,
     reveal: opts.reveal,
+    revealChalk: opts.revealChalk,
     ...(opts.isFloor ? {
       rubbleAlbedo: opts.rubbleAlbedo,
       rubbleNormalRough: packNormalRough(opts.rubbleNormal, opts.rubbleRough),
@@ -1486,6 +1510,8 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
       uniform vec3 uHandCol;
       uniform float uHandSpot;
       uniform vec3 uHandDir;
+      uniform vec4 uVolCenter[8]; // the light pools the dust glows in, strongest rooms first; w = strength
+${PORTAL_GLSL}
 ${MOON_GLSL}
       in vec2 vUv;
       out vec4 fragColor;
@@ -1526,21 +1552,6 @@ ${MOON_GLSL}
         float maxDist = min(length(rayVec), 14.0);
         vec3 rayDir = rayVec / max(length(rayVec), 1e-4);
 
-        vec3 volCenters[8];
-        volCenters[0] = vec3(-0.82, 2.45, -5.80);
-        volCenters[1] = vec3(-0.50, 1.55, -5.60);
-        volCenters[2] = vec3(-0.12, 0.88, -5.35);
-        volCenters[3] = vec3( 0.42, 0.48, -5.12);
-        volCenters[4] = vec3(-0.78, 0.22, -4.75);
-        // Zone B (Hearth Fire key light + Banker Lamp pool) & Zone C (Pendant + Parlor Candle)
-        volCenters[5] = vec3( 5.98, 0.55, -10.85);
-        volCenters[6] = vec3( 7.72, 1.05, -8.40);
-        volCenters[7] = vec3( 8.25, 2.18, -2.35);
-
-        float weights[8];
-        weights[0] = 0.60; weights[1] = 1.00; weights[2] = 1.48; weights[3] = 1.00; weights[4] = 0.70;
-        weights[5] = 1.35; weights[6] = 0.55; weights[7] = 0.90;
-
         const int STEPS = 20;
         float stepLen = maxDist / float(STEPS);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -1558,12 +1569,12 @@ ${MOON_GLSL}
 
           vec3 scatter = vec3(0.0);
           for (int k = 0; k < 8; k++) {
-            if ((p.x - 3.92) * (volCenters[k].x - 3.92) < 0.0) continue;
-            vec3 toL = volCenters[k] - p;
+            if (uVolCenter[k].w <= 0.0 || doorwayVisibility(p, uVolCenter[k].xyz) < 0.02) continue;
+            vec3 toL = uVolCenter[k].xyz - p;
             float d2 = dot(toL, toL);
             vec3 L = toL * inversesqrt(d2 + 1e-4);
             float ph = phaseHG(dot(rayDir, L), 0.65);
-            scatter += fireDustColor * (weights[k] * ph / (d2 + 0.28));
+            scatter += fireDustColor * (uVolCenter[k].w * ph / (d2 + 0.28));
           }
 
           if (uHandEnabled > 0.5) {
@@ -1596,6 +1607,7 @@ export function createDustMotesMaterial(sharedUniforms) {
     vertexShader: /* glsl */ `
       in float aSeed;
       uniform float uTime;
+      uniform vec4 uVolCenter[8];
       out float vGlow;
       void main() {
         // Dust settles: each mote falls straight down, slowly (1 to 3.5 cm/s), and nothing moves it sideways. Any
@@ -1611,6 +1623,11 @@ export function createDustMotesMaterial(sharedUniforms) {
         // Dust motes brighten dramatically near the collapsed chandelier fire core!
         float d2 = dot(p - vec3(-0.1, 1.05, -5.3), p - vec3(-0.1, 1.05, -5.3));
         vGlow = (1.0 / (d2 * 0.45 + 0.35)) * 0.78 * life;
+        if (position.x < -3.92) { // Wing 2: the pools of light that are in sight
+          vGlow = 0.0;
+          for (int i = 0; i < 8; i++) { vec3 q = p - uVolCenter[i].xyz; if (uVolCenter[i].x < -3.92) vGlow += uVolCenter[i].w / (dot(q, q) * 0.9 + 0.35); }
+          vGlow *= 0.5 * life;
+        }
 
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = clamp((14.0 + 16.0 * fract(aSeed * 3.1)) / max(0.5, -mv.z), 1.5, 5.5);

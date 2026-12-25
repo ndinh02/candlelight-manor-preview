@@ -1,3 +1,4 @@
+import { HIDDEN_LAYER } from './portals.js';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { getFloorMaterial } from './walk.js';
@@ -12,12 +13,12 @@ import { getFloorMaterial } from './walk.js';
 const STEP_OVER = 0.15;   // anything lower than this is stepped over without lifting the body: flat debris, hearth lip
 const STEP_UP = 0.28;     // tallest walkable tread
 const HEADROOM = 0.02;
-const WALKABLE = new Set(['diamondFloor', 'hardwoodFloor', 'persianRug']);
+const WALKABLE = new Set(['diamondFloor', 'hardwoodFloor', 'persianRug', 'diamondRunner', 'slabFloor']);
 
 const SURFACE = {
-  wood: ['shutteredWood', 'darkWood', 'walnutBoiserie', 'hardwoodFloor', 'bookSpines'],
+  wood: ['shutteredWood', 'darkWood', 'walnutBoiserie', 'hardwoodFloor', 'bookSpines', 'agedOak'],
   metal: ['antiqueBrass', 'darkBronze', 'ormoluGold', 'ormoluMetal', 'wroughtIron', 'patinated_dark_bronze'],
-  cloth: ['sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax'],
+  cloth: ['sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax', 'dustSheet', 'canvasBack', 'sawdust', 'ledgerPage'],
 };
 const surfaceByMaterial = new Map(Object.entries(SURFACE).flatMap(([s, names]) => names.map((n) => [n, s])));
 /** What a bullet or a boot finds: 'stone' | 'wood' | 'metal' | 'cloth'. Anything not listed is stone. */
@@ -84,6 +85,7 @@ export function createPhysics({ roots, dynamic = [], exclude = [] }) {
 
   const ray = new THREE.Ray();
   const caster = new THREE.Raycaster();
+  caster.layers.enable(HIDDEN_LAYER);
   const dir = new THREE.Vector3(), nrm = new THREE.Vector3(), a3 = new THREE.Vector3();
 
   /** Nearest static hit whose part passes `accept`. Rejected surfaces are stepped through. */
