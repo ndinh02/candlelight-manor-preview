@@ -38,11 +38,12 @@ function makeRules(actions) {
 }
 
 export function loadProgress() {
-  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100 };
+  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100, introSeen: false, worldEvents: {} };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (!raw || raw.v !== VERSION) return fresh;
-    return { ...fresh, ...raw, bag: [].concat(raw.bag ?? []), taken: [].concat(raw.taken ?? []), stacks: { ...raw.stacks }, guns: { ...raw.guns }, notes: [].concat(raw.notes ?? []) };
+    const played = !!(raw.bag?.length || raw.notes?.length || raw.doorOpen); // a save from before there was an opening
+    return { ...fresh, introSeen: played, ...raw, worldEvents: { ...raw.worldEvents }, bag: [].concat(raw.bag ?? []), taken: [].concat(raw.taken ?? []), stacks: { ...raw.stacks }, guns: { ...raw.guns }, notes: [].concat(raw.notes ?? []) };
   } catch {
     return fresh;
   }

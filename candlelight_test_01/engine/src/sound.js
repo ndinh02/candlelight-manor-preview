@@ -46,6 +46,8 @@ export const SOUND_EVENTS = [
   'heartbeat-slow', 'heartbeat-fast', 'player-breath-tense', 'player-hurt', 'player-heal',
   'sting-spotted', 'sting-safe-room', 'door-slam-far',
   'ambience-hall', 'ambience-study', 'ambience-parlor', 'ambience-safe-room',
+  // The house's own doings (worldEvents.js, introBeat.js)
+  'chain-groan', 'hearth-flare', 'door-footstep-wet', 'portrait-whisper', 'moonlight-wind', 'watch-tick', 'door-bolt',
 ];
 
 const STORE = 'manor-sound';
@@ -75,6 +77,7 @@ meta('enemy-wax-step enemy-vesper-scrape enemy-warden-step', { route: 'spatial',
 meta('enemy-wax-groan enemy-wax-stagger enemy-wax-down enemy-vesper-whisper enemy-vesper-blind '
   + 'enemy-warden-bell enemy-warden-alert enemy-warden-clang door-slam-far', { route: 'spatial', priority: 2 });
 meta('enemy-wax-attack enemy-vesper-shriek enemy-warden-swing', { route: 'spatial', priority: 3 });
+meta('chain-groan hearth-flare door-footstep-wet portrait-whisper moonlight-wind door-bolt', { route: 'spatial', priority: 2 });
 meta('player-hurt sting-spotted sting-safe-room', { route: 'ui', priority: 3 });
 meta('ambience ambience-hall ambience-study ambience-parlor ambience-safe-room', { route: 'ambience', loop: true });
 meta('heartbeat-slow heartbeat-fast player-breath-tense', { route: 'tension', loop: true });
@@ -93,6 +96,9 @@ function candidates(name) {
   } else if (name === 'equip-flashlight') out.push('equip-bullseye_lantern');
   else if (name === 'equip-bullseye_lantern') out.push('equip-flashlight');
   else if (name.startsWith('ambience-')) out.push('ambience');
+  else if (name === 'door-footstep-wet') out.push('footstep-stone');
+  else if (name === 'door-bolt') out.push('door-locked');
+  else if (name === 'chain-groan') out.push('lantern-creak');
   return out;
 }
 
@@ -134,7 +140,7 @@ export const OCCLUSION_PRESETS = [
   { name: 'closed', hz: 650,   gain: 0.48 }, // adjacent room, closed oak door
   { name: 'wall',   hz: 320,   gain: 0.30 }, // solid wall or locked heavy door
 ];
-const OCCLUSION_ALIAS = { same: 'clear', adjacent: 'open', locked: 'wall' };
+const OCCLUSION_ALIAS = { same: 'clear', adjacent: 'open', locked: 'wall', closed_oak: 'closed' };
 
 /**
  * `level` is a preset name or a number 0..4 (0 clear … 4 wall); in-between numbers blend the neighbours.

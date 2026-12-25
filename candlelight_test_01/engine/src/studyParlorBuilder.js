@@ -912,6 +912,12 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const colVelX = new Float32Array(nCols);
   const colVelZ = new Float32Array(nCols);
 
+  /** A sudden draught: every fold is pushed into the room and peaks about `metres` out, the middle a little further. */
+  const impulseCurtain = (metres) => {
+    for (let c = 0; c < nCols; c++) colVelX[c] -= metres * 9.0 * (0.72 + 0.28 * Math.sin((c / segZ) * Math.PI) + 0.10 * Math.sin(c * 1.7));
+  };
+  const curtainPush = () => Math.min(...colDispX); // most negative = furthest into the room
+
   const updateCurtain = (camWorldPos, dt, time) => {
     const safeDt = Math.min(0.033, Math.max(0.001, dt));
     const localCamX = camWorldPos.x - 9.10;
@@ -981,7 +987,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   g.add(pFringe);
 
   opaqueParent.add(g);
-  return { updateCurtain };
+  return { updateCurtain, impulseCurtain, curtainPush };
 }
 
 // =============================================================================
@@ -1093,7 +1099,7 @@ export function buildStudyAndParlor(spec, materials) {
     addBox(opaqueGroup, 0.16, CH - 0.22, 0.12, [px, (CH - 0.22) * 0.5, CZ1 - 0.06], materials.darkWood);
   }
 
-  const { updateCurtain } = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
+  const curtain = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
 
-  return { opaqueGroup, flameGroup, updateCurtain };
+  return { opaqueGroup, flameGroup, ...curtain };
 }

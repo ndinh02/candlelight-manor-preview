@@ -379,24 +379,40 @@ export function buildCollapsedChandelier(spec, materials) {
   const linkGeo = new THREE.TorusGeometry(0.022, 0.0055, 6, 12);
   linkGeo.scale(0.65, 1.35, 1.0);
   const chainInst = new THREE.InstancedMesh(linkGeo, materials.wroughtIron, chainLinks);
-  for (let i = 0; i < chainLinks; i++) {
-    const p0 = chainPts[i], p1 = chainPts[i + 1];
-    const mid = p0.clone().add(p1).multiplyScalar(0.5);
-    const dir = p1.clone().sub(p0).normalize();
-    dummy.position.copy(mid);
-    dummy.quaternion.setFromUnitVectors(qUp, dir);
-    if (i % 2 === 1) dummy.rotateY(Math.PI * 0.5);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    chainInst.setMatrixAt(i, dummy.matrix);
+  const chainPivot = new THREE.Group();
+  chainPivot.name = 'chainPivot';
+  chainPivot.add(chainInst);
+  opaqueGroup.add(chainPivot);
+  const link0 = new THREE.Vector3(), link1 = new THREE.Vector3(), linkDir = new THREE.Vector3();
+  const LEAN = 0.02;                                                       // how far the crown shifts, metres
+  const BOW = Math.tan(1.8 * Math.PI / 180) * anchor.distanceTo(crownTop) / Math.PI; // 1.8 degrees at the anchor
+  const crownBase = new THREE.Vector3(crownTop.x + 0.3, 0, crownTop.z + 0.4);
+  /** The chain bows sideways between its two fixed ends (`sway` -1..1) and follows the crown's shift (`lean` 0..1). */
+  function layChain(sway, lean) {
+    const at = (i, out) => {
+      const t = i / chainLinks;
+      out.copy(chainPts[i]);
+      out.z += Math.sin(t * Math.PI) * BOW * sway;
+      out.x += LEAN * lean * t;
+      return out;
+    };
+    for (let i = 0; i < chainLinks; i++) {
+      at(i, link0); at(i + 1, link1);
+      dummy.position.addVectors(link0, link1).multiplyScalar(0.5);
+      dummy.quaternion.setFromUnitVectors(qUp, linkDir.subVectors(link1, link0).normalize());
+      if (i % 2 === 1) dummy.rotateY(Math.PI * 0.5);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      chainInst.setMatrixAt(i, dummy.matrix);
+    }
+    chainInst.instanceMatrix.needsUpdate = true;
   }
-  chainInst.instanceMatrix.needsUpdate = true;
-  opaqueGroup.add(chainInst);
+  layChain(0, 0);
 
   // Ceiling wrought-iron rose medallion
   const ceilingMedallion = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.06, 18), materials.ormoluMetal);
   ceilingMedallion.position.copy(anchor);
-  opaqueGroup.add(ceilingMedallion);
+  chainPivot.add(ceilingMedallion);
 
   // =========================================================================
   // 2. CENTRAL BAROQUE ORMOLU SPINE, DELICATE CORONA RINGS & 98 SCROLLED ARMS
@@ -694,7 +710,18 @@ export function buildCollapsedChandelier(spec, materials) {
     `${pendeloqueMatrices.length} cut crystal pendeloques, ${beadMatrices.length} crystal swag beads.`
   );
 
-  return { opaqueGroup, flameGroup, crystalGroup };
+  // The wreck itself, apart from the chain, so it can shift on its base.
+  const wreck = new THREE.Group();
+  for (const o of [...opaqueGroup.children]) if (o !== chainPivot) wreck.add(o);
+  opaqueGroup.add(wreck);
+  const tilt = new THREE.Matrix4(), back = new THREE.Matrix4().makeTranslation(crownBase.clone().negate());
+  function setSway(sway, lean) {
+    layChain(sway, lean);
+    tilt.makeRotationZ(-LEAN / crownTop.y * lean).premultiply(new THREE.Matrix4().makeTranslation(crownBase)).multiply(back);
+    for (const g of [wreck, flameGroup, crystalGroup]) tilt.decompose(g.position, g.quaternion, g.scale);
+  }
+
+  return { opaqueGroup, flameGroup, crystalGroup, setSway };
 }
 
 /**

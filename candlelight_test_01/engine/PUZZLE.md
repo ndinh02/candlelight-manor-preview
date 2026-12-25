@@ -27,6 +27,20 @@ The pick used on the door says: "The pick is too slight for this lock." The key 
 The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
 canvas at a glancing angle (raking light).
 
+## The opening and what the house does by itself
+- `src/introBeat.js`: a new game wakes on the hall floor and stands up (6.6 s). Esc or Space skips it, reduced motion
+  shortens it to a 0.8 s fade, and `introSeen` in the save keeps it to once. `?capture` and `?skipIntro` leave it out.
+- `src/worldEvents.js`: each happens once, is saved, and never takes the controls. Test hooks:
+  `__MANOR__.triggerWorldEvent(id)`, `resetWorldEvent(id?)`, `worldEventState()`.
+
+| Event | When | What |
+|---|---|---|
+| `EVT_CHAIN_GROAN` | Back into the hall from the study once the drawer is open or the key is held | The chain sways, the wreck shifts 2 cm, lime dust falls |
+| `EVT_HEARTH_FLARE` | The pick is taken; it waits for the examine card to close, which hides the room | The fire surges, nearly dies, recovers |
+| `EVT_DOOR_FOOTSTEPS` | Within 2.2 m of the west door, after the letter or the box | The door rattles; three slow wet steps behind it; the latch is tried |
+| `EVT_PORTRAIT_WHISPER` | The numerals have been showing for 0.4 s | A draught in the curtain, the lamp dips, a rustle |
+| `EVT_MOONLIGHT_THRESHOLD` | Only from the test hook until Wing 3 exists | 7000 K moonlight. Wing 1 never has any |
+
 ## Ids and events
 See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveItem). Clue authors dispatch
 `manor:clue` with their own title and text; the notes page only stores and shows them. The pick reaches the bag

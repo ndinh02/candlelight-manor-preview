@@ -297,7 +297,7 @@ export function buildGrandChamber(materials) {
     const xW = -W;
     const voidBox = new THREE.Mesh(makeBox(0.12, 2.58, 1.18, 0.5, 0.5), materials.darkVoid);
     voidBox.position.set(xW + 0.04, 1.29, -9.20);
-    group.add(voidBox);
+    group.add(voidBox); // the door leaf in front of it is buildWestDoor() in puzzleProps.js
     for (const dz of [-0.65, 0.65]) {
       const jamb = new THREE.Mesh(makeBox(0.22, 2.74, 0.14, 0.5, 0.5), materials.darkWood);
       jamb.position.set(xW + 0.10, 1.37, -9.20 + dz);

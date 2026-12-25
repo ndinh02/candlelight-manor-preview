@@ -3,6 +3,27 @@ import * as THREE from 'three';
 export const NUM_SPEC_CANDLES = 32;
 export const NUM_STUDY_LIGHTS = 11;
 
+/** Moonlight through one tall window: parallel light inside a rectangle, with glazing bars. Off (0) all through Wing 1. */
+const MOON_GLSL = /* glsl */ `
+uniform float uMoonEnabled;
+uniform vec3 uMoonColor;
+uniform vec3 uMoonDir;    // the way the light travels
+uniform vec3 uMoonOrigin; // centre of the window
+uniform vec3 uMoonExtent; // half width, half height, reach
+float moonMask(vec3 p) {
+  vec3 rel = p - uMoonOrigin;
+  float along = dot(rel, uMoonDir);
+  if (along < 0.0) return 0.0;
+  vec3 side = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
+  vec2 q = vec2(dot(rel, side), dot(rel, cross(side, uMoonDir))) / uMoonExtent.xy;
+  float soft = 0.012 + 0.010 * along; // the shadow edge widens with distance
+  vec2 edge = 1.0 - smoothstep(vec2(1.0 - soft), vec2(1.0 + soft), abs(q));
+  vec2 bar = 0.5 - abs(fract((q * 0.5 + 0.5) * vec2(2.0, 4.0)) - 0.5);
+  bar = smoothstep(vec2(0.0), vec2(0.04, 0.06) + soft, bar);
+  return edge.x * edge.y * mix(0.12, 1.0, bar.x * bar.y) * (1.0 - smoothstep(uMoonExtent.z * 0.8, uMoonExtent.z, along));
+}
+`;
+
 // =============================================================================
 // SHARED GLSL LIGHTING, COOK-TORRANCE GGX BRDF & C++20 4-BOUNCE SH GI LIBRARY
 // =============================================================================
@@ -62,6 +83,8 @@ uniform vec3 uGiMax;
 // Revolver muzzle flash: black except for the few hundredths of a second after a shot
 uniform vec3 uMuzzlePos;
 uniform vec3 uMuzzleCol;
+
+${MOON_GLSL}
 
 // Real-Time & Pre-Baked Key-Light Shadow Maps (2 samplers). Both static cube maps share one RGBA8 cube, 16 bits
 // of depth each: RG = Zone A chandelier (slot 0), BA = Zone C parlor pendant (slot 1).
@@ -306,6 +329,11 @@ void evalStudyParlorLights(
   }
   if (uMuzzleCol.r > 0.001) {
     evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uMuzzlePos, uMuzzleCol, 0.05, outDiff, outSpec);
+  }
+  if (uMoonEnabled > 0.001) {
+    float m = moonMask(worldPos + N * 0.01) * uMoonEnabled;
+    // One metre up the ray stands in for the moon: the same direction everywhere, and no falloff.
+    if (m > 0.001) evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, worldPos - uMoonDir, uMoonColor * m * 3.2, 0.0, outDiff, outSpec);
   }
 }
 
@@ -1458,7 +1486,7 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
       uniform vec3 uHandCol;
       uniform float uHandSpot;
       uniform vec3 uHandDir;
-
+${MOON_GLSL}
       in vec2 vUv;
       out vec4 fragColor;
 
@@ -1549,6 +1577,7 @@ export function createVolumetricDustMaterial(sharedUniforms, depthTex) {
           }
 
           accum += scatter * density * stepLen;
+          if (uMoonEnabled > 0.001) accum += uMoonColor * (moonMask(p) * uMoonEnabled * (0.35 + 0.9 * n) * 0.020 * stepLen);
         }
 
         fragColor = vec4(accum, 1.0);
@@ -1885,6 +1914,7 @@ export function createHearthFireMaterial(sharedUniforms) {
     uniforms: { ...sharedUniforms },
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform float uHearthFlicker;
       out vec2 vUv;
       out vec3 vLocalPos;
       void main() {
@@ -1892,6 +1922,7 @@ export function createHearthFireMaterial(sharedUniforms) {
         vLocalPos = position;
         vec3 p = position;
         float h = clamp(p.y + 0.5, 0.0, 1.0);
+        p.y = -0.5 + (p.y + 0.5) * (0.28 + 0.72 * uHearthFlicker); // a starved fire sinks, a surge leaps
         // Turbulent rising convection dance on hearth flame tongues
         p.x += sin(uTime * 9.5 + p.y * 8.0 + modelMatrix[3].x * 11.0) * 0.14 * h * h;
         p.z += cos(uTime * 11.2 + p.y * 7.0 + modelMatrix[3].z * 9.0) * 0.10 * h * h;
@@ -1901,6 +1932,7 @@ export function createHearthFireMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uHearthFlicker;
       in vec2 vUv;
       in vec3 vLocalPos;
       out vec4 fragColor;
@@ -1914,7 +1946,7 @@ export function createHearthFireMaterial(sharedUniforms) {
         vec3 tip  = vec3(0.88, 0.14, 0.01) * 3.8;
         vec3 col = mix(core, mid, smoothstep(0.08, 0.52, h));
         col = mix(col, tip, smoothstep(0.52, 0.96, h));
-        fragColor = vec4(col * alpha, alpha);
+        fragColor = vec4(col * alpha * min(uHearthFlicker, 1.4), alpha);
       }
     `,
   });
@@ -2010,6 +2042,7 @@ export function createEmberBedMaterial(sharedUniforms) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uHearthFlicker;
       in vec3 vLocalPos;
       in vec3 vNormal;
       out vec4 fragColor;
@@ -2019,7 +2052,7 @@ export function createEmberBedMaterial(sharedUniforms) {
         float pulse = 0.78 + 0.22 * sin(uTime * 5.3 + vLocalPos.x * 12.0);
         vec3 ash = vec3(0.025, 0.015, 0.010);
         vec3 coal = mix(vec3(0.95, 0.14, 0.01) * 2.5, vec3(1.0, 0.52, 0.08) * 6.5, glow * pulse);
-        fragColor = vec4(mix(ash, coal, glow), 1.0);
+        fragColor = vec4(mix(ash, coal * (0.45 + 0.55 * uHearthFlicker), glow), 1.0);
       }
     `,
   });

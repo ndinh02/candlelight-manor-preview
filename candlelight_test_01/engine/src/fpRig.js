@@ -91,7 +91,7 @@ const CLIPS = {
     { t: 0, pose: 'gun', arm: {} }, { t: 0.45, pose: 'gun', arm: { p: [-0.05, -0.02, 0], r: [14, 26, 26] } },
     { t: 1.25, pose: 'gun', arm: { p: [-0.05, -0.018, 0], r: [15, 30, 30] } }, { t: 1.8, pose: 'gun', arm: {} }]],
   // Left hand
-  fp_guard_loop: still('palm'),
+  fp_guard_loop: still('palm'), fp_floor_brace: still('palm'),
   fp_shove_parry: [0.65, false, [
     { t: 0, pose: 'rest', arm: { p: [0, -0.20, 0.20] } }, { t: 0.10, pose: 'palm', arm: { p: [0, -0.02, 0.10], r: [6, 0, 0] } },
     { t: 0.18, pose: 'palm', arm: { p: [0, 0.02, -0.10], r: [-4, 0, 0] } }, { t: 0.26, pose: 'palm', arm: { p: [0, 0.02, -0.11], r: [-4, 0, 0] } },

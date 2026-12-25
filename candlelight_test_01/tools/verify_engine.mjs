@@ -210,6 +210,186 @@ const sections = {
     await page.context().close();
   },
 
+  /** The opening: a fresh game wakes on the floor; it can be skipped, plays once, and shortens for reduced motion. */
+  async intro() {
+    const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress')));
+    const cam = (page) => page.evaluate(() => { const p = window.__MANOR__.getPlayer(); return { ...window.__MANOR__.intro(), x: p.x, y: p.y, z: p.z, yaw: p.yaw, posed: p.posed, held: window.__MANOR__.interact().held, left: window.__MANOR__.fpRig.left.root.visible }; });
+    const page = await boot('', { size: [640, 360] });
+    await page.step(1);
+    const down = await cam(page);
+    check('a fresh game starts on the floor of the hall', down.active && Math.abs(down.y - 0.24) < 0.03 && Math.abs(down.x) < 0.01 && Math.abs(down.z + 1.2) < 0.01, down);
+    const path = [];
+    for (let i = 0; i < 14 && (await cam(page)).active; i++) { await page.step(30); const c = await cam(page); path.push(c); await page.shot(`intro-${String(i).padStart(2, '0')}`); }
+    const up = await cam(page), braced = path.filter((c) => c.left).length;
+    check('it stands the player up at 1.60 m in 6 to 7.5 s, candle in hand', !up.active && up.time >= 6 && up.time <= 7.5 && Math.abs(up.y - 1.6) < 0.03 && !up.posed && up.held === 'candle', up);
+    check('the left glove braces on the way', braced >= 4 && !up.left, braced);
+    await page.keyboard.down('KeyW'); await page.step(60); await page.keyboard.up('KeyW');
+    const walked = await cam(page);
+    check('and then the player walks', walked.z < up.z - 0.5, { from: up.z, to: walked.z });
+    check('introSeen is saved', (await saved(page)).introSeen === true);
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
+    check('a reload does not play it again', (await page.evaluate(() => window.__MANOR__.intro())) === null);
+    check('no console errors', !page.problems.length, page.problems);
+    await page.context().close();
+
+    const quick = await boot('');
+    await quick.step(40);
+    await quick.keyboard.press('Escape'); await quick.step(2);
+    const skipped = await cam(quick);
+    check('Esc ends it at once, standing', !skipped.active && Math.abs(skipped.y - 1.6) < 0.05 && (await saved(quick)).introSeen, skipped);
+    await quick.evaluate(() => localStorage.removeItem('manor-progress'));
+    await quick.emulateMedia({ reducedMotion: 'reduce' });
+    await quick.reload();
+    await quick.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
+    await quick.step(1); const still = await cam(quick); await quick.step(55); const after = await cam(quick);
+    check('with reduced motion it is a 0.8 s fade, already standing', still.active && Math.abs(still.y - 1.6) < 0.03 && !after.active && after.time < 0.9, { still, after });
+    await quick.context().close();
+  },
+
+  /** What the house does by itself: each once, saved, and never taking the controls. */
+  async world() {
+    const page = await boot('?capture=1', { size: [640, 360] });
+    const M = (fn, arg) => page.evaluate(fn, arg);
+    const state = () => M(() => window.__MANOR__.worldEventState());
+    const go = (x, z, tx, tz) => M((a) => window.__MANOR__.setCamera(a[0], 1.6, a[1], a[2], 1.6, a[3], 55), [x, z, tx, tz]);
+    const walk = async (n) => { await page.keyboard.down('KeyW'); await page.step(n); await page.keyboard.up('KeyW'); };
+
+    await go(5.2, -9.2, 2, -9.2); await walk(120);
+    check('nothing groans before the drawer is open', !(await state()).seen.EVT_CHAIN_GROAN);
+    await M(() => window.__MANOR__.giveItem('key'));
+    await go(5.2, -9.2, 2, -9.2); await walk(10);
+    let started = 0;
+    await page.keyboard.down('KeyW');
+    for (let i = 0; i < 20 && !started; i++) { await page.step(10); if ((await state()).seen.EVT_CHAIN_GROAN) started = 1; }
+    await page.step(12);
+    const moving = await M(() => window.__MANOR__.getPlayer().speed); await page.keyboard.up('KeyW');
+    const swung = await M(() => { const e = window.__MANOR__.chandelier.opaqueGroup.getObjectByName('chainPivot').children[0].instanceMatrix.array; return e[27 * 16 + 14]; });
+    check('coming back into the hall with the key sways the chain, and the player keeps walking', started && moving > 1 && (await state()).dust, { moving });
+    await M(() => window.__MANOR__.setCamera(1.6, 1.6, -1.6, -0.2, 3.6, -5.7, 60)); await page.shot('world-chain');
+    await page.step(170);
+    const rest = await M(() => { const e = window.__MANOR__.chandelier.opaqueGroup.getObjectByName('chainPivot').children[0].instanceMatrix.array; return e[27 * 16 + 14]; });
+    check('the chain moves a few centimetres and comes to rest', Math.abs(swung - rest) > 0.003 && Math.abs(swung - rest) < 0.06, swung - rest);
+
+    await go(-0.5, -9.2, -4, -9.2); await walk(90);
+    check('no footsteps before the letter', !(await state()).seen.EVT_DOOR_FOOTSTEPS);
+    await M(() => window.dispatchEvent(new CustomEvent('manor:clue', { detail: { id: 'letter', title: 't', text: 'x' } })));
+    await page.step(4);
+    check('near the west door, someone walks behind it', (await state()).seen.EVT_DOOR_FOOTSTEPS && 'EVT_DOOR_FOOTSTEPS' in (await state()).running);
+    await page.shot('world-door');
+
+    await M(() => { window.__MANOR__.setCamera(6.0, 1.4, -7.2, 6, 0.9, -11, 55); window.dispatchEvent(new CustomEvent('manor:give', { detail: { id: 'pick' } })); });
+    const level = [];
+    for (let i = 0; i < 27; i++) { await page.step(10); level.push((await state()).hearth); if (i === 2) await page.shot('world-flare'); if (i === 7) await page.shot('world-ember'); }
+    check('the fire surges to 1.65, falls to 0.32 and comes back', Math.max(...level) > 1.6 && Math.min(...level) < 0.35 && level.at(-1) === 1, level.map((x) => +x.toFixed(2)).join(' '));
+
+    await M(() => { const m = window.__MANOR__; m.setHeld('flashlight'); m.setCamera(4.8, 1.6, -1.0, 6.6, 1.9, -0.095, 55); });
+    let push = 0, dim = 1;
+    for (let i = 0; i < 24; i++) { await page.step(5); push = Math.min(push, await M(() => window.__MANOR__.curtainPush())); dim = Math.min(dim, (await state()).pendant); }
+    check('the revealed portrait stirs the curtain about 8 cm and dims the lamp by a quarter', (await state()).seen.EVT_PORTRAIT_WHISPER && push < -0.06 && push > -0.11 && Math.abs(dim - 0.75) < 0.01, { push, dim });
+
+    check('no moonlight in Wing 1', (await state()).moon === 0 && !(await state()).seen.EVT_MOONLIGHT_THRESHOLD);
+    await M(() => { const m = window.__MANOR__; m.setHeld(null); m.setCamera(2.6, 1.6, -0.9, -1.2, 0.9, -4.2, 60); });
+    await page.step(20); await page.shot('world-moon-off');
+    await M(() => window.__MANOR__.triggerWorldEvent('EVT_MOONLIGHT_THRESHOLD')); await page.step(150); await page.shot('world-moon-on');
+    check('moonlight can be called up', (await state()).moon === 1);
+    await M(() => window.__MANOR__.resetWorldEvent('EVT_MOONLIGHT_THRESHOLD')); await page.step(5);
+    check('and put away without a trace', (await state()).moon === 0 && (await M(() => window.__MANOR__.sharedUniforms.uMoonEnabled.value)) === 0);
+
+    const kept = await M(() => Object.keys(JSON.parse(localStorage.getItem('manor-progress')).worldEvents).sort());
+    check('the four that happened are saved', kept.join() === 'EVT_CHAIN_GROAN,EVT_DOOR_FOOTSTEPS,EVT_HEARTH_FLARE,EVT_PORTRAIT_WHISPER', kept);
+    check('no console errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** The whole escape with the mouse and keyboard, from the letter to the open door. */
+  async playthrough() {
+    const page = await boot('?capture=1', { size: [960, 540] });
+    const M = (fn, arg) => page.evaluate(fn, arg);
+    const puzzle = () => M(() => window.__MANOR__.puzzleState());
+    const target = async (name) => { const t = await M((n) => window.__MANOR__.interact().targets.find((x) => x.name === n)?.center, name); if (!t) throw new Error(`nothing called "${name}" to click`); return t; };
+    /** Looks at a named thing from an offset and clicks it. */
+    const click = async (name, off) => {
+      const c = await target(name);
+      await M(([p, f]) => window.__MANOR__.setCamera(...f, ...p, 45), [c, c.map((x, i) => x + off[i])]);
+      await page.step(2); await page.mouse.move(480, 271); await page.step(4); await page.mouse.move(480, 270); await page.step(8, 30);
+      const seen = await M(() => window.__MANOR__.interact().hovered);
+      await page.mouse.click(480, 270); await page.step(4, 30);
+      return seen;
+    };
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    // A plain mouse click in the middle of the button. Playwright's own click waits for animation frames, and here those only come when stepped.
+    const press = async (name) => {
+      let at = null;
+      for (let i = 0; i < 20 && !at; i++) { // panels fade in on the browser's own clock
+        at = await M((n) => {
+          const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') ?? x.textContent) === n && x.getClientRects().length && getComputedStyle(x).visibility === 'visible');
+          const r = b?.getBoundingClientRect();
+          return r && [r.x + r.width / 2, r.y + r.height / 2];
+        }, name);
+        if (!at) await page.waitForTimeout(100);
+      }
+      if (!at) throw new Error(`no button "${name}" on screen`);
+      await page.waitForTimeout(250);
+      await page.mouse.click(...at); await page.step(2);
+    };
+    const escape = async () => { await page.keyboard.press('Escape'); await page.step(20, 30); };
+    /** Bag, item, Use, then the thing in the room. */
+    const use = async (item, name, off) => {
+      const c = await target(name);
+      await M(([p, f]) => window.__MANOR__.setCamera(...f, ...p, 45), [c, c.map((x, i) => x + off[i])]);
+      await page.keyboard.press('Tab'); await page.step(10, 30);
+      await press('Items'); // with a new note the bag opens on the notes
+      await press(item); await press('Use'); await page.step(10, 30);
+      await page.mouse.move(480, 271); await page.step(4); await page.mouse.move(480, 270); await page.step(8, 30);
+      await page.mouse.click(480, 270); await page.step(10, 30);
+    };
+
+    await click('Sealed letter', [0.25, 0.55, 0.35]);
+    await press('Read'); await press('Take'); await page.step(20, 30);
+    check('the letter is read and taken', (await puzzle()).notes.some((n) => n.id === 'letter') && (await puzzle()).bag.includes('letter'));
+
+    await click('Leaning bust', [0.1, 0.05, 1.2]);
+    await page.step(2, 40, true); // the underside is only looked for in frames that are drawn
+    await page.mouse.move(480, 480); await page.mouse.down();
+    for (let i = 1; i <= 15; i++) await page.mouse.move(480, 480 - i * 16);
+    await page.mouse.up();
+    await page.evaluate(() => { window.__MANOR__.setRenderEnabled(true); window.__step(14, 40); });
+    await press('Take pick'); await escape();
+    check('the bust gives up the pick', (await puzzle()).bag.includes('pick'));
+
+    await use('Brass pick', 'Drawer', [0, 0.08, 1.0]);
+    await page.step(50, 30);
+    check('the pick opens the drawer', (await puzzle()).drawerOpen && (await puzzle()).drawerSlide > 0.05, (await puzzle()).drawerSlide);
+
+    await M(() => window.__MANOR__.giveItem('flashlight'));
+    await M(() => { const m = window.__MANOR__; m.setHeld('flashlight'); m.setCamera(4.8, 1.6, -1.0, 6.6, 1.9, -0.095, 55); });
+    await page.step(90);
+    const note = (await puzzle()).notes.find((n) => n.id === 'portrait-digits');
+    const code = note?.text.match(/(\d) (\d) (\d) (\d)/)?.slice(1).join('');
+    check('the portrait shows four numerals', code === '1147', code);
+    await M(() => window.__MANOR__.setHeld(null));
+
+    await click('Brass box', [0.05, 0.5, 0.45]);
+    check('the dials open', (await puzzle()).dialOpen);
+    await page.keyboard.type('1234'); await page.keyboard.press('Enter'); await page.step(4);
+    check('a wrong number does nothing', !(await puzzle()).boxOpen && (await puzzle()).wrongTries === 1);
+    await page.keyboard.type(code); await page.keyboard.press('Enter'); await page.step(50, 30);
+    check('the painted one opens the box', (await puzzle()).boxOpen && (await puzzle()).keyInRoom);
+
+    await click('Brass key', [0.05, 0.45, 0.35]);
+    await press('Take'); await page.step(20, 30);
+    check('the key is taken', (await puzzle()).bag.includes('key'));
+
+    await use('Brass key', 'Lock', [-0.1, 0.1, -1.1]);
+    await page.step(80, 30); await page.waitForTimeout(2600);
+    const end = await puzzle();
+    check('the key opens the door and the end card comes up', end.doorOpen && end.doorLeafAngle !== 0 && await button('Play again').isVisible(), { open: end.doorOpen, angle: end.doorLeafAngle });
+    await page.shot('playthrough-end');
+    check('no console errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
   /** Every sound file and every impulse response downloads and decodes. */
   async audio() {
     const page = await boot('?capture=1');
@@ -375,7 +555,7 @@ for (const [name, run] of Object.entries(sections)) {
   if (only && !only.includes(name)) continue;
   const t0 = Date.now();
   console.log(`\n== ${name}`);
-  try { await run(); } catch (e) { check(`${name} ran to the end`, false, e.message.split('\n')[0]); }
+  try { await run(); } catch (e) { check(`${name} ran to the end`, false, e.message.split('\n').slice(0, 4).join(' | ')); }
   console.log(`      (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
 await browser.close();

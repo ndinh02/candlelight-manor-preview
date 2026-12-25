@@ -108,6 +108,17 @@
   "sting-spotted": "starter/sting-spotted.wav",
   "sting-safe-room": "starter/sting-safe-room.wav",
   "door-slam-far": "starter/door-slam-far.wav",
+  "chain-groan": "starter/chain-groan.wav",
+  "hearth-flare": "starter/hearth-flare.wav",
+  "door-footstep-wet": [
+    "starter/door-footstep-wet-01.wav",
+    "starter/door-footstep-wet-02.wav",
+    "starter/door-footstep-wet-03.wav"
+  ],
+  "portrait-whisper": "starter/portrait-whisper.wav",
+  "moonlight-wind": "starter/moonlight-wind.wav",
+  "watch-tick": "starter/watch-tick.wav",
+  "door-bolt": "starter/door-bolt.wav",
   "reverbs": {
     "hall": "starter/ir/hall.wav",
     "study": "starter/ir/study.wav",

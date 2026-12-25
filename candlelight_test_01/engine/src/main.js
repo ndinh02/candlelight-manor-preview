@@ -15,7 +15,9 @@ import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
 import { createSound } from './sound.js';
-import { buildDoor } from './puzzleProps.js';
+import { buildDoor, buildWestDoor } from './puzzleProps.js';
+import { createWorldEvents } from './worldEvents.js';
+import { createIntro, INTRO } from './introBeat.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
 import { makeRevealTexture } from './portraitMask.js';
 import { updatePortraitClue, portraitClueState, revealAmount } from './portraitClue.js';
@@ -395,6 +397,11 @@ async function init() {
     uHandDir: { value: new THREE.Vector3(0, 0, -1) },
     uMuzzlePos: { value: new THREE.Vector3() },
     uMuzzleCol: { value: new THREE.Vector3() },
+    uMoonEnabled: { value: 0 },
+    uMoonColor: { value: new THREE.Vector3(0.62, 0.76, 1.0) }, // 7000 K
+    uMoonDir: { value: new THREE.Vector3(0.62, -0.74, 0).normalize() },
+    uMoonOrigin: { value: new THREE.Vector3() },
+    uMoonExtent: { value: new THREE.Vector3(1, 1, 1) },
     uVplPos: { value: new THREE.Vector3() },
     uVplNormal: { value: new THREE.Vector3(0, 1, 0) },
     uVplCol: { value: new THREE.Vector3() },
@@ -631,7 +638,8 @@ async function init() {
 
   opaqueScene.add(buildGrandChamber(materials));
 
-  const { opaqueGroup, flameGroup, crystalGroup } = buildCollapsedChandelier(spec, materials);
+  const chandelier = buildCollapsedChandelier(spec, materials);
+  const { opaqueGroup, flameGroup, crystalGroup } = chandelier;
   opaqueScene.add(opaqueGroup);
   flameScene.add(flameGroup);
   crystalScene.add(crystalGroup);
@@ -738,7 +746,8 @@ async function init() {
   let bag = null;
   let puzzle = null;
   // Anything that takes over the screen and keys: the bag, or the brass box's dial panel.
-  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal();
+  let intro = null, events = null;
+  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active();
   const sound = createSound();
   let giEnabled = true;
   let re4Mood = true;
@@ -1004,6 +1013,11 @@ async function init() {
     // macOS never sends keyup for keys that are held while Cmd is down.
     if (e.key === 'Meta') { keys.clear(); return; }
     if (e.metaKey || e.target.closest?.('select')) return;
+    if (intro?.active()) {
+      if (e.code === 'Escape' || e.code === 'Space') { e.preventDefault(); intro.skip(); }
+      else if (/^Key[WASD]$/.test(e.code)) keys.add(e.code); // held through the end of the opening, it walks
+      return;
+    }
     if (isCtrlKey(e)) { ctrlHeld = true; return; }  // hold Ctrl to crouch
     if (e.altKey) { altChord(e); return; }
     if (e.ctrlKey) {                                // Ctrl+letter stays the browser's; Ctrl+WASD still walks, crouched
@@ -1340,6 +1354,21 @@ async function init() {
     progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); },
   });
   hpNorm = combat.hp() / MAX_HP;
+
+  const westDoor = buildWestDoor(materials);
+  opaqueScene.add(westDoor.group);
+  Object.defineProperty(westDoor.leaf.userData, 'examine', {
+    configurable: true, writable: true,
+    value: {
+      name: 'West door', verb: 'Inspect', targetId: 'west-door', text: '', view: { yaw: 0.4, pitch: 0.2 },
+      activate() { sound.play('door-locked', { pos: [-3.7, 1.1, -9.2] }); bag.toast('Locked. No light under it.', 3600); return true; },
+    },
+  });
+  westDoor.group.updateWorldMatrix(true, true);
+  interact.addTarget(westDoor.leaf);
+  events = createWorldEvents({
+    progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor, impulseCurtain: studyParlor.impulseCurtain,
+  });
   actionHandlers.reload = () => combat.reload();
   actionHandlers.shove_parry = () => combat.shove();
 
@@ -1421,6 +1450,12 @@ async function init() {
   window.__MANOR__.setTension = (t, hp = 1) => { tension = feel.clamp(t, 0, 1); hpNorm = feel.clamp(hp, 0, 1); pushTension(); };
   window.__MANOR__.setAds = (on) => { aimHeld = !!on; };
   window.__MANOR__.combat = combat;
+  window.__MANOR__.triggerWorldEvent = events.trigger;
+  window.__MANOR__.resetWorldEvent = events.reset;
+  window.__MANOR__.worldEventState = events.state;
+  window.__MANOR__.chandelier = chandelier;
+  window.__MANOR__.curtainPush = studyParlor.curtainPush;
+  window.__MANOR__.intro = () => (intro ? { active: intro.active(), time: intro.time() } : null);
   window.__MANOR__.fpRig = rig;
   window.__MANOR__.getBullseyeGlareState = combat.getBullseyeGlareState;
   window.__MANOR__.onAction = (name, fn) => { if (fn) actionHandlers[name] = fn; else delete actionHandlers[name]; };
@@ -1477,6 +1512,26 @@ async function init() {
     }
   }
   applyViewpoint(0);
+  /** Stands the player up where the opening leaves them, looking down the hall, candle in hand. */
+  function endIntro() {
+    const [x, z] = walkMap.nearestStand(...INTRO.at);
+    Object.assign(player, { x, y: physics.groundHeight(x, 0, z) ?? 0, z, eye: eyeHeight, vx: 0, vz: 0, offX: INTRO.at[0] - x, offZ: INTRO.at[1] - z, strafeRoll: 0 });
+    yaw = pitch = 0;
+    vm.reset = true;
+    progress.introSeen = true;
+    puzzle.save();
+    if (bag.ids().includes('candle')) setHeld('candle');
+  }
+  if (!progress.introSeen && !captureMode && !query.has('skipIntro')) {
+    posed = false;
+    setHeld(null);
+    camera.fov = walkFov;
+    camera.updateProjectionMatrix();
+    [player.x, player.z] = walkMap.nearestStand(...INTRO.at);
+    yaw = pitch = 0;
+    intro = createIntro({ camera, rig, sound, reduced: reduceMotionMQ.matches, eye: eyeHeight, onEnd: endIntro });
+    updateHUD();
+  }
   document.getElementById('loading-overlay')?.classList.add('done');
 
   // =========================================================================
@@ -1880,10 +1935,17 @@ async function init() {
     player.isAiming = combat.isAiming();
     const stance = updateLocomotion(dt, locoInput);
     updatePose(dt, stance, locoInput.ix);
+    if (intro?.active()) intro.update(clockDt);
     camera.updateMatrixWorld();
     updateAudioListener();
     puzzle.update(dt);
     interact.update(dt, keys);
+    const live = !posed && !freeCam;
+    const mood = events.update(dt, {
+      player: { room: roomNow, x: live ? player.x : camera.position.x, z: live ? player.z : camera.position.z, walking: live && !intro?.active() },
+      busy: interact.isExamining(), hasKey: bag.ids().includes('key'), reveal: portraitClueState().reveal,
+    });
+    compositeMat.uniforms.uExposure.value = exposure * mood.exposure;
 
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);
@@ -1899,12 +1961,15 @@ async function init() {
 
     // Animate Zone B & Zone C lights + live 4-bounce dynamic hearth fire GI channel!
     const hearthWave = 1.0 + 0.14 * Math.sin(t * 8.4 + 0.7) + 0.09 * Math.sin(t * 17.3 + 2.1) + 0.05 * Math.cos(t * 25.1);
-    sharedUniforms.uHearthFlicker.value = hearthWave;
+    sharedUniforms.uHearthFlicker.value = hearthWave * mood.hearth;
     for (let i = 0; i < NUM_STUDY_LIGHTS; i++) {
       const def = studyLightDefs[i];
       let fl = 1.0;
       if (def.kind === 'hearth') {
         fl = 1.0 + 0.16 * Math.sin(t * 9.2 + def.phase) + 0.11 * Math.sin(t * 19.6 + def.phase * 1.9);
+        fl *= mood.hearth;
+      } else if (def.kind === 'pendant') {
+        fl = mood.pendant;
       } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
         fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
       }
@@ -1914,6 +1979,7 @@ async function init() {
     // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.
     updateViewmodel(dt, t);
     combat.late();
+    intro?.poseHand();
     testMixer?.update(dt);
     updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt, shutterClosed: combat.hood().amount < 0.5 });
 
