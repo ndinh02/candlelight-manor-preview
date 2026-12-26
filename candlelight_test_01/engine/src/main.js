@@ -8,6 +8,7 @@ import { createRoomPMREMBaker } from './pmremBaker.js';
 import { createPhysics, matterOf } from './physics.js';
 import * as feel from './feel.js';
 import { createPanel } from './panel.js';
+import { createResolutionGovernor } from './resolution.js';
 import { buildItems, buildFlashlight, flashlightFromModel, buildLantern, LANTERN_FLAME_Y, BULLSEYE_LENS } from './items.js';
 import { createFpRig } from './fpRig.js';
 import { createCombat } from './combat.js';
@@ -235,6 +236,10 @@ function computeDynamicHandheldVPL(portals, handPos, camDir, handFlux) {
   return _vplOut;
 }
 
+const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const remember = (key, v) => { try { localStorage.setItem(key, String(v)); } catch { /* private window */ } };
+
 async function init() {
   const statusEl = document.getElementById('loading-status');
   const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
@@ -256,6 +261,9 @@ async function init() {
 
   const gl = renderer.getContext();
   const hasColorFloat = !!gl.getExtension('EXT_color_buffer_float');
+  const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
+  const softwareGL = !!gpuInfo && /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL));
+  if (softwareGL) console.info('[Engine] The browser is drawing without the graphics card. Turn on hardware acceleration in its settings.');
   console.log('[Engine] WebGL2 extensions:', { hasColorFloat });
 
   setStatus('Loading Shared Scene Spec & C++20 4-Bounce Multi-Room GI Volumes...');
@@ -368,6 +376,7 @@ async function init() {
 
   const sharedUniforms = {
     uTime: { value: 0 },
+    uCandlesNear: { value: 1 }, // 0 when the hall's 32 flames cannot reach anything in sight
     uEnvCube: { value: null }, uEnvEye: { value: new THREE.Vector3() }, uEnvMin: { value: new THREE.Vector3() }, uEnvMax: { value: new THREE.Vector3() }, // pmremBaker.js
     uEnvMix: { value: 0 }, uEnvGain: { value: 1 },
     uGiEnabled: { value: 1.0 },
@@ -426,6 +435,7 @@ async function init() {
   const dpr = renderer.getPixelRatio();
   let rtW = Math.floor(width * dpr);
   let rtH = Math.floor(height * dpr);
+  let pictureScale = 1;
 
   const rtOpts = {
     type: THREE.HalfFloatType,
@@ -840,7 +850,9 @@ async function init() {
   let freeCam = false;
   const reduceMotionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduceMotion = reduceMotionMQ.matches;
-  let headBob = !reduceMotion;
+  // How much of the walking and breathing motion reaches the camera, 0..1. The full amount makes some people ill.
+  const HEAD_MOTION = 0.25;
+  let headBob = reduceMotion ? 0 : clamp01(recall('manor-head-motion') ?? HEAD_MOTION);
   let eyeHeight = 1.6;
   let walkFov = 55;
   // The body. `stridePhi` is the one stride clock: π per footstep, advanced only by ground actually covered, so the
@@ -1131,16 +1143,12 @@ async function init() {
   });
   window.addEventListener('blur', () => { keys.clear(); ctrlHeld = false; aimHeld = false; });
 
-  window.addEventListener('resize', () => {
-    width = window.innerWidth;
-    height = window.innerHeight;
-    renderer.setSize(width, height);
-    rtW = Math.floor(width * dpr);
-    rtH = Math.floor(height * dpr);
+  /** Sizes everything the 3D picture passes through. `pictureScale` (resolution.js) is its share of the canvas. */
+  function sizeTargets() {
+    rtW = Math.max(2, Math.floor(width * dpr * pictureScale));
+    rtH = Math.max(2, Math.floor(height * dpr * pictureScale));
     const halfW = Math.max(1, rtW >> 1);
     const halfH = Math.max(1, rtH >> 1);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
     opaqueHDR.setSize(rtW, rtH);
     refractionRT.setSize(rtW, rtH);
     volumetricRT.setSize(halfW, halfH);
@@ -1150,9 +1158,21 @@ async function init() {
     ssaoRT.setSize(halfW, halfH);
     ssaoBlurRT.setSize(halfW, halfH);
     gtaoMat.uniforms.uResolution.value.set(halfW, halfH);
-    materials.nightSky.uniforms.uSkyMoonDir.value.set(...spec.zone_h_lights.moon_glass.dir).normalize();
-  materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
+    materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
     compositeMat.uniforms.uResolution.value.set(rtW, rtH);
+  }
+  window.addEventListener('resize', () => {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    renderer.setSize(width, height);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    sizeTargets();
+  });
+  // Screenshots and tests always get the full picture.
+  const governor = createResolutionGovernor({
+    pixels: rtW * rtH, auto: !captureMode, saved: Number(recall('manor-picture-scale')) || null,
+    apply: (v) => { pictureScale = v; sizeTargets(); if (!captureMode) remember('manor-picture-scale', v); },
   });
 
   // Expose deterministic inspection API for visual audit
@@ -1183,6 +1203,7 @@ async function init() {
       document.getElementById('hud')?.classList.toggle('hidden', !show);
     },
     setPaused: (p) => { paused = !!p; },
+    pictureScale: (v) => { if (v !== undefined) governor.choose(v); return pictureScale; },
     getPerfStats: () => ({
       calls: frameCalls,
       triangles: frameTris,
@@ -1404,6 +1425,14 @@ async function init() {
     ...spec.zone_h_lights.sconces.map((l) => ['zone_h', ...l.pos, 0.14]),
     ...spec.zone_i_lights.votives.map((l) => ['zone_i', ...l.pos, 0.42]), ['zone_i', ...spec.zone_i_lights.ledger_lamp.pos, 0.35],
   ];
+  /** Lamps that no pixel in sight can receive are switched off for the shaders, which then skip them at once. */
+  const lampRegion = studyLightDefs.map((d) => regionAt(d.pos[0], d.pos[2])), lampOn = studyLightDefs.map(() => true);
+  function pickLamps() {
+    const near = new Set([...portals.visible].map((id) => REGION[id]));
+    for (const p of portals.portals.values()) if (p.open >= 0.004 && p.rooms.some((id) => portals.visible.has(id))) for (const id of p.rooms) near.add(REGION[id]);
+    lampRegion.forEach((r, i) => { lampOn[i] = near.has(r); });
+    sharedUniforms.uCandlesNear.value = near.has(0) ? 1 : 0;
+  }
   function placeLightPools() {
     const near = LIGHT_POOLS.filter(([id]) => portals.visible.has(id)).sort((a, b) => portals.depthOf.get(a[0]) - portals.depthOf.get(b[0]));
     sharedUniforms.uVolCenter.value.forEach((v, i) => (near[i] ? v.set(...near[i].slice(1)) : v.set(0, 0, 0, 0)));
@@ -1428,6 +1457,21 @@ async function init() {
   for (const o of ownThings) if (o !== hallDoor.group && o !== opaqueGroup && o !== cabinetDoors) batchStatic(o, { skip: (k) => k === mold.near || k === mold.key || mold.pins.includes(k) || wing3Parts.has(k) });
   for (const o of wing3Parts) batchModel(o);
   for (const o of [mold.near, mold.far, mold.key, hallDoor.leaf, hallDoor.lock, hallDoor.knocker]) batchModel(o);
+
+  // The rooms' big static meshes are drawn first as depth alone, so that lighting is worked out once per pixel and not
+  // again for every wall behind a bookcase. They are pushed back a hair, because their own shaders round differently.
+  const depthScene = new THREE.Scene(), depthProxies = [];
+  const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+  opaqueScene.updateMatrixWorld(true);
+  for (const o of opaqueScene.children) {
+    if (!o.name.startsWith('batch:') || !o.material.isMeshPhysicalMaterial || o.material.transparent || o.material.side !== THREE.FrontSide) continue;
+    const proxy = new THREE.Mesh(o.geometry, depthMat);
+    proxy.matrixAutoUpdate = false;
+    proxy.matrix.copy(o.matrixWorld);
+    depthScene.add(proxy);
+    depthProxies.push([proxy, o]);
+  }
+  const depthFirst = query.get('depthfirst') !== '0';
 
   // Doors are hung after that: they are left out of the walk map, so it knows the rooms behind them.
   const doors = buildDoors(spec, materials, wing3Rooms ? buildWing3Doors(spec, materials, studyParlor) : null);
@@ -1586,7 +1630,7 @@ async function init() {
   const DEFAULTS = {
     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
     re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
-    fov: 55, eyeHeight: 1.6, headBob: !reduceMotion, freeCam: false, hints: true, inspector: false,
+    fov: 55, eyeHeight: 1.6, headBob: reduceMotion ? 0 : HEAD_MOTION, autoSharp: true, freeCam: false, hints: true, inspector: false,
   };
   const setters = {
     exposure: setExposure,
@@ -1603,7 +1647,9 @@ async function init() {
     debugPass: setDebugPass,
     fov: (v) => { walkFov = v; camera.fov = v; camera.updateProjectionMatrix(); },
     eyeHeight: (v) => { eyeHeight = v; },
-    headBob: (v) => { headBob = !!v; },
+    headBob: (v) => { headBob = clamp01(v); remember('manor-head-motion', headBob); },
+    autoSharp: (v) => governor.choose(v ? true : pictureScale),
+    sharpness: (v) => governor.choose(v),
     freeCam: (v) => { freeCam = !!v; posed = true; },
     hints: (v) => interact.setHints(v),
     inspector: (v) => setInspector(!!v),
@@ -1619,7 +1665,7 @@ async function init() {
       handheld: held === 'candle', handBrightness: handScale,
       hints: interact.getHints(), soundOn: sound.getEnabled(), volume: sound.getVolume(), re4: re4Mood, post: postEnabled, ao: aoEnabled,
       shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
-      eyeHeight, headBob, freeCam, viewpoint: posed ? activeViewpoint : -1, inspector: !gameplayMode,
+      eyeHeight, headBob, autoSharp: governor.auto(), sharpness: pictureScale, freeCam, viewpoint: posed ? activeViewpoint : -1, inspector: !gameplayMode,
     }),
     set: (key, value) => { setters[key](value); updateHUD(); },
     goTo: applyViewpoint,
@@ -1788,6 +1834,24 @@ async function init() {
     standAt(-9.7, -2.8, Math.PI);
     if (bag.ids().includes('candle')) setHeld('candle');
   }
+  // Everything is drawn once, very small, behind the loading screen. Otherwise each room stops the game when it first comes
+  // into view, while the browser compiles its shaders and sends its textures and shapes to the graphics card.
+  if (query.has('warm') || !captureMode) {
+    setStatus('Lighting the candles...');
+    renderer.setRenderTarget(opaqueHDR);
+    const everything = [opaqueScene, flameScene, crystalScene, motesScene, contactShadowScene, viewmodelScene];
+    const eye = camera.clone(false), unculled = [];
+    eye.layers.enableAll();
+    await Promise.race([Promise.all(everything.map((s) => renderer.compileAsync(s, eye))).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+    for (const s of everything) s.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; unculled.push(o); } });
+    opaqueHDR.viewport.set(0, 0, 32, 32);
+    renderer.setRenderTarget(opaqueHDR);
+    renderer.clear(true, true, false);
+    for (const s of everything) renderer.render(s, eye);
+    opaqueHDR.viewport.set(0, 0, rtW, rtH);
+    renderer.setRenderTarget(null);
+    for (const o of unculled) o.frustumCulled = true;
+  }
   document.getElementById('loading-overlay')?.classList.add('done');
 
   // =========================================================================
@@ -1808,7 +1872,8 @@ async function init() {
   const locoInput = { ix: 0 }; // filled by updateLocomotion each frame (strafe input, for the lean)
   let lastExertion = 0;
   // Head bob off, or the OS asking for reduced motion, silences every camera offset. The stride phase keeps running either way.
-  const bobOn = () => headBob && !reduceMotionMQ.matches;
+  const headMotion = () => (reduceMotionMQ.matches ? 0 : headBob);
+  const bobOn = () => headMotion() > 0;
 
   function playFootstep(kind, left, surface, gainMul) {
     sound.play(`footstep-${surface}${kind === 'walk' ? '' : `-${kind}`}`, {
@@ -1970,7 +2035,7 @@ async function init() {
   /** Places the camera: body position plus the four bob axes, the strafe lean, breathing and the quick-turn bank. */
   function updatePose(dt, st, ix) {
     let pitchOffset = 0;
-    let roll = quickTurn.roll;
+    let roll = quickTurn.roll * headMotion();
     if (st) {
       const family = player.crouching ? 'crouch' : st.key === 'jog' ? 'jog' : 'walk';
       const m = feel.BOB[family];
@@ -1983,12 +2048,13 @@ async function init() {
       bob.amp += (feel.clamp(player.speed / st.fwd, 0, feel.AMP_MAX) - bob.amp) * k;
 
       // Reduced motion / "Head bob" off silences every camera offset below. The stride phase itself keeps running.
-      const on = bobOn() ? 1 : 0;
+      // Tilting upsets the stomach far more than moving does, so it fades twice as fast.
+      const on = headMotion(), tilt = on * on;
       feel.bobCurves(player.stridePhi, bobShape);
       bob.y = bobShape.y * bob.My * bob.amp * on;
       bob.x = bobShape.x * bob.Mx * bob.amp * on;
-      bob.roll = bobShape.roll * bob.Mroll * bob.amp * on;
-      bob.pitch = bobShape.pitch * bob.Mpitch * bob.amp * on;
+      bob.roll = bobShape.roll * bob.Mroll * bob.amp * tilt;
+      bob.pitch = bobShape.pitch * bob.Mpitch * bob.amp * tilt;
       feel.stepHeelSpring(heel, dt);
 
       const lean = player.isAiming ? 0.006 : st.key === 'jog' ? 0.028 : 0.016;
@@ -2008,7 +2074,7 @@ async function init() {
         player.z + player.offZ - sinY * bob.x
       );
       pitchOffset = bob.pitch + bob.breathPitch;
-      roll += bob.roll + player.strafeRoll * on;
+      roll += bob.roll + player.strafeRoll * tilt;
     } else {
       // Posed (a viewpoint) or free camera: the picture is exactly what was asked for.
       player.strafeRoll = 0;
@@ -2097,7 +2163,7 @@ async function init() {
     const handRight = Math.min(0.41, HAND_NDC_X * halfW * handDist);
     const handDown = HAND_NDC_Y * halfH * handDist;
     // Stride sway and a little idle drift. With head bob off only a faint 0.2x of the drift is left.
-    const idle = bobOn() ? 1 : 0.2, on = bobOn() ? 1 : 0;
+    const on = bobOn() ? 0.3 + 0.7 * headMotion() : 0, idle = Math.max(0.2, on);
     const swayX = Math.sin(player.stridePhi) * 0.012 * bob.amp * on + Math.sin(t * 1.4) * 0.004 * idle;
     // 0.010 is the old standstill lift of the held light (|cos| of a stopped walk cycle); it keeps the rest framing as it was.
     const swayY = 0.010 - bobShape.y * 0.006 * bob.amp * on + Math.cos(t * 1.9) * 0.003 * idle;
@@ -2178,6 +2244,7 @@ async function init() {
     if (paused) return;
     requestAnimationFrame(animate);
     const rawDtMs = Math.max(0.0, now - prevTime);
+    if (!document.hidden) governor.frame(rawDtMs);
     if (rawDtMs > 0.0 && rawDtMs < 500.0) {
       lastFrameMs = lastFrameMs * 0.9 + rawDtMs * 0.1;
     }
@@ -2185,10 +2252,10 @@ async function init() {
     prevTime = now;
     const t = now * 0.001;
 
-    fpsAccum += clockDt;
+    fpsAccum += rawDtMs * 0.001; // real time: the game clock never takes more than 0.05 s a frame
     fpsFrames++;
     if (fpsAccum >= 0.5 && fpsEl) {
-      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS${softwareGL ? ' · no graphics card' : ` · ${Math.round(pictureScale * 100)}% sharp`}`;
       fpsAccum = 0;
       fpsFrames = 0;
     }
@@ -2206,6 +2273,7 @@ async function init() {
     if (intro?.active()) intro.update(clockDt);
     camera.updateMatrixWorld();
     if (portals.update(camera)) cullStale = 2;
+    pickLamps();
     if (portals.room() !== giRoom) { giRoom = portals.room(); gi.follow(giRoom, portals).catch(() => {}); }
     updateAudioListener();
     puzzle.update(dt);
@@ -2253,6 +2321,7 @@ async function init() {
     sharedUniforms.uHearthFlicker.value = hearthWave * mood.hearth;
     for (let i = 0; i < NUM_STUDY_LIGHTS; i++) {
       const def = studyLightDefs[i];
+      if (!lampOn[i]) { studyColArr[i].set(0, 0, 0); continue; }
       let fl = 1.0;
       if (def.kind === 'hearth') {
         fl = 1.0 + 0.16 * Math.sin(t * 9.2 + def.phase) + 0.11 * Math.sin(t * 19.6 + def.phase * 1.9);
@@ -2325,6 +2394,10 @@ async function init() {
     renderer.setRenderTarget(opaqueHDR);
     renderer.setClearColor(0x000000, 1);
     renderer.clear(true, true, false);
+    if (depthFirst) {
+      for (const [proxy, mesh] of depthProxies) { proxy.layers.mask = mesh.layers.mask; proxy.visible = mesh.visible; }
+      renderer.render(depthScene, camera); accumInfo();
+    }
     renderer.render(opaqueScene, camera); accumInfo();
     if (contactEnabled && debugPass < 4) {
       renderer.render(contactShadowScene, camera); accumInfo();

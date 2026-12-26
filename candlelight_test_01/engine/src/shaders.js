@@ -118,6 +118,7 @@ uniform int uDebugPass;
 uniform vec3 uCameraPos;
 
 // 32 spatially representative Zone A chandelier candle emitters (with live convection flicker)
+uniform float uCandlesNear;
 uniform vec3 uCandlePos[NUM_CANDLES];
 uniform vec3 uCandleCol[NUM_CANDLES];
 
@@ -327,10 +328,12 @@ void evalPointBRDF(
   vec3 lightPos, vec3 lightFlux, float softRadius2,
   inout vec3 outDiff, inout vec3 outSpec
 ) {
+  if (lightFlux.r <= 0.0) return; // a lamp switched off for this view
+  vec3 Lvec = lightPos - worldPos;
+  if (dot(N, Lvec) <= 0.0) return;
   float vis = doorwayVisibility(worldPos, lightPos);
   if (vis <= 0.001) return;
 
-  vec3 Lvec = lightPos - worldPos;
   float dist2 = dot(Lvec, Lvec);
   float invDist = inversesqrt(dist2 + 1e-5);
   vec3 L = Lvec * invDist;
@@ -470,10 +473,13 @@ vec3 multiScatter(vec3 F0, float NoV, float rough) {
   return 1.0 + F0 * (1.0 / clamp(dfg.x + dfg.y, 0.08, 1.0) - 1.0);
 }
 /** broad: the reflection the baked GI gives, already weighted; it stands in outside the room the player is in. */
+float roomReflectionWeight(vec3 P) {
+  vec3 off = max(uEnvMin - P, P - uEnvMax);
+  return uEnvMix * (1.0 - smoothstep(0.12, 0.37, max(off.x, max(off.y, off.z))));
+}
 vec3 roomReflection(vec3 P, vec3 N, vec3 V, float rough, vec3 F0, vec3 irrad, float ao, vec3 broad) {
   if (uEnvMix < 0.004) return broad;
-  vec3 off = max(uEnvMin - P, P - uEnvMax);
-  float w = uEnvMix * (1.0 - smoothstep(0.12, 0.37, max(off.x, max(off.y, off.z))));
+  float w = roomReflectionWeight(P);
   if (w < 0.004) return broad;
   float NoV = max(dot(N, V), 0.0);
   vec2 dfg = envDFGApprox(NoV, rough);
@@ -707,7 +713,7 @@ void manorRoomDirect(
 ) {
   vec3 d = vec3(0.0), s = vec3(0.0);
   int here = regionOf(P);
-  if (here == 0 || here == 1 || (here == 2 && uPortalOpen[1] > 0.004) || (here == 5 && uPortalOpen[6] > 0.004)) for (int i = 0; i < NUM_CANDLES; i++) {
+  if (uCandlesNear > 0.5 && (here == 0 || (here == 1 && uPortalOpen[0] > 0.004) || (here == 2 && uPortalOpen[1] > 0.004) || (here == 5 && uPortalOpen[6] > 0.004))) for (int i = 0; i < NUM_CANDLES; i++) {
     evalPointBRDF(P, N, V, albedo, rough, metal, F0, uCandlePos[i], uCandleCol[i], softR2, d, s);
   }
   diff += d * chShadow;
@@ -801,7 +807,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
 
           // 2. Baked 4-bounce GI (toggle: G), diffuse plus a broad warm reflection
           vec3 giIrrad = sampleMultiBounceGI(P, N);
-          vec3 giRefl = sampleMultiBounceGI(P, reflect(-V, N));
+          vec3 giRefl = roomReflectionWeight(P) > 0.999 ? vec3(0.0) : sampleMultiBounceGI(P, reflect(-V, N)); // the reflection cube covers it
           vec3 giF = F_Schlick(NoV, F0);
           vec3 giDiffuse = (1.0 - giF) * (1.0 - metal) * albedo / PI * giIrrad * ao;
           float giGloss = (1.0 - rough) * (1.0 - rough) * 0.28;
@@ -1797,7 +1803,7 @@ ${MOON_GLSL}
         float maxDist = min(length(rayVec), 14.0);
         vec3 rayDir = rayVec / max(length(rayVec), 1e-4);
 
-        const int STEPS = 20;
+        const int STEPS = 12;
         float stepLen = maxDist / float(STEPS);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
@@ -1814,9 +1820,10 @@ ${MOON_GLSL}
 
           vec3 scatter = vec3(0.0);
           for (int k = 0; k < 8; k++) {
-            if (uVolCenter[k].w <= 0.0 || doorwayVisibility(p, uVolCenter[k].xyz) < 0.02) continue;
+            if (uVolCenter[k].w <= 0.0) continue;
             vec3 toL = uVolCenter[k].xyz - p;
             float d2 = dot(toL, toL);
+            if (d2 > 90.0 * uVolCenter[k].w || doorwayVisibility(p, uVolCenter[k].xyz) < 0.02) continue; // too far off to show
             vec3 L = toL * inversesqrt(d2 + 1e-4);
             float ph = phaseHG(dot(rayDir, L), 0.65);
             scatter += fireDustColor * (uVolCenter[k].w * ph / (d2 + 0.28));
@@ -2093,7 +2100,7 @@ export function createAgxCompositeMaterial() {
         vec3 vol = texture(uVolumetricTex, vUv).rgb;
         vec3 bloomTight = texture(uBloomTexA, vUv).rgb;
         vec3 bloomWide = texture(uBloomTexB, vUv).rgb;
-        vec3 star = crystalStarGlare(vUv);
+        vec3 star = max(bloomWide.r, bloomTight.r) > 0.03 ? crystalStarGlare(vUv) : vec3(0.0); // 24 reads, for bright spots only
 
         // Render-Pass Inspector bypasses tone mapping for technical maps
         if (uDebugPass == 4 || uDebugPass == 5 || uDebugPass == 6 || uDebugPass == 7 || uDebugPass == 10) {

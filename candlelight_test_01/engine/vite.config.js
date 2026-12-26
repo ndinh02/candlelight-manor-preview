@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import sharp from 'sharp';
 
 const ENGINE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(ENGINE, '..'); // candlelight_test_01/
@@ -25,6 +26,20 @@ const MIME = {
 // Height maps are 13 MB and only the two raw shaders that read one (ormolu, beeswax) load theirs.
 const USED_HEIGHTS = /^(patinated_antique_brass|patinated_dark_bronze|baroque_ormolu_texture|melted_beeswax_texture)_height\./;
 
+/**
+ * The raw maps are 80 MB. dist/ gets small copies, less than half of that, and the built code asks for those by name.
+ * Normals stay in full-resolution colour (JPEG 4:4:4), because WebP halves the colour detail that holds their direction.
+ */
+const SMALL = [
+  [/^normal\/.*_normal\.png$/, '.jpg', (im) => im.removeAlpha().jpeg({ quality: 88, chromaSubsampling: '4:4:4', mozjpeg: true })],
+  [/^albedo\/.*\.jpg$/, '.webp', (im) => im.webp({ quality: 88 })],
+  [/^(ao|roughness|height)\/.*\.png$/, '.webp', (im) => im.webp({ quality: 85 })],
+];
+const smallNames = (code) => code
+  .replace(/_normal\.png/g, '_normal.jpg')
+  .replace(/_(ao|roughness|height)\.png/g, '_$1.webp')
+  .replace(/(albedo\/[\w${}]+)\.jpg/g, '$1.webp');
+
 /** Files that stay out of dist/: docs, authoring sources, unread height maps. `rel` is mount-relative, "/"-separated. */
 function shipped(mount, rel) {
   const base = path.posix.basename(rel);
@@ -34,8 +49,9 @@ function shipped(mount, rel) {
   return true;
 }
 
-function copyMount(mount, from) {
+async function copyMount(mount, from) {
   if (!fs.existsSync(from)) return;
+  const jobs = [];
   for (const entry of fs.readdirSync(from, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const src = path.join(entry.parentPath ?? entry.path, entry.name);
@@ -43,8 +59,11 @@ function copyMount(mount, from) {
     if (!shipped(mount, rel)) continue;
     const dst = path.join(DIST, mount, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
+    const small = mount === '/textures' && SMALL.find(([name]) => name.test(rel));
+    if (small) jobs.push(small[2](sharp(src)).toFile(dst.replace(/\.\w+$/, small[1])));
+    else fs.copyFileSync(src, dst);
   }
+  await Promise.all(jobs);
 }
 
 /** Serves the mounts with the right MIME types, byte ranges and honest 404s, and keeps the old /engine/ URLs alive. */
@@ -117,8 +136,9 @@ function manorAssets() {
     configurePreviewServer(server) {
       server.middlewares.use(mountMiddleware(Object.fromEntries(Object.keys(MOUNTS).map((m) => [m, path.join(DIST, m)]))));
     },
-    closeBundle() {
-      for (const [mount, from] of Object.entries(MOUNTS)) copyMount(mount, from);
+    renderChunk: (code) => ({ code: smallNames(code), map: null }),
+    async closeBundle() {
+      for (const [mount, from] of Object.entries(MOUNTS)) await copyMount(mount, from);
     },
   };
 }
