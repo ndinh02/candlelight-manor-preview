@@ -321,12 +321,67 @@ export function assemble(BONES, geometry, materials, name) {
   return { root, bones, mesh };
 }
 
+const glbMergeCache = new WeakMap();
+
 /** A loaded file cloned as an independent animated body sharing geometry and materials, or null. */
 export function fromFile(file, prefix, opts = {}) {
   if (!file || !file.animations.length || !file.scene.getObjectByName('head')) return null;
+  const { meshName = null, extraZonesFactory = null, onAttach = null, ...wrapOpts } = opts;
   const cloned = cloneSkeleton(file.scene);
-  cloned.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
   const root = new THREE.Group();
   root.add(cloned);
-  return wrap({ root, bone: (n) => root.getObjectByName(n), animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, ...opts });
+
+  // If GLTFLoader split a multi-material mesh into sibling SkinnedMeshes, merge once (cached)
+  // into a single multi-material SkinnedMesh named `meshName` so verify/ray checks resolve cleanly.
+  const skinned = [];
+  cloned.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
+  if (skinned.length > 1) {
+    let cached = glbMergeCache.get(file);
+    if (!cached) {
+      const orig = [];
+      file.scene.traverse((o) => { if (o.isSkinnedMesh) orig.push(o); });
+      const geos = orig.map((m) => m.geometry);
+      const merged = mergeGeometries(geos, true);
+      if (merged) {
+        const refSkel = orig[0].skeleton;
+        cached = {
+          geo: merged,
+          materials: orig.map((m) => m.material),
+          jointNames: refSkel.bones.map((b) => b.name),
+          inverses: refSkel.boneInverses.map((inv) => inv.clone()),
+          parentName: orig[0].parent?.name ?? null,
+        };
+        glbMergeCache.set(file, cached);
+      }
+    }
+    if (cached) {
+      const container = skinned[0].parent;
+      for (const m of skinned) m.removeFromParent();
+      if (meshName && container && container.name === meshName) container.name = `${meshName}_grp`;
+      const combined = new THREE.SkinnedMesh(cached.geo, cached.materials);
+      combined.name = meshName ?? skinned[0].name;
+      combined.frustumCulled = false;
+      root.add(combined);
+      root.updateMatrixWorld(true);
+      const bones = cached.jointNames.map((n) => cloned.getObjectByName(n));
+      combined.bind(new THREE.Skeleton(bones, cached.inverses));
+    } else {
+      for (const m of skinned) m.frustumCulled = false;
+    }
+  } else if (skinned.length === 1) {
+    if (meshName) {
+      if (skinned[0].parent?.name === meshName) skinned[0].parent.name = `${meshName}_grp`;
+      skinned[0].name = meshName;
+    }
+    skinned[0].frustumCulled = false;
+  }
+
+  const bone = (n) => root.getObjectByName(n);
+  if (extraZonesFactory) wrapOpts.extraZones = extraZonesFactory(bone);
+  const hook = onAttach ? onAttach({ root, bone }) : null;
+  if (hook?.onUpdate) wrapOpts.onUpdate = hook.onUpdate;
+  if (hook?.dispose) wrapOpts.dispose = hook.dispose;
+  const wrapped = wrap({ root, bone, animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, ...wrapOpts });
+  if (hook?.writeFlames) wrapped.writeFlames = hook.writeFlames(wrapped);
+  return wrapped;
 }

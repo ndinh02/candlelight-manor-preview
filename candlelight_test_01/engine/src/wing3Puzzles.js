@@ -12,23 +12,23 @@ import { emitSound } from './ai/soundBus.js';
  * Everything that has happened is in progress.wing3, and `restore()` puts the rooms back the way they were left.
  */
 const TEXT = {
-  winchBare: 'A square socket, and nothing in it to turn.',
-  winchOn: 'The crank seats with a click.',
-  winchDone: 'The weight is down. It will not go further.',
-  weight: 'The lead weight of a great clock, hanging just out of reach.',
-  helioBare: 'A brass claw, open. It held something the size of a pear.',
-  helioOn: 'The claw closes on the crystal, and the moon goes through it.',
-  bellWrong: 'A dull sound. The others will not answer it.',
-  drained: 'Under the floor a gate lets go. The water sinks.',
-  relicNone: 'Two sockets. One is ringed with teeth, the other is deep and round.',
-  relicOne: 'One socket is filled. The other waits.',
-  relicSet: 'It goes home as if it had never been away.',
-  relicOpen: 'The door tolls once, and moves.',
-  bookcase: 'Books, wall to wall. There is cold air along the skirting.',
-  lever: 'The wall turns out to be a door.',
-  cradleBare: 'An empty cradle, the size of a pocket watch. A chain is engraved all round it.',
-  keyHeld: 'The collar has it by the bow. It will not come out by force.',
-  unbound: 'The hands go on to midnight, and the collar lets go.',
+  winchBare: 'A square iron socket, stripped bare of whatever turned it.',
+  winchOn: 'The iron crank bites home on the square spindle.',
+  winchDone: 'The lead weight hangs low on slack chains. It will descend no further.',
+  weight: 'The great clock\'s lead weight, suspended just beyond a man\'s reach.',
+  helioBare: 'A brass claw standing open, shaped for something heavy as a pear.',
+  helioOn: 'The claw closes over the cut crystal, and cold moonlight bends clean through it.',
+  bellWrong: 'A flat, choked note. The others keep their silence.',
+  drained: 'Far beneath the tiles a sluice yields. The dark water draws away.',
+  relicNone: 'Two empty sockets in the bronze. One is ringed with teeth, the other cupped deep and round.',
+  relicOne: 'One socket holds fast. Its twin still waits.',
+  relicSet: 'It settles into the bronze as though it had never left.',
+  relicOpen: 'The door answers with one low toll, then yields inward.',
+  bookcase: 'Floor to ceiling with leather spines. Along the skirting runs a thin thread of cellar air.',
+  lever: 'The bookcase proves false—cold hinges groan behind the oak.',
+  cradleBare: 'An empty velvet cradle, sized for a pocket watch, ringed in engraved chain-links.',
+  keyHeld: 'The iron collar grips the key by the bow. Force will only bend the shaft.',
+  unbound: 'The hands sweep forward to midnight, and the jaws unfasten at last.',
 };
 const ORDER = BELLS.map((b) => b.id);
 const NOISE_WINCH = 13, NOISE_TOLL = 34, NOISE_BELL = 16; // metres
@@ -156,9 +156,9 @@ export function createWing3({ rooms, portals, wing2, progress, puzzle, interact,
   });
   tag(g.weight, { name: 'Clock weight', view: { yaw: 0.2, pitch: 0.1 }, get text() { return mine.winch < 3 ? TEXT.weight : 'Lead, with a bronze hatch in its side. Somebody made a hiding place of it.'; } });
   tag(g.log, {
-    name: 'Horologist\'s log', view: { yaw: 0, pitch: 1.0 }, text: 'A working log, open at the last page he wrote.',
-    read: 'Gave the great wheel back its weight. It ran for eleven turns and stopped where it always stops.\n\nHe asks me every night if it is mended. I say it is resting.\n\nTook the scape wheel out and hid it in the weight, so he will leave it be.\n\nThe three in the glass house keep an order of their own. The stair under the water has it: the lowest step speaks first, then the middle, and the highest last, the way a man climbs out. They only show their names to the cold light.',
-    onRead: () => announceClue(CLUE.chime_order, 'The horologist\'s last page', 'He hid the scape wheel in the clock\'s own weight. And the three in the glass house speak in the order of the stair under the water: the lowest step first, the highest last. They only show their names to the cold light.'),
+    name: 'Horologist\'s log', view: { yaw: 0, pitch: 1.0 }, text: 'A leather working book, left open at the last page inked before the silence fell.',
+    read: 'Gave the great wheel back its lead weight. Eleven teeth turned, then it held where it always holds.\n\nMy lord asks at vespers whether it is mended. I answer that it rests.\n\nLifted out the scape wheel and sealed it in the weight, that he may leave it be.\n\nThe three bronze bells in the glasshouse keep a rule of their own. The stair under the cistern holds it: the lowest stone speaks first, the middle second, and the highest last\u2014as a man climbs from the dark. Their names appear only to the cold moon-glass.',
+    onRead: () => announceClue(CLUE.chime_order, 'The horologist\'s last page', 'He lifted out the scape wheel and hid it inside the clock\'s own weight. The three bronze bells in the glasshouse speak in the order of the stair under the cistern: the lowest stone first, the highest last. Their names appear only to the cold moon-glass.'),
   });
 
   // ------------------------------------------------------------------------------------------------ the heliostat
@@ -289,9 +289,9 @@ export function createWing3({ rooms, portals, wing2, progress, puzzle, interact,
     },
   });
   tag(i.book, {
-    name: 'Confession', view: { yaw: 0, pitch: 1.0 }, text: 'A ledger, but there are no sums in it.',
-    read: 'She died at midnight. I had every clock in the house stopped at thirteen minutes before, so that it should not come round again.\n\nIt has not. Nor has the morning. The candles do not burn down. The servants do not lie down either.\n\nI have closed the key in the heart of the wheel, where I cannot be brave enough to reach it. Return the honest time to it, and the pin lets go.\n\nIt will be midnight then. Let it. I am sorry for what it cost you to come.',
-    onRead: () => announceClue(CLUE.midnight_truth, 'What the Count stopped', 'He stopped every clock before midnight so that her last hour would not come round again, and the house has stood in it ever since. Return the honest time to the heart of the wheel, and the pin lets go.'),
+    name: 'Confession', view: { yaw: 0, pitch: 1.0 }, text: 'A calfskin ledger, ruled for sums, though its pages hold none.',
+    read: 'Elena went at midnight. I ordered every escapement stilled thirteen minutes before, that the hour might never find its stroke again.\n\nIt has not. Neither has the morning. The beeswax will not spend itself. Those in livery will not lie down.\n\nI have shut the last key in the collar of the wheel, beyond the courage of my own cold hands. Give the honest time back to its brass cradle, and the jaws will unfasten.\n\nLet midnight come round. Forgive what it asked of you to come.',
+    onRead: () => announceClue(CLUE.midnight_truth, 'What the Count stopped', 'He stilled every escapement before midnight so that Elena\'s last hour might never come round again, and the house has stood in it ever since. Give the honest time back to the brass cradle at the wheel, and the jaws will unfasten.'),
   });
   const watch = item('watch');
   function seatWatch() {

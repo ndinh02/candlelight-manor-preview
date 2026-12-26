@@ -264,7 +264,35 @@ function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, world
 // ----------------------------------------------------------------------------------------------------------- model
 /** `assets.wax_servant`: what loadGLB returned, or null. `opts.batchFlames`: enemyManager draws all servants' flames in 1 call. */
 export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
-  const file = fromFile(assets?.wax_servant, 'wax', { lit: true });
+  const file = fromFile(assets?.wax_servant, 'wax', {
+    lit: true,
+    meshName: 'wax_servant',
+    onAttach: ({ root, bone }) => {
+      const bones = { chest: bone('chest'), head: bone('head') };
+      let flameMesh = null, flameBatch = null;
+      if (!opts.batchFlames) {
+        flameBatch = createFlameBatchGeometry(TAPER_OFFSETS.length);
+        flameMesh = new THREE.Mesh(flameBatch.geo, m.warmEmitter);
+        flameMesh.name = 'taper-flames';
+        flameMesh.frustumCulled = false;
+        root.add(flameMesh);
+      }
+      return {
+        onUpdate: flameMesh ? (glow, time) => {
+          const wrote = writeTapers(bones, root, flameBatch.geo.attributes.position.array, flameBatch.geo.attributes.normal.array, 0, glow, time);
+          flameMesh.visible = wrote > 0;
+          if (wrote > 0) {
+            flameBatch.geo.attributes.position.needsUpdate = true;
+            flameBatch.geo.attributes.normal.needsUpdate = true;
+            flameBatch.geo.setDrawRange(0, wrote * flameBatch.iCount);
+          }
+        } : null,
+        dispose: flameBatch ? () => flameBatch.geo.dispose() : undefined,
+        writeFlames: (wrapped) => (posArr, nrmArr, flameOffset, time, worldPos, worldYaw) =>
+          writeTapers(bones, root, posArr, nrmArr, flameOffset, wrapped.glow, time, worldPos, worldYaw),
+      };
+    },
+  });
   if (file) return file;
   const cloth = sharedVertexColorMaterial(m.servantLivery, 'servantLivery');
   const { root, bones } = assemble(BONES, bodyGeometry(m), [cloth, m.servantWax, m.servantIron], 'wax_servant');

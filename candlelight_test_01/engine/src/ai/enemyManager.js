@@ -68,7 +68,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         known: null, goal: null, path: null, leg_: null, pathFor: null, hold: 0, speed: 0, want: 0, limp: 0,
         opening: 0, openId: null, rattled: false, waiting: false, tried: false, struck: false, push: null,
         rage: false, blinded: false, glare: 0, immune: 0, lost: 0, wait: 1.5, stuck: 0, stuckAt: [e.home[0], e.home[1]],
-        tries: 0, detour: 0, scan: 0, base: undefined, arrived: false, atKnown: false, face: undefined,
+        tries: 0, detour: 0, scan: 0, base: undefined, arrived: false, atKnown: false, face: undefined, lastBell: -99,
       });
       enter(e, 'patrol');
     }
@@ -200,7 +200,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
           if (e.lost > LOSE) { e.S = 0.8; enter(e, 'suspicious', { atKnown: false }); break; }
           if (e.lost < 0.7) e.known = [player.x, player.z]; // it saw which way they went
         }
-        if (e.los && e.dist <= e.arch.attack.range && e.facing > 0.82 && player.out) { enter(e, 'attack', { struck: false }); say(e, 'attack'); }
+        if (e.los && e.dist <= e.arch.attack.range && e.facing > 0.82 && player.out) { enter(e, 'attack', { struck: false }); say(e, 'attack', { gain: 0.95, priority: 2 }); }
         break;
       default:
     }
@@ -318,7 +318,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       case 'investigate':
         if (e.arrived) {
           e.scan = (e.scan ?? 0) + dt;
-          e.face = (e.base ??= e.yaw) + Math.sin(e.scan * 0.8) * 1.1;
+          e.face = (e.base ??= e.yaw) + Math.sin(e.scan * 0.72) * 1.15 + Math.sin(e.scan * 1.44) * 0.12;
           if (e.scan > SCAN) { e.scan = 0; e.base = undefined; enter(e, 'patrol', { wait: 0 }); }
         } else { e.scan = 0; e.base = undefined; }
         break;
@@ -345,7 +345,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
           e.known = [player.x, player.z];
           e.yaw = Math.atan2(player.x - e.x, player.z - e.z);
           if (e.los && e.dist < e.arch.attack.range * 1.7) enter(e, 'attack', { struck: false }); else enter(e, 'chase', { lost: 0 });
-          say(e, 'attack');
+          say(e, 'attack', { gain: 0.95, priority: 2 });
         } else if (e.t > e.down) {
           e.immune = IMMUNE;
           if (e.los) spot(e); else enter(e, 'suspicious', { atKnown: false, S: Math.max(e.S, 0.6) });
@@ -373,8 +373,8 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (e.state === 'downed') return;
     enter(e, 'staggered', { down: seconds, clip });
     e.stagger = 0; e.opening = 0; e.hold = 0;
-    e.model?.play(clip, { once: true, fade: 0.06 });
-    say(e, clip === 'blind_recoil' && e.arch.voice.blind ? 'blind' : 'stagger');
+    e.model?.play(clip, { once: true, fade: 0.04 });
+    say(e, clip === 'blind_recoil' && e.arch.voice.blind ? 'blind' : 'stagger', { priority: 2 });
   }
 
   function kill(e) {
@@ -530,7 +530,18 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       // Whatever pushes it: not through a shut door, and never into the safe room.
       const through = room === e.room || [...portals.portals.values()].some((p) => p.rooms.includes(room) && p.rooms.includes(e.room) && p.open > 0.5);
       let walked = 0;
-      if (through && !portals.rooms.get(room)?.safe_room) { walked = Math.hypot(nx - e.x, nz - e.z); if (room !== e.room) changed = true; e.x = nx; e.z = nz; e.room = room; }
+      if (through && !portals.rooms.get(room)?.safe_room) {
+        walked = Math.hypot(nx - e.x, nz - e.z);
+        if (room !== e.room) {
+          changed = true;
+          if (e.arch.roams && portals.muffle(room, player.room) <= 2 && time - (e.lastBell ?? -99) >= 3.5) {
+            e.lastBell = time;
+            e.voice = Math.max(e.voice, 3.0);
+            say(e, 'idle', { gain: 0.95, priority: 2 });
+          }
+        }
+        e.x = nx; e.z = nz; e.room = room;
+      }
       const before = Math.floor(e.stride);
       e.stride += walked / (e.state === 'chase' ? 0.62 : e.arch.stepFor ?? 0.48);
       if (Math.floor(e.stride) > before && Math.floor(e.stride) % (e.arch.voice.stepEvery ?? 1) === 0) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });

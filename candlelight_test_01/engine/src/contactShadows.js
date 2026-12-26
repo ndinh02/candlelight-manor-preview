@@ -145,6 +145,48 @@ export function buildContactShadows(material) {
   pushBlob(-12.35, 0.004, -6.72, 0.86, 0.86, 0.5, 0.8, 1.0);         // unfinished block
   pushBlob(-8.10, 0.004, -6.62, 0.95, 1.35, 0, 0.75, 1.0);           // crates
 
+  // ===========================================================================
+  // WING 3 — rotunda (zone_g), conservatory (zone_h), reliquary (zone_i)
+  // ===========================================================================
+  // Zone G — Rotunda (y = 0.006 clears inlaid stone paving at 0.004)
+  pushBlob(2.45, 0.006, -13.00, 0.86, 0.86, 0, 0.72, 0.0);           // east brazier tripod
+  pushBlob(-5.75, 0.006, -17.05, 0.86, 0.86, 0, 0.72, 0.0);          // west brazier tripod
+  pushBlob(2.85, 0.006, -17.15, 0.92, 0.68, -0.62, 0.74, 1.0);       // horologist's log desk
+  pushBlob(-6.62, 0.006, -12.35, 0.74, 0.66, 0.15, 0.74, 1.0);       // crate 1
+  pushBlob(-6.55, 0.006, -12.95, 0.58, 0.52, -0.3, 0.72, 1.0);       // crate 2
+  pushBlob(3.15, 0.006, -18.00, 0.68, 0.60, 0.2, 0.74, 1.0);         // crate 3
+  pushBlob(-4.55, 0.006, -18.24, 0.95, 0.24, 0.10, 0.62, 1.0);       // spare wheel 1
+  pushBlob(-3.92, 0.006, -18.20, 0.68, 0.20, -0.15, 0.60, 1.0);      // spare wheel 2
+  pushBlob(3.52, 0.006, -12.75, 0.80, 0.22, -1.45, 0.62, 1.0);       // spare wheel 3
+
+  // Zone H — Moonlit Conservatory & Cistern (y = 0.004)
+  pushBlob(-10.46, 0.004, -16.275, 3.16, 1.84, 0, 0.68, 1.0);        // cistern curb perimeter
+  pushBlob(-12.35, 0.004, -16.85, 0.48, 0.48, 0, 0.82, 1.0);         // west urn plinth
+  pushBlob(-8.55, 0.004, -16.85, 0.48, 0.48, 0, 0.82, 1.0);          // east urn plinth
+  pushBlob(-10.46, 0.004, -15.04, 0.46, 0.46, 0, 0.82, 0.0);         // heliostat base
+  pushBlob(-12.62, 0.004, -12.90, 1.24, 1.28, 0, 0.72, 1.0);         // potting bench
+  pushBlob(-12.96, 0.882, -12.60, 0.19, 0.19, 0, 0.78, 0.0);         // pot 1
+  pushBlob(-12.98, 0.882, -12.88, 0.16, 0.16, 0, 0.78, 0.0);         // pot 2
+  pushBlob(-12.72, 0.882, -12.54, 0.14, 0.14, 0, 0.76, 0.0);         // pot 3
+  pushBlob(-8.10, 0.004, -12.18, 0.98, 0.42, 0, 0.70, 1.0);          // tool rack feet
+  pushBlob(-12.85, 0.004, -17.80, 0.68, 0.68, 0, 0.82, 0.0);         // palm 1
+  pushBlob(-12.95, 0.004, -15.20, 0.56, 0.56, 0, 0.80, 0.0);         // palm 2
+  pushBlob(-7.95, 0.004, -13.70, 0.42, 0.42, 0, 0.78, 0.0);          // palm 3
+
+  // Zone I — Horologist's Reliquary (y = 0.005 clears inlaid brass rings at 0.0035)
+  pushBlob(7.05, 0.005, -15.04, 1.06, 1.06, 0, 0.86, 0.0);           // altar pedestal
+  pushBlob(5.05, 0.005, -18.26, 0.68, 0.44, 0, 0.78, 1.0);           // longcase clock 1
+  pushBlob(6.20, 0.005, -18.26, 0.74, 0.48, 0, 0.78, 1.0);           // longcase clock 2
+  pushBlob(4.22, 0.005, -12.75, 0.64, 0.42, Math.PI / 2, 0.78, 1.0); // longcase clock 3
+  pushBlob(5.75, 0.005, -11.82, 0.70, 0.46, Math.PI, 0.78, 1.0);     // longcase clock 4
+  pushBlob(6.95, 0.005, -11.82, 0.62, 0.40, Math.PI, 0.76, 1.0);     // longcase clock 5
+  pushBlob(9.67, 0.005, -14.60, 0.48, 4.16, 0, 0.72, 1.0);           // clock shelves
+  pushBlob(8.78, 0.005, -17.55, 0.58, 0.52, -0.75, 0.78, 1.0);       // lectern
+  pushBlob(9.34, 0.005, -17.77, 0.46, 0.46, 0, 0.82, 0.0);           // ledger lamp base
+  for (const [px, pz] of [[4.16, -18.32], [9.72, -18.32], [4.16, -11.76], [9.72, -11.76]]) {
+    pushBlob(px, 0.005, pz, 0.54, 0.54, 0, 0.68, 1.0);               // corner vault piers
+  }
+
   // Build single InstancedMesh
   const quad = new THREE.PlaneGeometry(1, 1);
   quad.rotateX(-Math.PI / 2);

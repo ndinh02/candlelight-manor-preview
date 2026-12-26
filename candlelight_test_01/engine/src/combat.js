@@ -381,7 +381,8 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     const vfxFlash = vfx.getFlashLight();
     const peak = Math.max(power * (flashDef?.power ?? 0), vfxFlash.intensity);
     sharedUniforms.uMuzzleCol.value.set(1.0, 0.56, 0.20).multiplyScalar(peak);
-    flash.userData.set(Math.sqrt(power));
+    // combatVfx provides the primary 2600K starburst; keep the viewmodel core subtle so the glove never washes out.
+    flash.userData.set(Math.sqrt(power) * 0.28);
     decals.update(dt);
     rig.update(dt);
     drawHud();

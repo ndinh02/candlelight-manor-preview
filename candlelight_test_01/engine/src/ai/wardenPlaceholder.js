@@ -136,7 +136,7 @@ const visorOf = (bone) => (P) => {
 };
 
 export function buildWarden(m, sharedUniforms, assets) {
-  const file = fromFile(assets?.wing_warden, 'warden', { girth: 1.35 });
+  const file = fromFile(assets?.wing_warden, 'warden', { girth: 1.35, meshName: 'wing_warden', extraZonesFactory: visorOf });
   if (file) return file;
   const fabric = sharedVertexColorMaterial(m.wardenCoat, 'wardenCoat');
   const { root, bones } = assemble(BONES, bodyGeometry(m), [fabric, m.servantIron, m.wardenBronze], 'wing_warden');

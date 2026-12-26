@@ -40,7 +40,7 @@ export const ARCHETYPES = {
     kneel: 6.0, decay: 5, stepFor: 0.62,
     glb: './assets/models/enemies/wing_warden.glb',
     build: buildWarden,
-    voice: { idle: 'bell', alert: 'alert', spot: 'alert', attack: 'swing', step: 'step', stagger: 'clang', down: 'clang', every: [5, 8] },
+    voice: { idle: 'bell', alert: 'alert', spot: 'alert', attack: 'swing', step: 'step', stagger: 'clang', down: 'clang', every: [4.5, 6.5] },
   },
 };
 

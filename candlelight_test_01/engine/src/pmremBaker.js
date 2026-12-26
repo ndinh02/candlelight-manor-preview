@@ -114,17 +114,20 @@ export function createRoomPMREMBaker(renderer, { sharedUniforms, spec }) {
       }
     });
   }
-  function use(i) {
-    used = i; mix = 0;
+  function use(i, keepMix = false) {
+    used = i;
+    if (!keepMix) mix = 0;
     const { rt, room } = kept[i], b = box.get(room);
     sharedUniforms.uEnvCube.value = rt.texture;
     sharedUniforms.uEnvEye.value.copy(eyeOf(room)); sharedUniforms.uEnvMin.value.copy(b.min); sharedUniforms.uEnvMax.value.copy(b.max);
   }
-  function advance() {
+  function advance(swapNow = true) {
     if (job.face < 6) { drawFace(job.face++); return false; }
     const i = used === 0 ? 1 : 0;
+    const sameRoom = kept[used]?.room === job.room;
     blurAll(kept[i].rt); kept[i].room = job.room; kept[i].stale = false; bakes++;
-    job = null; use(i);
+    job = null;
+    if (swapNow || sameRoom || used < 0 || mix <= 0.002) use(i, sameRoom && used >= 0);
     return true;
   }
 
@@ -133,24 +136,35 @@ export function createRoomPMREMBaker(renderer, { sharedUniforms, spec }) {
     bakeRoom(room, scene, { hideList = () => [] } = {}) {
       if (!box.has(room)) return false;
       job = { room, scene, hideList, eye: eyeOf(room), face: 0 };
-      while (!advance());
+      while (!advance(true));
       mix = sharedUniforms.uEnvMix.value = 1; sharedUniforms.uEnvGain.value = GAIN;
       return true;
     },
     /** Once a frame, before the picture is drawn: at most one face, or the blur. */
     update(dt, room, scene, hideList) {
       if (!box.has(room)) return;
+      const step = Math.min(Math.max(dt, 0), 0.05);
       const now = kept[used];
       if (job && job.room !== room) job = null;
-      if (!job && (now?.room !== room || now.stale)) {
-        const old = kept.findIndex((k) => k.room === room && !k.stale);
-        if (now?.room !== room && mix > 0) mix = Math.max(0, mix - dt * 5); // the old room goes first
-        else if (old >= 0) use(old);
-        else job = { room, scene, hideList, eye: eyeOf(room), face: 0 };
-      } else if (!job) mix = Math.min(1, mix + dt * 2.5);
-      if (job) advance();
+      const needRoom = now?.room !== room;
+      const needBake = needRoom || !!now?.stale;
+      if (needBake) {
+        const ready = kept.findIndex((k) => k.room === room && !k.stale);
+        if (ready >= 0) {
+          // Cached room ready: fade old cube out smoothly before swapping invisibly at mix == 0.
+          if (needRoom && mix > 0.002) mix = Math.max(0, mix - step * 3.8);
+          else use(ready, !needRoom);
+        } else {
+          // Overlap 7-frame bake into the inactive slot with the fade-out to avoid dead flat-GI stalls.
+          if (!job) job = { room, scene, hideList, eye: eyeOf(room), face: 0 };
+          if (needRoom && mix > 0.002) mix = Math.max(0, mix - step * 3.8);
+        }
+      } else if (!job) {
+        mix = Math.min(1, mix + step * 2.8);
+      }
+      if (job) advance(!needRoom || mix <= 0.002);
       // Breathes with the candles, a few parts in a hundred.
-      const t = (waited += dt);
+      const t = (waited += step);
       sharedUniforms.uEnvMix.value = mix * mix * (3 - 2 * mix);
       sharedUniforms.uEnvGain.value = GAIN * (1 + 0.025 * Math.sin(t * 5.3) + 0.015 * Math.sin(t * 9.1));
     },

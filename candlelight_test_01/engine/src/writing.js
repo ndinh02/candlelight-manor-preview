@@ -15,12 +15,12 @@ export function drawRequisition(g, w) {
   g.font = `italic 34px ${HAND}`;
   g.fillText('For the mason', 40, 62);
   g.font = `italic 25px ${HAND}`;
-  ['3 sacks fine plaster', '2 lb brass pin wire', 'lamp oil'].forEach((line, i) => g.fillText(line, 54, 112 + i * 40));
+  ['3 sacks fine plaster', '2 lb brass pin wire', 'lamp oil, two quarts'].forEach((line, i) => g.fillText(line, 54, 112 + i * 40));
   g.strokeStyle = 'rgba(226,220,208,0.9)';
   g.lineWidth = 4;
-  for (let i = 0; i < 3; i++) wobble(g, 36, 300, 104 + i * 40, i);
+  for (let i = 0; i < 3; i++) wobble(g, 36, 312, 104 + i * 40, i);
   g.font = `italic 23px ${HAND}`;
-  ['Paid off. He will not stay', 'a night more. Left his', 'tools, left the hare on', 'the shelf. The key he', 'would not give up; he', 'says it is where the', 'hare was.'].forEach((line, i) => {
+  ['Paid off. He would not wait', 'for his wage, nor stay a', 'night more. Left his irons,', 'left the hare on the shelf.', 'The key he would not yield;', 'he says it lies where the', 'hare was.'].forEach((line, i) => {
     g.save(); g.translate(40, 262 + i * 36); g.rotate(-0.012); g.fillText(line, 0, 0); g.restore();
   });
 }
@@ -32,8 +32,8 @@ export function drawLedgerPage(g, w, h) {
   g.beginPath(); g.moveTo(78, 24); g.lineTo(78, h - 16); g.moveTo(w - 70, 24); g.lineTo(w - 70, h - 16); g.stroke();
   g.fillStyle = 'rgba(38,24,16,0.85)';
   g.font = `italic 19px ${HAND}`;
-  const rows = ['lamp oil', 'coals, 2 cwt', 'wax, black', 'salt', 'bell rope', 'candles, 6 doz', 'to the mason', 'linen', 'bread', 'wax, black', 'nails', 'coals', 'nothing', 'nothing'];
-  rows.forEach((r, i) => { const y = 84 + i * 26; if (y > h - 24) return; g.fillText(`${(i * 3) % 28 + 1}`, 34, y); g.fillText(r, 90, y); if (i < 12) g.fillText(`${(i * 7) % 11 + 1}.${(i * 5) % 12}`, w - 60, y); });
+  const rows = ['lamp oil, horn', 'coals, 2 cwt', 'sealing wax, red', 'salt & tallow', 'bell rope, hemp', 'tapers, 6 doz', 'to the mason', 'black wax, nave', 'shroud linen', 'passage barred', 'no bell past XI', 'nothing heard', 'still 11:47', 'nothing'];
+  rows.forEach((r, i) => { const y = 84 + i * 26; if (y > h - 24) return; g.fillText(`${(i * 3) % 28 + 1}`, 34, y); g.fillText(r, 90, y); if (i < 11) g.fillText(`${(i * 7) % 11 + 1}.${(i * 5) % 12}`, w - 60, y); });
 }
 
 /** A page of handwriting: `lines` in order, `lead` px apart, each a little off true. */
@@ -42,10 +42,10 @@ function page(g, w, lines, { size = 21, lead = 29, x = 30, y = 48, ink = 'rgba(3
   g.font = `italic ${size}px ${HAND}`;
   lines.forEach((line, i) => { g.save(); g.translate(x, y + i * lead); g.rotate(Math.sin(i * 2.3) * 0.006 - 0.004); g.fillText(line, 0, 0, w - x - 16); g.restore(); });
 }
-export const drawLogA = (g, w) => page(g, w, ['Gave the great wheel back', 'its weight. It ran for', 'eleven turns and stopped', 'where it always stops.', '', 'He asks me every night', 'if it is mended. I say', 'it is resting.', '', 'Took the scape wheel out', 'and hid it in the weight,', 'so he will leave it be.']);
-export const drawLogB = (g, w) => page(g, w, ['The three in the glass', 'house keep an order of', 'their own. The stair', 'under the water has it:', 'the lowest step speaks', 'first, then the middle,', 'and the highest last,', 'the way a man climbs out.', '', 'They only show their', 'names to the cold light.']);
-export const drawConfessionA = (g, w) => page(g, w, ['She died at midnight. I had', 'every clock in the house', 'stopped at thirteen minutes', 'before, so that it should', 'not come round again.', '', 'It has not. Nor has the', 'morning. The candles do', 'not burn down. The servants', 'do not lie down either.'], { size: 19 });
-export const drawConfessionB = (g, w) => page(g, w, ['I have closed the key in', 'the heart of the wheel', 'where I cannot be brave', 'enough to reach it.', '', 'Return the honest time to', 'it, and the pin lets go.', 'It will be midnight then.', 'Let it. I am sorry for', 'what it cost you to come.'], { size: 19 });
+export const drawLogA = (g, w) => page(g, w, ['Gave the great wheel back', 'its lead weight. Eleven', 'teeth turned, then it held', 'where it always holds.', '', 'My lord asks at vespers', 'whether it is mended. I', 'answer that it rests.', '', 'Lifted out the scape wheel', 'and sealed it in the weight,', 'that he may leave it be.']);
+export const drawLogB = (g, w) => page(g, w, ['The three bronze bells in', 'the glasshouse keep a rule', 'of their own. The stair', 'under the cistern holds it:', 'the lowest stone speaks', 'first, the middle second,', 'and the highest last—as a', 'man climbs from the dark.', '', 'Their names appear only', 'to the cold moon-glass.']);
+export const drawConfessionA = (g, w) => page(g, w, ['Elena went at midnight. I', 'ordered every escapement', 'stilled thirteen minutes', 'before, that the hour might', 'never find its stroke again.', '', 'It has not. Neither has the', 'morning. The beeswax will', 'not spend itself. Those in', 'livery will not lie down.'], { size: 19 });
+export const drawConfessionB = (g, w) => page(g, w, ['I have shut the last key in', 'the collar of the wheel,', 'beyond the courage of my', 'own cold hands.', '', 'Give the honest time back', 'to its brass cradle, and', 'the jaws will unfasten.', 'Let midnight come round.', 'Forgive what it asked of you.'], { size: 19 });
 
 /** A clock's face: twelve numerals and a minute track, no hands. */
 export function drawDial(g, w, h) {

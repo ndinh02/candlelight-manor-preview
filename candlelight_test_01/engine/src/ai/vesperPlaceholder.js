@@ -141,7 +141,7 @@ function makeClips() {
 }
 
 export function buildVesper(m, sharedUniforms, assets) {
-  const file = fromFile(assets?.vesper_stalker, 'vesper', { girth: 0.9 });
+  const file = fromFile(assets?.vesper_stalker, 'vesper', { girth: 0.9, meshName: 'vesper_stalker' });
   if (file) return file;
   const fabric = sharedVertexColorMaterial(m.vesperRobe, 'vesperRobe');
   const { root, bones } = assemble(BONES, bodyGeometry(m), [fabric, m.vesperSkin, m.vesperEye], 'vesper_stalker');
