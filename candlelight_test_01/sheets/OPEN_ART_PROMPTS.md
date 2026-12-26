@@ -70,7 +70,7 @@ Common tail: `Seamless tileable texture, straight-on orthographic, perfectly eve
 ```text
 Repository ndinh02/candlelight-manor-preview, folder candlelight_test_01. Read bible/03_tech_and_asset_pipeline.md and assets/README.md first.
 
-1. textures/ holds 89 MB of raw JPG and PNG, which makes engine/dist about 88 MB against a budget of 35 MB. Install KTX-Software and
+1. textures/ holds 89 MB of raw JPG and PNG, which the build shrinks to small JPG and WebP copies; engine/dist is about 40 MB against a budget of 35 MB, and the maps still fill graphics memory uncompressed. Install KTX-Software and
    run tools/compress_assets.sh (ETC1S albedo, UASTC normal and ORM). Then teach loadTextureSet in engine/src/main.js to prefer
    assets/textures/ktx2/<name>_{albedo,normal,orm}.ktx2 and to fall back to textures/. Do not change material_manifest.json. The albedo
    is decoded in the shader with a 2.2 power while a KTX2 file is an sRGB texture: patchManorPhysicalMaterial already tells them apart by

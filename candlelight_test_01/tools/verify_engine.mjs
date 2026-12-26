@@ -431,6 +431,38 @@ const sections = {
   },
 
   /** The whole escape with the mouse and keyboard, from the letter to the open door. */
+  /** Head movement stays gentle, and the picture gets softer rather than slower. */
+  async comfort() {
+    const { createResolutionGovernor } = await import('../engine/src/resolution.js');
+    const run = (cost, seconds) => {
+      let scale = 1, t = 0;
+      const g = createResolutionGovernor({ pixels: 1.3e6, apply: (v) => { scale = v; } });
+      while (t < seconds * 1000) { const ms = Math.max(16.7, Math.ceil(cost(scale) / 16.7 - 1e-3) * 16.7); g.frame(ms); t += ms; }
+      return scale;
+    };
+    const sharp = { fast: run(() => 8, 60), slow: run((s) => 3 + 37 * s * s, 60), notPixels: run(() => 30, 60) };
+    check('sharpness drops only when that helps', sharp.fast === 1 && sharp.slow <= 0.65 && sharp.slow >= 0.5 && sharp.notPixels === 1, sharp);
+
+    const page = await boot('?capture=1&skipIntro=1&calm=1', { size: [640, 360] });
+    const walk = (amount) => page.evaluate((v) => {
+      const M = window.__MANOR__, slider = document.querySelector('[data-key="headBob"]'), was = slider.value;
+      if (v !== null) { slider.value = v; slider.dispatchEvent(new Event('input')); }
+      M.teleportToRoom('zone_a'); M.setRenderEnabled(false);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w' }));
+      window.__step(30, 16);
+      const ys = [], rolls = [];
+      for (let i = 0; i < 70; i++) { window.__step(1, 16); const p = M.getPlayer(); ys.push(p.y - p.eye); rolls.push(p.roll); }
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w' }));
+      window.__step(60, 16); M.setRenderEnabled(true);
+      const span = (a) => Math.max(...a) - Math.min(...a);
+      return { was, steps: M.getFeelState().stepCount, rise: span(ys), roll: span(rolls) };
+    }, amount);
+    const usual = await walk(null), none = await walk(0), full = await walk(1);
+    check('walking lifts the view by about a centimetre and hardly tilts it', usual.steps > 1 && usual.rise > 0.002 && usual.rise < 0.018 && usual.roll < 0.002, usual);
+    check('the slider goes from nothing at all to the full stride', none.rise < 1e-6 && none.roll < 1e-6 && full.rise > usual.rise * 3, { none, full });
+    await page.close();
+  },
+
   async playthrough() {
     const page = await boot('?capture=1', { size: [960, 540] });
     const M = (fn, arg) => page.evaluate(fn, arg);

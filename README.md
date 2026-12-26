@@ -63,7 +63,12 @@ built and published by `.github/workflows/pages.yml` (Settings > Pages > Source 
 | `?capture=1` | Keeps the drawing buffer so screenshot tools can read the canvas |
 | `?wing2=1` | Opens the west door of the hall from the start, so Wing 2 can be explored |
 | `?reflections=0` | Leaves out the room reflections, to compare |
+| `?depthfirst=0` | Skips the depth-only pass that comes before the rooms are lit, to compare speed |
 | `?testSkin=1` | Shows the skinned-hand fixture in the viewmodel pass |
+
+The build writes small copies of the textures into `dist/` (about 40 MB in all) and leaves the raw ones alone. On a slow graphics
+card the game lowers its own sharpness, down to half, before it drops frames; the FPS line in the control panel shows the current
+value, and **Speed** in the same panel sets it by hand. **Camera > Head movement** goes from none (0) to the full stride (1); it starts at 0.25.
 
 The material lab is at `/lab/material_bullet_lab.html`. With the preview running,
 `node candlelight_test_01/tools/verify_engine.mjs` checks the engine end to end (add `http://localhost:5173/` for the dev server).
