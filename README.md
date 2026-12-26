@@ -1,14 +1,15 @@
-# Candlelight Manor — Zones A, B & C (Phase 3)
+# Candlelight Manor — The Frozen Hour (Zones A–I)
 
 **Live Interactive WebGL2 Preview:** [https://ndinh02.github.io/candlelight-manor-preview/](https://ndinh02.github.io/candlelight-manor-preview/)
 
-A real-time multi-room browser photorealism engine built without Blender: **Three.js** core plumbing + **native C++20 4-bounce multi-room diffuse GI baker** (with a dedicated **2-channel split dynamic hearth fire GI volume**) + **custom GLSL WebGL2** shaders (Cook-Torrance GGX BRDF, analytical doorway portal visibility, Baroque Ormolu metalwork, Beer-Lambert melted beeswax SSS, blackbody candle & hearth fire, two-pass screen-space refractive cut lead crystal, zone-gated raymarched volumetric dust, Dual-Kawase bloom + 6-point crystal star glare + AgX filmic tone mapping).
+A real-time **3-wing / 9-room** first-person WebGL2 survival-horror game set in **Palazzo Bellamore**, frozen at **11:47 PM**: **Three.js** + **`three-mesh-bvh`** + **native C++20 4-bounce multi-room L1-SH GI baker** + **custom GLSL WebGL2** shaders (Cook-Torrance multi-scatter GGX, analytical doorway portals, parallax-corrected `RGBA16F` PMREM room probes, Baroque Ormolu metalwork, Beer-Lambert melted beeswax SSS, blackbody fire, two-pass refractive cut crystal, POM/RNM bullet decals, pooled combat VFX, Dual-Kawase bloom + AgX filmic tone mapping) + native Web Audio HRTF/`ConvolverNode` spatial audio.
 
-Zero sunlight and zero sky light — illuminated exclusively by:
-- **Zone A (Grand Baroque Frescoed Hall):** 108 candles of the collapsed monumental baroque crystal chandelier
-- **Zone B (Dark Mahogany Library Study):** Victorian 6-arm antique brass chandelier, roaring Tudor limestone fireplace hearth (with real-time 4-bounce dynamic GI modulation), and downward brass banker lamp
-- **Zone C (Walnut-Paneled Parlor Alcove):** Beaded fringed amber-glass pendant lamp and parlor side-table candle
-- **Interactive Handheld Chamberstick Candle** with a live multi-room 1-bounce dynamic VPL
+Dual-Kelvin lighting rule: **Wing 1** is 100% firelight (`1820K–2400K`); **Wings 2 & 3** introduce cold `7000K` moonlight only at exterior apertures (`zone_f` atelier slit and `zone_h` conservatory glasshouse):
+- **Wing 1 (Default Demo):** `zone_a` Grand Baroque Hall, `zone_b` Library Study & Hearth, `zone_c` Parlor Alcove & Portrait
+- **Wing 2 (`?wing2=1` / `?mode=full`):** `zone_d` Servants' Cloister, `zone_e` Steward's Hearth (**Safe Room**, Ledger & Trunk), `zone_f` Mason's Atelier (`7000K` slit, slate & mold)
+- **Wing 3 (`?mode=full`):** `zone_g` Clockwork & Bell Rotunda, `zone_h` Moonlit Conservatory (`7000K` dominant, cistern & bells), `zone_i` Horologist's Reliquary (climax altar)
+
+**Verified Build (`b9c977e`):** `29.96 MB` full `dist/` (`< 35.00 MB` cap) · `7.02 MB` Wing 1 boot (`< 12.00 MB` cap) · `9` MikkTSpace `.glb` models (`3.87 MB`, all `inward=0`) · `124` audio files / `91` events (`6.69 MB`) · `118` / `154` / `84` draw calls (`wing1` / `wing2` / `rotunda`) · `167` / `179` draw calls w/ 1–4 active `wax_servant`s (`< 180` cap) · `18/18` `verify_engine.mjs` PASS · `17/17` `test_weapons.mjs` PASS.
 
 ---
 
@@ -24,47 +25,55 @@ Zero sunlight and zero sky light — illuminated exclusively by:
 
 ---
 
-## Interactive Controls
+## Controls
 
 | Input | Action |
 |---|---|
-| `WASD` + `Q`/`E` | First-person walk across all 3 connected rooms (Hall ↔ Study ↔ Parlor) + elevation (`Shift` to sprint) |
-| Mouse Drag / Double-Click | Look around / toggle Pointer Lock |
-| `1` – `8` | Cinematic viewpoints (1–5 Grand Hall & Macros, `6` Library Study & Hearth, `7` Parlor Alcove & Portrait, `8` Doorway Portal) |
-| `G` | Toggle native C++20 4-bounce multi-room diffuse GI ON / OFF |
-| `V` | Cycle 9-mode Render-Pass Inspector (Final AgX HDR, Direct Fire, C++ GI Only, Handheld VPL, Albedo, Normals, Roughness/AO, Caustics/Refraction, Volumetrics) |
-| `F` | Toggle Interactive Handheld Brass Chamberstick Candle + live 1-bounce dynamic VPL |
-| `[` / `]` | Adjust photographic Exposure EV |
-| `H` | Toggle HUD visibility |
+| `WASD` | First-person walk across all connected rooms |
+| `Shift` / `Ctrl` or `C` | Jog / crouch |
+| `Q` / `S+Space` | 180° quick-turn |
+| Mouse / Click / Double-Click | Look around (Pointer Lock) / interact / examine |
+| `F` | Toggle handheld light (chamberstick candle / bull's-eye lantern) |
+| `X` / `MMB` | Open or shut bull's-eye lantern shutter (ADS glare stuns servants / blinds stalker) |
+| `1` – `4` / `Tab` or `I` | Equip light & arsenal (`revolver_webley`, `coach_gun`, `percussion_pistol`) / open bag |
+| `R` | Staged interruptible reload |
+| `V` / `Space` (standing) | Shove / parry |
+| `H` | Toggle HUD panel |
+| `Alt+` chords | Dev overlays (`G` GI, `V` pass inspector, `[` / `]` exposure EV, camera presets) |
 
 ---
 
-## Local Run & Re-Baking C++20 Multi-Room GI
+## Local Run, Build & Re-Baking GI
 
 ```bash
-# Re-generate the shared scene layout and re-bake the light of all nine rooms
+# Run or build with Vite (Node 20+)
+cd candlelight_test_01/engine
+npm ci
+npm run dev                     # http://localhost:5173/ with hot reload
+npm run build && npm run preview  # http://localhost:4173/, built site from dist/
+
+# Re-generate scene layout & re-bake C++20 4-bounce L1-SH GI for all nine rooms
 python3 candlelight_test_01/tools/generate_scene_spec.py
 g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o candlelight_test_01/engine/cpp_gi/gi_baker
 ./candlelight_test_01/engine/cpp_gi/gi_baker --spec candlelight_test_01/engine/data/scene_spec.json --room all
 
-# Run the game (Node 20+)
-cd candlelight_test_01/engine
-npm install
-npm run dev                     # http://localhost:5173/ with hot reload
-npm run build && npm run preview  # http://localhost:4173/, the built site from dist/
+# Verification suite
+node candlelight_test_01/tools/validate_assets.mjs
+node candlelight_test_01/tools/validate_assets.mjs --dist candlelight_test_01/engine/dist
+node candlelight_test_01/tools/test_weapons.mjs
+node candlelight_test_01/tools/verify_engine.mjs
 ```
 
-The old `engine/server.mjs` is gone; Vite serves `data/`, `textures/`, `assets/` and `audio/` itself. The page can no longer
-be opened as raw files, because its modules import `three` from npm. Every change to `main` is
-built and published by `.github/workflows/pages.yml` (Settings > Pages > Source must be "GitHub Actions").
+Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to `main` builds and publishes via `.github/workflows/pages.yml` (Settings > Pages > Source: "GitHub Actions"). Master design docs live in [`candlelight_test_01/BIBLE.md`](candlelight_test_01/BIBLE.md).
 
 | URL switch | What it does |
 |---|---|
-| `?capture=1` | Keeps the drawing buffer so screenshot tools can read the canvas |
-| `?wing2=1` | Opens the west door of the hall from the start, so Wing 2 can be explored |
-| `?reflections=0` | Leaves out the room reflections, to compare |
-| `?testSkin=1` | Shows the skinned-hand fixture in the viewmodel pass |
+| `?mode=full` | Launches the full 3-wing / 9-room campaign (default is Wing 1 demo) |
+| `?wing2=1` | Opens the west hall door from the start to explore Wing 2 |
+| `?capture=1` | Keeps `preserveDrawingBuffer` on for automated screenshot capture |
+| `?reflections=0` | Disables room-local PMREM reflections for comparison |
+| `?testSkin=1` | Shows the 2-bone skinned-hand fixture in the viewmodel pass |
 
-The material lab is at `/lab/material_bullet_lab.html`. With the preview running,
-`node candlelight_test_01/tools/verify_engine.mjs` checks the engine end to end (add `http://localhost:5173/` for the dev server).
+The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
+
 

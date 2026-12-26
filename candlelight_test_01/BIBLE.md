@@ -138,3 +138,22 @@ Execute sequentially via **[`bible/04_claude_code_prompts.md`](./bible/04_claude
 7. **Prompt 7** (`feat/wing3-campaign-loop`) — Wing 3 (`zone_g`, `zone_h` 7000K, `zone_i`), 4 shortcuts, dual-relic Act III climax (`EVT_WINCH_TOLL`/`EVT_MIDNIGHT_UNBIND`), `vesper_stalker` + `wing_warden`, `CAMPAIGN_MODE = 'demo' | 'full'`.
 8. **Prompt 8** (`feat/blender-export-and-validate-tools`, *runnable anytime after P2*) — `tools/blender_export_batch.py`, `tools/compress_assets.sh`, `tools/validate_assets.mjs` (`dist/ < 35 MB`, `TANGENT` checks), `derive_pbr_maps.py --pack-orm`, `assets/README.md`.
 9. **Prompt 9** (`feat/reactive-metals-and-bullet-dents`, *min prereq P3; multi-room probes after P5*) — Parallax-corrected `RGBA16F` PMREM (`src/pmremBaker.js`), multi-scatter GGX, anisotropy, iridescence, per-texel ORM patina, clearcoat/`Charlie` sheen/universal beeswax SSS, and ring-buffered `96`/`64` POM/RNM bullet-dent pool (`src/decals.js`, `0.9 s` `2000K` rim, grazing ricochets; benchmarked in `engine/lab/material_bullet_lab.html`).
+
+---
+
+## 7. Current Implementation Status (`main` @ `b9c977e`)
+
+| Milestone | Commit | Summary |
+|---|---|---|
+| **M1** | `d834575` | `dist/` texture optimization (`88.73 → 26.00 MB`), `batch.js` tangent & `dynamicShadowCaster` fixes, enemy 3-slot batching (`enemies four 235 → 179`), `SkeletonUtils.clone` multi-instance support, `obj_09_leaping_hare.glb` winding fix (`278 → 0`), `zone_f` GI rebake, Wing 2–3 bevel/grounding polish |
+| **M2** | `69c7abe` | Full 19th-century arsenal (`coach_gun`, `percussion_pistol`, `laudanum_tonic`, scarce ammo), `combatVfx.js` pooled VFX (`0` idle / `≤ 4` active), 9 new starter audio cues (`124` files / `91` events, `6.69 MB`), `test_skinned_hand.glb` winding fix (`104 → 0`), 4 procedural MikkTSpace hero viewmodel `.glb`s |
+| **M3** | `b9c977e` | 3 rigged 17-bone MikkTSpace enemy `.glb`s (`wax_servant`, `vesper_stalker`, `wing_warden`, `inward=0`, `3` mats, `12` clips, visor/flame hooks preserved), cloth moiré & honey-tallow wax polish, Safe-Room Save Ledger timestamps, enriched Wings 1–3 lore, double muzzle-flash fix, smooth PMREM transition overlap, `34` instanced Wing 3 contact shadows |
+
+**Verified Metrics:** `dist/` **`29.96 MB`** (`< 35.00 MB`) · Wing 1 boot **`7.02 MB`** (`< 12.00 MB`) · `9` MikkTSpace `.glb`s (**`3.87 MB`**, all `inward=0`) · `124` audio files / `91/91` events (**`6.69 MB`**) · draw calls `118`/`154`/`84` (`wing1`/`wing2`/`rotunda`), `167`/`179` (`enemies one`/`four`, `< 180`) · samplers `≤ 13/16` (`floor`), `≤ 11/16` (`reveal`), `≤ 10/16` (`ormolu`/`beeswax`/`coat`) · **`18/18`** `verify_engine.mjs` PASS · **`17/17`** `test_weapons.mjs` PASS.
+
+**Remaining Manual / External Items:**
+- Bespoke Blender sculpts from sheets `06–13` (`fp_hand_rig.glb`, high-detail replacements for procedural viewmodel & enemy `.glb`s, architectural hero props).
+- 6 missing Wing 2–3 tileable albedos listed in [`sheets/OPEN_ART_PROMPTS.md`](./sheets/OPEN_ART_PROMPTS.md).
+- Real KTX2 (`toktx` ETC1S/UASTC) + Meshopt (`@gltf-transform/cli`) compression to clear `validate_assets.mjs` WARNs.
+- Recorded foley/ambience replacing synthesized `audio/starter/` cues (`6.69 MB`).
+- Real-GPU `1920×1080` `?mode=full` frame-time benchmark (`16.6 ms` budget across `zone_a`, `zone_h`, `zone_e` w/ 4 servants).
