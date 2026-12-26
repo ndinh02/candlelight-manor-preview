@@ -55,7 +55,8 @@ npm run build && npm run preview  # http://localhost:4173/, the built site from 
 ```
 
 The old `engine/server.mjs` is gone; Vite serves `data/`, `textures/`, `assets/` and `audio/` itself. The page can no longer
-be opened as raw files, because its modules import `three` from npm. To publish it, publish `candlelight_test_01/engine/dist/`.
+be opened as raw files, because its modules import `three` from npm. Every change to `main` is
+built and published by `.github/workflows/pages.yml` (Settings > Pages > Source must be "GitHub Actions").
 
 | URL switch | What it does |
 |---|---|

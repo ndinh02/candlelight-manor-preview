@@ -1,0 +1,56 @@
+# Builds the game and publishes it to GitHub Pages. Pull requests are built but not published.
+# Needs Settings > Pages > Source: "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candlelight_test_01/engine/package-lock.json
+      - name: Build
+        working-directory: candlelight_test_01/engine
+        run: |
+          npm ci
+          npm run build
+      # The game keeps the address it had when the raw files were published; the root page forwards to it.
+      - name: Lay out the site
+        run: |
+          mkdir -p _site/candlelight_test_01
+          cp index.html _site/
+          cp -r candlelight_test_01/engine/dist _site/candlelight_test_01/engine
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Never cut a deployment short; of those waiting, only the newest runs.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
