@@ -2252,7 +2252,7 @@ async function init() {
     prevTime = now;
     const t = now * 0.001;
 
-    fpsAccum += clockDt;
+    fpsAccum += rawDtMs * 0.001; // real time: the game clock never takes more than 0.05 s a frame
     fpsFrames++;
     if (fpsAccum >= 0.5 && fpsEl) {
       fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS${softwareGL ? ' · no graphics card' : ` · ${Math.round(pictureScale * 100)}% sharp`}`;
