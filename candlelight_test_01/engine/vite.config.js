@@ -91,10 +91,29 @@ function mountMiddleware(folders) {
   };
 }
 
+const MODELS_ID = '\0manor-models';
+
 function manorAssets() {
   return {
     name: 'manor-assets',
-    configureServer(server) { server.middlewares.use(mountMiddleware(MOUNTS)); },
+    // `import MODELS from 'virtual:manor-models'`: every .glb in assets/, so optional ones are only fetched when they exist.
+    resolveId: (id) => (id === 'virtual:manor-models' ? MODELS_ID : null),
+    load(id) {
+      if (id !== MODELS_ID) return null;
+      const from = path.join(ROOT, 'assets', 'models');
+      const list = fs.existsSync(from) ? fs.readdirSync(from, { recursive: true }).map((f) => `assets/models/${String(f).split(path.sep).join('/')}`).filter((f) => f.endsWith('.glb')).sort() : [];
+      return `export default ${JSON.stringify(list)};`;
+    },
+    configureServer(server) {
+      server.middlewares.use(mountMiddleware(MOUNTS));
+      server.watcher.add(path.join(ROOT, 'assets', 'models'));
+      server.watcher.on('all', (_, file) => {
+        if (!file.endsWith('.glb')) return;
+        const mod = server.moduleGraph.getModuleById(MODELS_ID);
+        if (mod) server.moduleGraph.invalidateModule(mod);
+        server.ws.send({ type: 'full-reload' });
+      });
+    },
     configurePreviewServer(server) {
       server.middlewares.use(mountMiddleware(Object.fromEntries(Object.keys(MOUNTS).map((m) => [m, path.join(DIST, m)]))));
     },

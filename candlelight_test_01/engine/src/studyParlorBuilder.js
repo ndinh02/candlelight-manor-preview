@@ -267,6 +267,7 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
   }
 
   parent.add(g);
+  return g;
 }
 
 // =============================================================================
@@ -662,7 +663,7 @@ function makePalmLeafletGeometry(length = 0.24, width = 0.024) {
   return geo;
 }
 
-function buildKentiaPalm(parent, pos, materials) {
+export function buildKentiaPalm(parent, pos, materials) {
   const palm = new THREE.Group();
   palm.position.set(...pos);
 
@@ -912,6 +913,12 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const colVelX = new Float32Array(nCols);
   const colVelZ = new Float32Array(nCols);
 
+  /** A sudden draught: every fold is pushed into the room and peaks about `metres` out, the middle a little further. */
+  const impulseCurtain = (metres) => {
+    for (let c = 0; c < nCols; c++) colVelX[c] -= metres * 9.0 * (0.72 + 0.28 * Math.sin((c / segZ) * Math.PI) + 0.10 * Math.sin(c * 1.7));
+  };
+  const curtainPush = () => Math.min(...colDispX); // most negative = furthest into the room
+
   const updateCurtain = (camWorldPos, dt, time) => {
     const safeDt = Math.min(0.033, Math.max(0.001, dt));
     const localCamX = camWorldPos.x - 9.10;
@@ -981,13 +988,14 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   g.add(pFringe);
 
   opaqueParent.add(g);
-  return { updateCurtain };
+  return { updateCurtain, impulseCurtain, curtainPush };
 }
 
 // =============================================================================
 // MAIN EXPORT: BUILD CONNECTED ZONE B (LIBRARY STUDY) + ZONE C (PARLOR ALCOVE)
 // =============================================================================
-export function buildStudyAndParlor(spec, materials) {
+/** `secretDoor`: the doorway behind the north bookcase (portal_bi), when Wing 3 is in the house: the wall is cut and the bay hangs free. */
+export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {}) {
   const opaqueGroup = new THREE.Group();
   opaqueGroup.name = 'LibraryStudyAndParlor';
   const flameGroup = new THREE.Group();
@@ -1025,19 +1033,30 @@ export function buildStudyAndParlor(spec, materials) {
   makePlane(1.20, BH - 2.58, 0.8, 0.6, [BX0, 2.58 + (BH - 2.58) * 0.5, -9.20], 0, Math.PI / 2, materials.sageDamask);
 
   // North Wall (Z = -11.40) & East Wall (X = 9.84)
-  makePlane(BW, 0.92, 2.4, 0.35, [BX0 + BW * 0.5, 0.46, BZ0], 0, 0, materials.walnutBoiserie);
-  makePlane(BW, BH - 0.92, 3.6, 1.6, [BX0 + BW * 0.5, 0.92 + (BH - 0.92) * 0.5, BZ0], 0, 0, materials.sageDamask);
+  const northWall = (x0, x1, y0, y1, mat, u, v, h0, h) => { // the texture runs on across the pieces
+    const m = makePlane(x1 - x0, y1 - y0, 1, 1, [(x0 + x1) / 2, (y0 + y1) / 2, BZ0], 0, 0, mat), uv = m.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 - BX0 + uv.getX(i) * (x1 - x0)) / BW * u, (y0 - h0 + uv.getY(i) * (y1 - y0)) / h * v);
+  };
+  const cuts = secretDoor ? [[BX0, secretDoor.lo, 0], [secretDoor.lo, secretDoor.hi, secretDoor.height], [secretDoor.hi, BX1, 0]] : [[BX0, BX1, 0]];
+  for (const [x0, x1, from] of cuts) {
+    if (from < 0.92) northWall(x0, x1, from, 0.92, materials.walnutBoiserie, 2.4, 0.35, 0, 0.92);
+    northWall(x0, x1, Math.max(0.92, from), BH, materials.sageDamask, 3.6, 1.6, 0.92, BH - 0.92);
+  }
   makePlane(BD, BH, 2.6, 1.0, [BX1, BH * 0.5, BZ0 + BD * 0.5], 0, -Math.PI / 2, materials.walnutBoiserie);
 
   // Dado rail & Stepped Mahogany Crown Molding
-  addBox(opaqueGroup, BW, 0.08, 0.08, [BX0 + BW * 0.5, 0.92, BZ0 + 0.04], materials.darkWood);
+  for (const [x0, x1, from] of cuts) if (from < 0.92) addBox(opaqueGroup, x1 - x0, 0.08, 0.08, [(x0 + x1) / 2, 0.92, BZ0 + 0.04], materials.darkWood);
   addBox(opaqueGroup, BW, 0.16, 0.16, [BX0 + BW * 0.5, BH - 0.08, BZ0 + 0.08], materials.darkWood);
   addBox(opaqueGroup, 0.16, 0.16, BD, [BX0 + 0.08, BH - 0.08, BZ0 + BD * 0.5], materials.darkWood);
   addBox(opaqueGroup, 0.16, 0.16, BD, [BX1 - 0.08, BH - 0.08, BZ0 + BD * 0.5], materials.darkWood);
 
   // Deep 3D Recessed Mahogany Bookcases (OBJ_07)
   buildBookcaseRun(opaqueGroup, 5.70, 3.54, 0.36, 4, [BX1 - 0.18, 0, -8.30], -Math.PI / 2, materials);
-  buildBookcaseRun(opaqueGroup, 2.32, 3.54, 0.36, 2, [8.30, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
+  let secretBay = null;
+  if (secretDoor) {
+    buildBookcaseRun(opaqueGroup, 1.16, 3.54, 0.36, 1, [7.72, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
+    secretBay = buildBookcaseRun(new THREE.Group(), 1.16, 3.54, 0.36, 1, [8.88, 0, BZ0 + 0.18], 0, materials);
+  } else buildBookcaseRun(opaqueGroup, 2.32, 3.54, 0.36, 2, [8.30, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
   buildBookcaseRun(opaqueGroup, 2.85, 3.54, 0.36, 2, [BX0 + 0.18, 0, -6.95], Math.PI / 2, materials);
 
   // Tudor Carved Limestone Fireplace + Static Ember Bed + Hearth Fire (OBJ_05)
@@ -1093,7 +1112,7 @@ export function buildStudyAndParlor(spec, materials) {
     addBox(opaqueGroup, 0.16, CH - 0.22, 0.12, [px, (CH - 0.22) * 0.5, CZ1 - 0.06], materials.darkWood);
   }
 
-  const { updateCurtain } = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
+  const curtain = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
 
-  return { opaqueGroup, flameGroup, updateCurtain };
+  return { opaqueGroup, flameGroup, secretBay, ...curtain };
 }

@@ -8,7 +8,7 @@ import { buildDrawer, DESK } from './puzzleProps.js';
  * (see puzzleConfig.js); this file never decides what lights up a painting.
  */
 
-const STORE = 'manor-progress';
+let STORE = 'manor-progress'; // the full campaign keeps a save of its own: 'manor-progress-full'
 const VERSION = 1;
 
 /** What the player reads. Plain and short for mechanics (see PUZZLE.md); the one poetic line is the nudge. */
@@ -26,6 +26,12 @@ const TEXT = {
   doorNote: 'The keyhole has a double bow.',
   nudgeTitle: 'The four wheels',
   nudge: 'Four wheels wait for the number the house paints but never says. The lady in the parlour keeps it. She shows it to a hard light that comes at her sideways, and to nothing gentler.',
+  doorSealed: 'Three brass seals clamp the bolt from within.',
+  keyTooSmall: 'Three brass seals clamp the bolt from within. One small key will not move them.',
+  masonOnDoor: 'It turns nothing. This lock is waiting for finer work.',
+  sealedTitle: 'Sealed front door',
+  sealedNote: 'Three brass seals clamp the front door\'s bolt from within. The plate over the lock is cut with a leaping hare.',
+  endFull: 'Midnight has been and gone. Behind you, one after another, the clocks begin to go. It is getting light.',
   end: 'You step out. The house lets its breath go.',
 };
 
@@ -37,12 +43,14 @@ function makeRules(actions) {
   };
 }
 
-export function loadProgress() {
-  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false };
+export function loadProgress(full = false) {
+  if (full) STORE = 'manor-progress-full';
+  const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100, introSeen: false, worldEvents: {}, portals: {}, wing2: {}, wing3: {}, ledger: null };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (!raw || raw.v !== VERSION) return fresh;
-    return { ...fresh, ...raw, bag: [].concat(raw.bag ?? []), notes: [].concat(raw.notes ?? []) };
+    const played = !!(raw.bag?.length || raw.notes?.length || raw.doorOpen); // a save from before there was an opening
+    return { ...fresh, introSeen: played, ...raw, worldEvents: { ...raw.worldEvents }, portals: { ...raw.portals }, wing2: { ...raw.wing2 }, wing3: { ...raw.wing3 }, bag: [].concat(raw.bag ?? []), taken: [].concat(raw.taken ?? []), stacks: { ...raw.stacks }, guns: { ...raw.guns }, notes: [].concat(raw.notes ?? []) };
   } catch {
     return fresh;
   }
@@ -57,7 +65,7 @@ function el(tag, cls, text) {
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export function createPuzzle({ scene, hud, interact, bag, sound, items, door, materials, progress }) {
+export function createPuzzle({ scene, hud, interact, bag, sound, items, door, materials, progress, full = false }) {
   const state = progress;
   const byId = (id) => items.find((d) => d.id === id);
   const keyDef = byId(ITEM.key);
@@ -100,8 +108,8 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   // The door, its lock and its knocker. Door and lock answer with a line; the knocker has an examine card.
   function inspectDoor() {
     sound.play('door-locked');
-    say(TEXT.doorLocked);
-    announceClue(CLUE.door, TEXT.doorTitle, TEXT.doorNote);
+    say(full ? TEXT.doorSealed : TEXT.doorLocked);
+    announceClue(CLUE.door, full ? TEXT.sealedTitle : TEXT.doorTitle, full ? TEXT.sealedNote : TEXT.doorNote);
     return true;
   }
   const doorDef = { name: 'Door', verb: 'Inspect', targetId: TARGET.door, text: '', activate: inspectDoor, view: { yaw: 0.4, pitch: 0.2 } };
@@ -328,6 +336,13 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   // ---------------------------------------------------------------- use mode
   let using = null; // the item def being used
   const rules = makeRules({ openDrawer, openDoor });
+  if (full) {
+    // The brass key still belongs to a door, only not to this one.
+    door.setFull();
+    rules[ITEM.key][TARGET.door] = TEXT.keyTooSmall;
+    rules[ITEM.masonKey] = { [TARGET.door]: TEXT.masonOnDoor };
+    rules[ITEM.hare_signet_key] = { [TARGET.door]: openDoor };
+  }
   const hasUse = (id) => !!rules[id];
 
   /** Apply `itemId` to `targetId` (either may be unknown). Returns { ok, message }. Also what a touch or gamepad UI should call. */
@@ -373,6 +388,9 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   const againBtn = el('button', 'ix-btn primary', 'Play again');
   const stayBtn = el('button', 'ix-btn', 'Stay and look around');
   againBtn.type = stayBtn.type = 'button';
+  const houseBtn = el('button', 'ix-btn', 'Enter the whole house');
+  houseBtn.type = 'button';
+  houseBtn.addEventListener('click', () => { const u = new URL(location.href); u.search = '?mode=full'; location.href = u; });
   againBtn.addEventListener('click', () => newGame());
   stayBtn.addEventListener('click', () => {
     endCard.classList.remove('on');
@@ -381,7 +399,8 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
     stayBtn.blur();
   });
   endActions.append(againBtn, stayBtn);
-  endCard.append(el('h2', '', 'Out'), el('p', '', TEXT.end), endActions);
+  if (!full) endActions.append(houseBtn);
+  endCard.append(el('h2', '', full ? 'Morning' : 'Out'), el('p', '', full ? TEXT.endFull : TEXT.end), endActions);
   hud.append(endCard);
 
   function retireDoorTargets() {
@@ -391,14 +410,16 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   function openDoor() {
     if (state.doorOpen) return false;
     state.doorOpen = true;
-    if (keyDef) bag.remove(keyDef);
+    const used = full ? byId(ITEM.hare_signet_key) : keyDef;
+    if (used) bag.remove(used);
     save();
     sound.play('key-turn');
     retireDoorTargets();
     const fast = reduceMotion();
     setTimeout(() => sound.play('door-open'), fast ? 0 : 500);
     // Swing, then a warm white flood that settles while the end card comes in.
-    tween(1.6, (t) => door.setOpen(t));
+    const swing = () => tween(1.6, (t) => door.setOpen(t));
+    if (full) { sound.play('door-bolt', { pitch: 1.3 }); tween(0.9, (t) => door.setSeals(t), swing); flood.classList.add('dawn'); } else swing();
     if (fast) { showEnd(); return true; }
     flood.style.transition = 'opacity 1.4s ease-in';
     setTimeout(() => { flood.style.opacity = '0.96'; }, 450);
@@ -434,8 +455,8 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
 
   function give(id) {
     const def = byId(id);
-    if (!def || bag.ids().includes(id)) return false;
-    if (!bag.add(def)) return false;
+    if (!def || (!def.stack && bag.ids().includes(id))) return false;
+    if (!(def.stack ? bag.addStack(def) : bag.add(def))) return false;
     sound.play('pickup');
     save();
     return true;
@@ -455,14 +476,18 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
     showKeyInBox();
   }
   if (state.doorOpen) {
+    door.setSeals(1);
     door.setOpen(1);
     retireDoorTargets();
     if (!state.endSeen) showEnd();
   }
 
   return {
+    movers: [drawer.group], // for the ray queries: it slides
+    addRules(itemId, targets) { rules[itemId] = { ...rules[itemId], ...targets }; },
+    say, tween,
     update, handleKey, save, newGame, give, useItem, beginUse, endUse, hasUse,
-    onTaken: () => save(),
+    onTaken: (def) => { if (!state.taken.includes(def.id)) state.taken.push(def.id); save(); },
     isModal: () => dialOpen,
     isUsing: () => !!using,
     snapshot: () => ({

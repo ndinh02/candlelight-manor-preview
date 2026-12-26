@@ -108,6 +108,48 @@
   "sting-spotted": "starter/sting-spotted.wav",
   "sting-safe-room": "starter/sting-safe-room.wav",
   "door-slam-far": "starter/door-slam-far.wav",
+  "chain-groan": "starter/chain-groan.wav",
+  "hearth-flare": "starter/hearth-flare.wav",
+  "door-footstep-wet": [
+    "starter/door-footstep-wet-01.wav",
+    "starter/door-footstep-wet-02.wav",
+    "starter/door-footstep-wet-03.wav"
+  ],
+  "portrait-whisper": "starter/portrait-whisper.wav",
+  "moonlight-wind": "starter/moonlight-wind.wav",
+  "watch-tick": "starter/watch-tick.wav",
+  "door-bolt": "starter/door-bolt.wav",
+  "winch-ratchet": "starter/winch-ratchet.wav",
+  "clock-toll": "starter/clock-toll.wav",
+  "bell-bronze": "starter/bell-bronze.wav",
+  "bell-dull": "starter/bell-dull.wav",
+  "sluice-drain": "starter/sluice-drain.wav",
+  "enemy-vesper-scrape": [
+    "starter/enemy-vesper-scrape-01.wav",
+    "starter/enemy-vesper-scrape-02.wav",
+    "starter/enemy-vesper-scrape-03.wav"
+  ],
+  "enemy-vesper-whisper": [
+    "starter/enemy-vesper-whisper-01.wav",
+    "starter/enemy-vesper-whisper-02.wav"
+  ],
+  "enemy-vesper-shriek": "starter/enemy-vesper-shriek.wav",
+  "enemy-vesper-blind": "starter/enemy-vesper-blind.wav",
+  "enemy-warden-step": [
+    "starter/enemy-warden-step-01.wav",
+    "starter/enemy-warden-step-02.wav",
+    "starter/enemy-warden-step-03.wav"
+  ],
+  "enemy-warden-bell": [
+    "starter/enemy-warden-bell-01.wav",
+    "starter/enemy-warden-bell-02.wav"
+  ],
+  "enemy-warden-alert": "starter/enemy-warden-alert.wav",
+  "enemy-warden-swing": "starter/enemy-warden-swing.wav",
+  "enemy-warden-clang": [
+    "starter/enemy-warden-clang-01.wav",
+    "starter/enemy-warden-clang-02.wav"
+  ],
   "reverbs": {
     "hall": "starter/ir/hall.wav",
     "study": "starter/ir/study.wav",

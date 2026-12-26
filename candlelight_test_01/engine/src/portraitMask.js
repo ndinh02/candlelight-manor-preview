@@ -58,12 +58,49 @@ function noiseAt(x, y, cell, seed) {
   return (v(ix, iy) * (1 - sx) + v(ix + 1, iy) * sx) * (1 - sy) + (v(ix, iy + 1) * (1 - sx) + v(ix + 1, iy + 1) * sx) * sy;
 }
 
-export function makeRevealTexture() {
+/**
+ * What `draw(g, w, h)` paints white on black, as a reveal texture for createManorSurfaceMaterial (opts.reveal):
+ * R = how much of the hidden surface shows, with a ragged edge, G = its height.
+ */
+export function makeReliefTexture(w, h, draw) {
   const c = document.createElement('canvas');
-  c.width = MASK_W; c.height = MASK_H;
+  c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000';
-  g.fillRect(0, 0, MASK_W, MASK_H);
+  g.fillRect(0, 0, w, h);
+  draw(g, w, h);
+  const img = g.getImageData(0, 0, w, h).data;
+  const n = w * h;
+  const base = new Float32Array(n);
+  for (let i = 0; i < n; i++) base[i] = img[i * 4] / 255;
+
+  // Ragged edge for the glaze, soft shoulders for the relief.
+  const edge = boxBlur(base, w, h, 1);
+  const relief = boxBlur(boxBlur(base, w, h, 3), w, h, 3);
+  const data = new Uint8Array(n * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const nz = noiseAt(x, y, 9, 1) * 0.6 + noiseAt(x, y, 23, 7) * 0.4;
+      const glaze = Math.min(1, Math.max(0, (edge[i] - 0.5) * 2.4 + (nz - 0.5) * 0.7 + 0.5)) * (edge[i] > 0.02 ? 1 : 0);
+      const height = relief[i] * (0.72 + 0.5 * nz);
+      const o = (h - 1 - y) * w + x; // data textures are not flipped on upload: store v-up rows
+      data[o * 4] = Math.round(glaze * 255);
+      data[o * 4 + 1] = Math.round(Math.min(1, height) * 255);
+      data[o * 4 + 2] = 0;
+      data[o * 4 + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export const makeRevealTexture = () => makeReliefTexture(MASK_W, MASK_H, (g) => {
   g.fillStyle = '#fff';
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
@@ -78,33 +115,4 @@ export function makeRevealTexture() {
     g.fillText(ch, 0, size * 0.33);
     g.restore();
   });
-  const img = g.getImageData(0, 0, MASK_W, MASK_H).data;
-  const n = MASK_W * MASK_H;
-  const base = new Float32Array(n);
-  for (let i = 0; i < n; i++) base[i] = img[i * 4] / 255;
-
-  // Ragged edge for the glaze, soft shoulders for the relief.
-  const edge = boxBlur(base, MASK_W, MASK_H, 1);
-  const h1 = boxBlur(boxBlur(base, MASK_W, MASK_H, 3), MASK_W, MASK_H, 3);
-  const data = new Uint8Array(n * 4);
-  for (let y = 0; y < MASK_H; y++) {
-    for (let x = 0; x < MASK_W; x++) {
-      const i = y * MASK_W + x;
-      const nz = noiseAt(x, y, 9, 1) * 0.6 + noiseAt(x, y, 23, 7) * 0.4;
-      const glaze = Math.min(1, Math.max(0, (edge[i] - 0.5) * 2.4 + (nz - 0.5) * 0.7 + 0.5)) * (edge[i] > 0.02 ? 1 : 0);
-      const height = h1[i] * (0.72 + 0.5 * nz);
-      const o = (MASK_H - 1 - y) * MASK_W + x; // data textures are not flipped on upload: store v-up rows
-      data[o * 4] = Math.round(glaze * 255);
-      data[o * 4 + 1] = Math.round(Math.min(1, height) * 255);
-      data[o * 4 + 2] = 0;
-      data[o * 4 + 3] = 255;
-    }
-  }
-  const tex = new THREE.DataTexture(data, MASK_W, MASK_H, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
+});

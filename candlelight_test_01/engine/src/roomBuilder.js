@@ -140,7 +140,7 @@ function buildVaultLunette(W, H, HApex, zPos, flipNormal) {
 /**
  * Builds the entire Grand Baroque Frescoed Hall scene group and returns collision/VPL surfaces.
  */
-export function buildGrandChamber(materials) {
+export function buildGrandChamber(materials, { northDoor = null } = {}) { // `northDoor`: portal_ag, when there is a room behind the tall doors
   const group = new THREE.Group();
   group.name = 'GrandBaroqueHall';
 
@@ -179,10 +179,9 @@ export function buildGrandChamber(materials) {
     group.add(m);
     return m;
   };
-  // West Wall (X = -3.80, facing +X)
-  makeWall(L, H, 3.0, 1.0, [-W, H * 0.5, -L * 0.5], Math.PI / 2);
-  // East Wall (X = +3.80, facing -X) — split around open walk-through doorway at Z in [-9.80, -8.60], Y in [0, 2.58]
-  const makeEastWallPanel = (zStart, zEnd, yStart, yEnd) => {
+  // West Wall (X = -3.80, facing +X) and East Wall (X = +3.80, facing -X), each split around its doorway
+  // at Z in [-9.80, -8.60], Y in [0, 2.58]: the open one to the study, and the oak door to the cloister (portal_ad).
+  const makeSideWallPanel = (side, zStart, zEnd, yStart, yEnd) => {
     const pw = Math.abs(zEnd - zStart);
     const ph = yEnd - yStart;
     const g = new THREE.PlaneGeometry(pw, ph, Math.max(4, Math.round(pw * 2)), Math.max(4, Math.round(ph * 2)));
@@ -191,21 +190,27 @@ export function buildGrandChamber(materials) {
       const uLoc = uv.getX(i);
       const vLoc = uv.getY(i);
       // Continuous UV matching full L=11.40, repeatX=3.0, H=4.60
-      const zWorld = zEnd + uLoc * pw; // plane faces -X, so +localX maps toward +Z
-      const uFull = ((zWorld + L) / L) * 3.0;
+      const zWorld = side > 0 ? zEnd + uLoc * pw : zStart - uLoc * pw; // +localX runs toward +Z on the east wall, -Z on the west
+      const uFull = (side > 0 ? (zWorld + L) / L : -zWorld / L) * 3.0;
       const vFull = (yStart + vLoc * ph) / H;
       uv.setXY(i, uFull, vFull);
     }
     const m = new THREE.Mesh(g, materials.frescoWall);
-    m.position.set(W, (yStart + yEnd) * 0.5, (zStart + zEnd) * 0.5);
-    m.rotation.y = -Math.PI / 2;
+    m.position.set(side * W, (yStart + yEnd) * 0.5, (zStart + zEnd) * 0.5);
+    m.rotation.y = -side * Math.PI / 2;
     group.add(m);
   };
-  makeEastWallPanel(0.0, -8.60, 0.0, H);         // South of doorway
-  makeEastWallPanel(-9.80, -L, 0.0, H);          // North of doorway
-  makeEastWallPanel(-8.60, -9.80, 2.58, H);      // Transom above doorway
+  for (const side of [-1, 1]) {
+    makeSideWallPanel(side, 0.0, -8.60, 0.0, H);     // South of doorway
+    makeSideWallPanel(side, -9.80, -L, 0.0, H);      // North of doorway
+    makeSideWallPanel(side, -8.60, -9.80, 2.58, H);  // Transom above doorway
+  }
   // North Wall (Z = -11.40, facing +Z)
-  makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
+  if (!northDoor) makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
+  else for (const [x0, x1, y0] of [[-W, northDoor.lo, 0], [northDoor.lo, northDoor.hi, northDoor.height], [northDoor.hi, W, 0]]) {
+    const uv = makeWall(x1 - x0, H - y0, 1, 1, [(x0 + x1) / 2, (y0 + H) / 2, -L], 0).geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 + W + uv.getX(i) * (x1 - x0)) / W, (y0 + uv.getY(i) * (H - y0)) / H);
+  }
   // South Wall (Z = 0, facing -Z)
   makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, 0], Math.PI);
 
@@ -281,7 +286,7 @@ export function buildGrandChamber(materials) {
   const doorFrameTop = new THREE.Mesh(makeBox(2.24, 0.24, 0.22, 0.5, 0.5), materials.stuccoTrim);
   doorFrameTop.position.set(0, 3.36, -L + 0.11);
   group.add(doorFrameTop);
-  for (const sx of [-0.46, 0.46]) {
+  if (!northDoor) for (const sx of [-0.46, 0.46]) {
     const leaf = new THREE.Mesh(makeBox(0.88, 3.24, 0.10, 0.45, 0.35), materials.shutteredWood);
     leaf.position.set(sx, 1.62, -L + 0.06);
     group.add(leaf);
@@ -292,12 +297,9 @@ export function buildGrandChamber(materials) {
     }
   }
 
-  // 6. SIDE DOORWAYS: West is dark recessed (IMG_2034), East is OPEN walk-through portal to Zone B Library Study!
+  // 6. SIDE DOORWAYS: the west one has a door in it (wing2Builder.js), the east one stands open to the library study
   {
     const xW = -W;
-    const voidBox = new THREE.Mesh(makeBox(0.12, 2.58, 1.18, 0.5, 0.5), materials.darkVoid);
-    voidBox.position.set(xW + 0.04, 1.29, -9.20);
-    group.add(voidBox);
     for (const dz of [-0.65, 0.65]) {
       const jamb = new THREE.Mesh(makeBox(0.22, 2.74, 0.14, 0.5, 0.5), materials.darkWood);
       jamb.position.set(xW + 0.10, 1.37, -9.20 + dz);

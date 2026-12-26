@@ -36,20 +36,22 @@ const KEYS_COMMON_TOP = [
 ];
 const KEYS_COMMON_BOTTOM = [
   ['Drag', 'Look around'], ['Double-click', 'Mouse look (Esc to leave)'],
-  ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Right mouse or Z', 'Hold to zoom'],
+  ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Z, or right mouse', 'Hold to zoom'],
   ['Tab or I', 'Bag'], ['F', 'Hold or put away light'], ['H', 'Hide or show this panel'],
 ];
 const KEYS_GAMEPLAY = [
   ...KEYS_COMMON_TOP,
   ['Q or S + Space', 'Quick-turn 180°'],
-  ['C', 'Crouch (toggle)'], ['R', 'Reload (placeholder)'], ['V or Space', 'Shove / parry (placeholder)'],
+  ['C', 'Crouch (toggle)'], ['V or Space', 'Shove; early enough, a parry'],
+  ['1', 'Light'], ['2 – 4', 'Guns, once found'], ['Right mouse', 'Aim (bull\'s-eye or gun)'], ['Left mouse', 'Fire, while aiming or in mouse look'],
+  ['R', 'Reload, or look the gun over'], ['X or middle mouse', 'Lantern hood'],
   ...KEYS_COMMON_BOTTOM,
   ['Alt + 1 – 8', 'Viewpoints'], ['Alt + C / R / V', 'Contact shadows / film grade / render pass'],
   ['Alt + G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Inspector mode'],
 ];
 const KEYS_INSPECTOR = [
   ...KEYS_COMMON_TOP,
-  ['S + Space', 'Quick-turn 180°'], ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry (placeholder)'],
+  ['S + Space', 'Quick-turn 180°'], ['Q / E', 'Down / up, free camera only'], ['Space', 'Shove / parry'],
   ...KEYS_COMMON_BOTTOM,
   ['1 – 8', 'Viewpoints'], ['C / R / V', 'Contact shadows / film grade / render pass'],
   ['G / O / K / P', 'Bounce / occlusion / shadows / post'], ['Alt + M', 'Back to gameplay mode'],

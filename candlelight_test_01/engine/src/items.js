@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { createManorSurfaceMaterial } from './shaders.js';
 import { buildSlenderFlameGeometry } from './chandelierBuilder.js';
+import { buildCrank, buildPrism, buildEscapementWheel, buildClapper, buildSignetKey } from './wing3Builder.js';
 import { ITEM, CLUE, announceClue } from './puzzleConfig.js';
 import { buildPick } from './pickModel.js';
+import { STACKS } from './weapons.js';
+import { buildRevolver, buildCartridges, buildTonic, buildShells, buildPaperCartridge, buildOilFlask } from './weaponModels.js';
 
 const clueSeen = new Set();
 function clueOnce(id, title, text) {
@@ -49,6 +52,7 @@ function buildWatchFaceMaterial(sharedUniforms) {
     const a = (i / 12) * Math.PI * 2;
     g.fillText(n, Math.sin(a) * 94, -Math.cos(a) * 94);
   });
+  const blank = g.getImageData(0, 0, 256, 256);
   const hand = (turn, length, width) => {
     g.save();
     g.rotate(turn * Math.PI * 2);
@@ -60,21 +64,30 @@ function buildWatchFaceMaterial(sharedUniforms) {
     g.stroke();
     g.restore();
   };
-  hand((11 + 47 / 60) / 12, 56, 7);
-  hand(47 / 60, 80, 4);
-  g.beginPath();
-  g.arc(0, 0, 8, 0, Math.PI * 2);
-  g.fill();
+  /** 0: thirteen minutes to midnight, where every clock in the house stands. 1: midnight. */
+  const setHands = (t) => {
+    const m = 47 + 13 * t;
+    g.putImageData(blank, 0, 0);
+    hand((11 + m / 60) / 12, 56, 7);
+    hand(m / 60, 80, 4);
+    g.beginPath();
+    g.arc(0, 0, 8, 0, Math.PI * 2);
+    g.fill();
+    if (mat) albedo.needsUpdate = true;
+  };
+  let mat = null;
+  setHands(0);
 
   const albedo = new THREE.CanvasTexture(c);
   albedo.colorSpace = THREE.NoColorSpace;
-  const mat = createManorSurfaceMaterial(sharedUniforms, {
+  mat = createManorSurfaceMaterial(sharedUniforms, {
     albedo,
     normal: flatTexture(128, 128, 255),
     roughness: flatTexture(150, 150, 150),
     ao: flatTexture(255, 255, 255),
     normalStrength: 0,
   });
+  mat.setHands = setHands;
   return mat;
 }
 
@@ -88,6 +101,17 @@ function buildKey(m) {
   g.add(mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.007, 16), m.ormoluMetal, [-0.033, 0.0072, 0], along));
   g.add(mesh(new THREE.BoxGeometry(0.009, 0.006, 0.026), m.ormoluMetal, [0.050, 0.0045, 0.015]));
   g.add(mesh(new THREE.BoxGeometry(0.009, 0.006, 0.018), m.ormoluMetal, [0.034, 0.0045, 0.011]));
+  return g;
+}
+
+/** The mason's: plain iron, a single ring, a bit cut with wards. */
+function buildMasonKey(m) {
+  const g = new THREE.Group(), iron = m.wroughtIron;
+  g.add(mesh(new THREE.TorusGeometry(0.022, 0.0052, 10, 32), iron, [-0.062, 0.0056, 0], [Math.PI / 2, 0, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.104, 16), iron, [0.010, 0.0056, 0], [0, 0, Math.PI / 2]));
+  g.add(mesh(new THREE.CylinderGeometry(0.0082, 0.0082, 0.009, 16), iron, [-0.034, 0.0082, 0], [0, 0, Math.PI / 2]));
+  for (const [x, w, d] of [[0.041, 0.006, 0.030], [0.049, 0.006, 0.022], [0.057, 0.006, 0.030]]) g.add(mesh(new THREE.BoxGeometry(w, 0.006, d), iron, [x, 0.0050, d / 2 + 0.003]));
+  g.add(mesh(new THREE.BoxGeometry(0.022, 0.006, 0.007), iron, [0.049, 0.0050, 0.012]));
   return g;
 }
 
@@ -129,25 +153,76 @@ function buildWatch(m, faceMat) {
   return g;
 }
 
-/** Brass torch. Points along +X when lying down. */
-export function buildFlashlight(m) {
+/** Where the light leaves the bull's-eye, from the middle of its foot. The beam runs along +X. */
+export const BULLSEYE_LENS = new THREE.Vector3(0.086, 0.094, 0);
+/** The two wire handles at its back, where the fingers go. */
+export const BULLSEYE_GRIP = new THREE.Vector3(-0.083, 0.094, 0);
+
+/**
+ * Brass bull's-eye lantern, 1880s police pattern: a drum on an oil font with one thick lens. Stands on y = 0, looks
+ * along +X. `userData.shutterPivot` turns the hood: 0 is shut, SHUTTER_OPEN is swung round to the side.
+ */
+export const SHUTTER_OPEN = 1.95;
+export function buildFlashlight(m, sharedUniforms, lit = false) {
   const g = new THREE.Group();
-  const profile = [
-    [0, 0], [0.017, 0], [0.020, 0.006], [0.020, 0.026], [0.0175, 0.031], [0.0175, 0.136],
-    [0.020, 0.142], [0.031, 0.168], [0.033, 0.192], [0.033, 0.204], [0.029, 0.206], [0.029, 0.196], [0, 0.196],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const body = new THREE.LatheGeometry(profile, 40);
-  body.rotateZ(-Math.PI / 2);
-  body.translate(-0.103, 0.033, 0);
-  g.add(mesh(body, m.antiqueBrass));
-  const grip = new THREE.TorusGeometry(0.0182, 0.0022, 6, 28);
-  grip.rotateY(Math.PI / 2);
-  for (let i = 0; i < 9; i++) g.add(mesh(grip, m.wroughtIron, [-0.062 + i * 0.0105, 0.033, 0]));
-  g.add(mesh(new THREE.BoxGeometry(0.022, 0.006, 0.010), m.wroughtIron, [0.035, 0.052, 0]));
-  const lens = new THREE.CircleGeometry(0.029, 32);
-  lens.rotateY(Math.PI / 2);
-  g.add(mesh(lens, m.porcelain, [0.0945, 0.033, 0]));
+  const lathe = (pts, mat, seg = 40) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
+  const R = 0.054, Y = BULLSEYE_LENS.y;
+  // Font, drum with rolled seams, then the vented dome and its cowl.
+  g.add(lathe([[0, 0], [0.050, 0], [0.055, 0.003], [0.055, 0.030], [0.051, 0.034], [0.051, 0.038], [R + 0.002, 0.040], [R + 0.002, 0.045],
+    [R - 0.001, 0.047], [R - 0.001, 0.138], [R + 0.002, 0.140], [R + 0.002, 0.145], [0.047, 0.149], [0.036, 0.158], [0.029, 0.161]], (m.spunBrass ?? m.antiqueBrass), 48));
+  g.add(lathe([[0.026, 0.160], [0.026, 0.171]], m.wroughtIron, 24));
+  g.add(lathe([[0.029, 0.169], [0.035, 0.171], [0.034, 0.176], [0.024, 0.184], [0.010, 0.189], [0, 0.190]], (m.spunBrass ?? m.antiqueBrass), 32));
+  const slot = new THREE.BoxGeometry(0.004, 0.009, 0.0016);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.add(mesh(slot, m.darkVoid, [Math.cos(a) * 0.0385, 0.1575, Math.sin(a) * 0.0385], [0, -a + Math.PI / 2, 0]));
+  }
+  // Lens tube and bezel, lying along +X.
+  const along = (geo) => geo.rotateZ(-Math.PI / 2);
+  const tube = [[0.030, 0.040], [0.030, 0.064], [0.034, 0.066], [0.035, 0.072], [0.034, 0.077], [0.030, 0.078], [0.029, 0.074], [0.029, 0.050]].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(along(new THREE.LatheGeometry(tube, 40)), m.antiqueBrass, [0, Y, 0]));
+  g.add(mesh(new THREE.CircleGeometry(0.029, 28).rotateY(Math.PI / 2), m.darkVoid, [0.056, Y, 0]));
+  const flame = new THREE.Mesh(buildSlenderFlameGeometry(), createLanternFlameMaterial(sharedUniforms));
+  flame.position.set(0.058, Y - 0.014, 0);
+  flame.scale.set(0.8, 0.75, 0.8);
+  flame.visible = lit; // the examine view shows every part, so the close-up is always alight
+  g.add(flame);
+  const dome = Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * 0.95; return new THREE.Vector2(Math.sin(a) * 0.0357, 0.0555 + Math.cos(a) * 0.0357); }).reverse();
+  const lens = mesh(along(new THREE.LatheGeometry(dome, 32)), createLanternGlassMaterial(sharedUniforms, lit), [0, Y, 0]);
+  lens.renderOrder = 1;
+  g.add(lens);
+  // Two folding wire handles behind, and the belt hook between them.
+  for (const s of [-1, 1]) {
+    const pts = [[-0.044, 0.030, s * 0.016], [-0.066, 0.031, s * 0.020], [-0.084, 0.018, s * 0.021], [-0.086, 0, s * 0.021], [-0.084, -0.018, s * 0.021], [-0.066, -0.031, s * 0.020], [-0.044, -0.030, s * 0.016]];
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y + Y, z)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.0026, 8), m.wroughtIron));
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.006, 14), m.antiqueBrass, [0.020, 0.020, 0.054], [Math.PI / 2, 0, 0])); // wick winder
+  // The dark hood: a curved iron plate that slides round the drum to cover the lens, with a thumb tab.
+  const pivot = new THREE.Group();
+  const HALF = 0.62;
+  const plate = new THREE.CylinderGeometry(0.0805, 0.0805, 0.076, 24, 1, true, Math.PI / 2 - HALF * 0.72, HALF * 1.44);
+  const iron = m.wroughtIron;
+  pivot.add(mesh(plate, iron), mesh(new THREE.CylinderGeometry(0.0790, 0.0790, 0.076, 24, 1, true, Math.PI / 2 - HALF * 0.72, HALF * 1.44).scale(-1, 1, 1).rotateY(Math.PI), iron));
+  for (const y of [-0.036, 0.036]) pivot.add(mesh(new THREE.BoxGeometry(0.076, 0.0035, 0.010), iron, [0.041, y, 0]));
+  pivot.add(mesh(new THREE.SphereGeometry(0.0055, 10, 8), m.antiqueBrass, [0.060, 0.041, 0]));
+  pivot.position.set(0, Y, 0);
+  pivot.rotation.y = SHUTTER_OPEN;
+  g.add(pivot);
+  // Not enumerable: Object3D.clone() turns userData into JSON.
+  Object.defineProperty(g.userData, 'shutterPivot', { value: pivot });
   return g;
+}
+
+/**
+ * A Blender lantern in place of the built-in one, in the hand only. Same origin and axes, with the hood on a node named
+ * `shutter` that is shut at no rotation about Y. Returns null if that node is missing.
+ */
+export function flashlightFromModel(scene) {
+  const pivot = scene.getObjectByName('shutter');
+  if (!pivot) { console.warn('[items] the lantern model has no `shutter` node. Using the built-in one.'); return null; }
+  Object.defineProperty(scene.userData, 'shutterPivot', { value: pivot });
+  return scene;
 }
 
 /**
@@ -263,7 +338,7 @@ export function buildLantern(m, sharedUniforms, lit = false) {
   g.add(lathe([
     [0, 0], [0.056, 0], [0.060, 0.004], [0.060, 0.010], [0.056, 0.017], [0.057, 0.030], [0.054, 0.042],
     [0.046, 0.051], [0.044, 0.056], [0.044, 0.064], [0.039, 0.066], [0.033, 0.062], [0.0, 0.060],
-  ], m.antiqueBrass));
+  ], (m.spunBrass ?? m.antiqueBrass)));
   // Filler cap on the shoulder and the wick-winder knob.
   g.add(mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), m.antiqueBrass, [0.036, 0.0525, 0.0], [0, 0, 0.5]));
   g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.005, 14), m.antiqueBrass, [-0.058, 0.032, 0], [0, 0, Math.PI / 2]));
@@ -313,7 +388,26 @@ export function buildLantern(m, sharedUniforms, lit = false) {
   return g;
 }
 
-export function buildItems(materials, sharedUniforms, candleSource) {
+/** A gun on its side on a table, centred on the spot. */
+function lying(gun) {
+  gun.rotation.set(0, 0, Math.PI / 2);
+  gun.position.set(0.02, 0.0215, 0.09);
+  const g = new THREE.Group();
+  g.add(gun);
+  return g;
+}
+
+/** A model turned over and set down: `rot` in its own frame, `y` to bring its lowest point to the table. */
+function resting(object, rot, y) {
+  object.rotation.set(...rot);
+  object.position.y = y;
+  const g = new THREE.Group();
+  g.add(object);
+  return g;
+}
+
+/** `places`: { id: { pos, rotY } } moves an item from its usual spot. */
+export function buildItems(materials, sharedUniforms, candleSource, places = {}, { full = false } = {}) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
   const defs = [
     {
@@ -322,9 +416,9 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       object: candleSource, view: { yaw: 0.4, pitch: 0.25 },
     },
     {
-      id: 'flashlight', name: 'Brass torch', equip: 'flashlight',
-      text: 'A heavy brass torch with a knurled grip. A narrow beam that reaches much further than a candle.',
-      object: buildFlashlight(materials), place: { pos: [7.20, 0.787, -7.93], rotY: 0.55 },
+      id: 'flashlight', name: 'Bull\'s-eye lantern', equip: 'flashlight',
+      text: 'A squat brass lamp with one thick eye of glass and a hood that slides over it. It throws a narrow beam, much further than a candle.',
+      object: buildFlashlight(materials, sharedUniforms), place: { pos: [7.20, 0.787, -7.93], rotY: 0.55 },
       view: { yaw: -0.7, pitch: 0.35 },
     },
     {
@@ -352,6 +446,7 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       id: 'watch', name: 'Pocket watch',
       text: 'A gilt pocket watch on a short chain. The hands have stopped at thirteen minutes to midnight.',
       onExamine: () => clueOnce(CLUE.watch, 'Stopped at thirteen minutes to midnight', 'The watch on the mantel stopped the hour the door shut. The letter calls it the only honest clock in the house.'),
+      setHands: faceMat.setHands,
       object: buildWatch(materials, faceMat), place: { pos: [6.52, 1.526, -11.04], rotY: 0.35 },
       view: { yaw: 0, pitch: 1.25 },
     },
@@ -361,8 +456,74 @@ export function buildItems(materials, sharedUniforms, candleSource) {
       text: 'A slim brass pick with a ring handle and a hooked tip. Made for a small, plain lock.',
       object: buildPick(materials), view: { yaw: 0.3, pitch: 1.0 },
     },
+    {
+      // Out of the cracked mould in the atelier, through manor:give.
+      id: ITEM.masonKey, name: 'Mason\'s iron key',
+      text: 'Cold black iron with plaster dust in the wards. The bow is a plain ring; it was made to be used, not shown.',
+      object: buildMasonKey(materials), view: { yaw: 0.2, pitch: 1.0 },
+    },
+    {
+      id: 'revolver_webley', name: 'Webley revolver', equip: 'revolver_webley',
+      text: 'A break-top service revolver, six chambers, the bluing worn silver at the muzzle. It is heavy, and it is loud.',
+      object: lying(buildRevolver(materials).root), place: { pos: [7.52, 0.787, -8.06], rotY: 2.3 },
+      view: { yaw: 2.9, pitch: 0.95 },
+    },
+    {
+      id: 'ammo_revolver_455', name: 'Revolver cartridges', stack: STACKS.ammo_revolver_455,
+      text: 'Short brass cartridges with blunt grey noses, in a card box gone soft at the corners.',
+      object: buildCartridges(materials), place: { pos: [6.24, 0.787, -8.48], rotY: 0.5 }, view: { yaw: 0.5, pitch: 0.5 },
+    },
+    // Not placed yet: the coach gun, the percussion pistol and lamp oil belong to later rooms.
+    {
+      id: 'ammo_shells_12g', name: 'Shotgun shells', stack: STACKS.ammo_shells_12g,
+      text: 'Red paper shells with brass heads. The paper has swollen a little with the damp.',
+      object: buildShells(materials), view: { yaw: 0.5, pitch: 0.4 },
+    },
+    {
+      id: 'ammo_percussion_ball', name: 'Paper cartridge', stack: STACKS.ammo_percussion_ball,
+      text: 'Powder and a lead ball, twisted up in paper by someone patient.',
+      object: buildPaperCartridge(materials), view: { yaw: 0.5, pitch: 0.7 },
+    },
+    {
+      id: 'lamp_oil_flask', name: 'Lamp oil', stack: STACKS.lamp_oil_flask,
+      text: 'A flat brass flask, three parts full. It smells of the kitchen passage.',
+      object: buildOilFlask(materials), view: { yaw: 0.4, pitch: 0.25 },
+    },
+    {
+      id: 'laudanum_tonic', name: 'Laudanum tonic', stack: STACKS.laudanum_tonic,
+      text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
+      object: buildTonic(materials), place: { pos: [4.95, 0.668, -1.94], rotY: 0.4 }, view: { yaw: 0.4, pitch: 0.2 },
+    },
   ];
+  if (full) defs.push(
+    {
+      id: ITEM.winch_crank, name: 'Iron crank',
+      text: 'A crank with a square end and a grip worn to the shape of one man\'s hand. It has been carried a long way from whatever it turned.',
+      object: buildCrank(materials), view: { yaw: 0.5, pitch: 0.4 },
+    },
+    {
+      id: ITEM.crystal_prism, name: 'Cut crystal',
+      text: 'A pear of old crystal, heavy and very clear. Hold it to a window and it hands the light on, bent.',
+      object: resting(buildPrism(materials), [0, 0, 1.42], 0.029), view: { yaw: 0.4, pitch: 0.2 },
+    },
+    {
+      id: ITEM.escapement_wheel, name: 'Escapement wheel',
+      text: 'The last wheel of a great clock, the one that lets the hours out one at a time. Its teeth are hooked like claws.',
+      object: buildEscapementWheel(materials), view: { yaw: 0.3, pitch: 0.2 },
+    },
+    {
+      id: ITEM.chime_clapper, name: 'Bell clapper',
+      text: 'An iron tongue out of a bell, bright at the end where it has spoken. It is cold from the water.',
+      object: buildClapper(materials), view: { yaw: 0.4, pitch: 0.2 },
+    },
+    {
+      id: ITEM.hare_signet_key, name: 'Hare signet key',
+      text: 'A heavy brass key. The bow is a leaping hare, and the house\'s seal is cut into the end of the shaft.',
+      object: buildSignetKey(materials), view: { yaw: 0.3, pitch: 0.2 },
+    },
+  );
   for (const def of defs) {
+    if (places[def.id]) def.place = places[def.id];
     if (!def.place) continue;
     def.object.position.set(...def.place.pos);
     def.object.rotation.y = def.place.rotY;

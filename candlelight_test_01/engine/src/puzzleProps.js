@@ -146,6 +146,7 @@ export function buildDoor(m, x = DOOR.x) {
   // Warm at the edges, nearly white in the middle and a little brighter toward the top, like a doorway onto daylight.
   const glowMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
+    uniforms: { uDawn: { value: 0 } }, // 1: the first grey of a morning, for the ending of the whole house
     vertexShader: /* glsl */ `
       out vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -153,12 +154,13 @@ export function buildDoor(m, x = DOOR.x) {
     fragmentShader: /* glsl */ `
       precision highp float;
       in vec2 vUv;
+      uniform float uDawn;
       out vec4 fragColor;
       void main() {
         vec2 c = (vUv - vec2(0.5, 0.58)) * vec2(1.7, 1.0);
         float d = clamp(length(c) * 1.5, 0.0, 1.0);
-        vec3 edge = vec3(3.4, 2.1, 0.95);
-        vec3 core = vec3(5.0, 4.4, 3.4);
+        vec3 edge = mix(vec3(3.4, 2.1, 0.95), vec3(1.05, 1.35, 1.9), uDawn);
+        vec3 core = mix(vec3(5.0, 4.4, 3.4), mix(vec3(4.6, 3.5, 2.6), vec3(2.6, 3.2, 4.2), smoothstep(0.1, 0.6, vUv.y)), uDawn);
         fragColor = vec4(mix(core, edge, smoothstep(0.1, 1.0, d)), 1.0);
       }
     `,
@@ -217,12 +219,27 @@ export function buildDoor(m, x = DOOR.x) {
   swing.add(knocker);
 
   const ease = (t) => t * t * (3 - 2 * t);
+  // The whole house has three brass seals across this door: pins from the leaf into the jamb, each under a hare's-head boss.
+  const seals = new THREE.Group(), pins = [];
+  seals.name = 'DoorSeals'; seals.visible = false;
+  for (const y of [0.62, 1.40, 1.66]) {
+    addBox(seals, 0.13, 0.085, 0.016, [0.435, y, -leafT / 2 - 0.010], m.antiqueBrass);
+    addDisc(seals, 0.030, 0.012, [0.40, y, -leafT / 2 - 0.022], m.ormoluGold, 24);
+    addBox(seals, 0.075, 0.090, 0.030, [leafW / 2 + 0.060, y, -leafT / 2 - 0.012], m.antiqueBrass);
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.20, 16).rotateZ(Math.PI / 2), m.ormoluGold);
+    pin.position.set(0.50, y, -leafT / 2 - 0.028);
+    seals.add(pin); pins.push(pin);
+  }
+  swing.add(seals);
+  /** 0: driven home, 1: drawn back. */
+  function setSeals(t) { pins.forEach((p, i) => { p.position.x = 0.50 - 0.115 * ease(Math.min(1, Math.max(0, t * 1.8 - i * 0.4))); }); }
+  function setFull() { seals.visible = true; glowMat.uniforms.uDawn.value = 1; }
   /** t = 0 closed .. 1 open (about 100 degrees into the hall). */
   function setOpen(t) {
     pivot.rotation.y = ease(Math.min(1, Math.max(0, t))) * 1.75;
     glow.visible = t > 0.001;
   }
-  return { group: g, pivot, leaf, lock, knocker, glow, setOpen, height: leafH + 0.3 };
+  return { group: g, pivot, leaf, lock, knocker, glow, setOpen, setSeals, setFull, height: leafH + 0.3 };
 }
 
 // =============================================================================

@@ -123,10 +123,35 @@ export function buildContactShadows(material) {
   pushBlob(5.25, 0.012, -1.85, 0.68, 0.68, 0, 0.52, 0.0);
   pushBlob(5.25, 0.669, -1.85, 0.14, 0.14, 0, 0.85, 0.0); // brass candlestick base
 
+  // ===========================================================================
+  // WING 2 — cloister, safe room, atelier
+  // ===========================================================================
+  for (const z of [-1.95, -5.05, -7.55, -10.98]) for (const x of [-7.15, -4.13]) pushBlob(x, 0.004, z, 0.42, 0.66, 0, 0.6, 1.0);
+  pushBlob(-5.74, 0.004, -1.55, 1.05, 1.05, 0, 0.8, 1.0);            // sheeted statue
+  pushBlob(-7.08, 1.052, -6.40, 0.30, 0.80, 0, 0.7, 1.0);            // cabinet shelf
+  pushBlob(-9.60, 0.004, -1.40, 2.05, 0.95, 0, 0.62, 1.0);           // ledger desk
+  pushBlob(-9.72, 0.784, -1.38, 0.66, 0.48, 0.06, 0.7, 1.0);
+  pushBlob(-9.12, 0.784, -1.42, 0.24, 0.24, 0, 0.85, 0.0);
+  pushBlob(-9.70, 0.004, -2.18, 0.58, 0.58, 0.2, 0.6, 1.0);          // chair
+  pushBlob(-11.31, 0.044, -3.30, 0.74, 0.74, 0, 0.6, 0.0);           // brazier
+  pushBlob(-7.84, 0.004, -1.84, 0.74, 1.20, 0, 0.78, 1.0);           // trunk
+  pushBlob(-11.05, 0.004, -5.20, 1.46, 0.62, 0, 0.75, 1.0);          // settle
+  pushBlob(-12.24, 0.004, -11.0, 2.35, 0.95, 0, 0.66, 1.0);          // bench
+  pushBlob(-11.55, 0.902, -10.88, 0.26, 0.26, 0, 0.85, 0.0);         // lantern
+  pushBlob(-10.20, 0.902, -11.10, 0.24, 0.24, 0, 0.8, 0.0);
+  for (const y of [0.45, 0.95, 1.45, 1.95]) pushBlob(-13.22, y + 0.002, -9.15, 0.40, 2.3, 0, 0.42, 1.0);
+  pushBlob(-13.20, 1.453, -8.62, 0.30, 0.34, 0, 0.8, 0.0);           // the mould
+  pushBlob(-9.0, 0.004, -8.20, 0.85, 1.50, 0, 0.6, 1.0);             // trestle
+  pushBlob(-12.35, 0.004, -6.72, 0.86, 0.86, 0.5, 0.8, 1.0);         // unfinished block
+  pushBlob(-8.10, 0.004, -6.62, 0.95, 1.35, 0, 0.75, 1.0);           // crates
+
   // Build single InstancedMesh
   const quad = new THREE.PlaneGeometry(1, 1);
   quad.rotateX(-Math.PI / 2);
 
+  const GUESTS = 4; // the last few follow whoever walks about
+  const own = entries.length;
+  for (let i = 0; i < GUESTS; i++) pushBlob(0, -5, 0, 0.01, 0.01, 0, 0, 0);
   const count = entries.length;
   const mesh = new THREE.InstancedMesh(quad, material, count);
   mesh.name = 'ContactShadowBlobs';
@@ -149,6 +174,19 @@ export function buildContactShadows(material) {
   mesh.instanceMatrix.needsUpdate = true;
   quad.setAttribute('aOpacity', new THREE.InstancedBufferAttribute(opacities, 1));
   quad.setAttribute('aShape', new THREE.InstancedBufferAttribute(shapes, 1));
+
+  /** Puts guest `i`'s shadow at (x, z), `sx` by `sz` metres; without a place it is hidden. */
+  mesh.userData.setGuest = (i, x = null, z = 0, sx = 0.6, sz = 0.5, rotY = 0) => {
+    if (i >= GUESTS) return;
+    dummy.position.set(x ?? 0, x === null ? -5 : 0.013, z);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(own + i, dummy.matrix);
+    opacities[own + i] = x === null ? 0 : 0.72;
+    mesh.instanceMatrix.needsUpdate = true;
+    quad.attributes.aOpacity.needsUpdate = true;
+  };
 
   return mesh;
 }

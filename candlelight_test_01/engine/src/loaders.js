@@ -3,7 +3,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import { patchManorPhysicalMaterial } from './shaders.js';
 
+import MODELS from 'virtual:manor-models';
+
 export { createPackedORMFromMaps } from './shaders.js';
+
+/** Is this model in assets/? The list is made by vite.config.js, so an optional model that is not there costs no 404. */
+export const hasModel = (url) => MODELS.includes(url.replace(/^\.?\//, ''));
 
 /**
  * One set of loaders for the whole game. Every .glb gets the palazzo's lighting on its own materials
