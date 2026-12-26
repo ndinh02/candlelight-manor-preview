@@ -5,7 +5,7 @@ import { buildCrank, buildPrism, buildEscapementWheel, buildClapper, buildSignet
 import { ITEM, CLUE, announceClue } from './puzzleConfig.js';
 import { buildPick } from './pickModel.js';
 import { STACKS } from './weapons.js';
-import { buildRevolver, buildCartridges, buildTonic, buildShells, buildPaperCartridge, buildOilFlask } from './weaponModels.js';
+import { buildRevolver, buildCoachGun, buildPercussionPistol, buildCartridges, buildTonic, buildShells, buildPaperCartridge, buildOilFlask } from './weaponModels.js';
 
 const clueSeen = new Set();
 function clueOnce(id, title, text) {
@@ -406,6 +406,17 @@ function resting(object, rot, y) {
   return g;
 }
 
+/** A weapon laid on its side, bottom grounded exactly at y = 0 via bounding box. */
+function restingSide(gun) {
+  gun.rotation.set(0, 0, Math.PI / 2);
+  gun.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gun);
+  gun.position.y -= box.min.y;
+  const g = new THREE.Group();
+  g.add(gun);
+  return g;
+}
+
 /** `places`: { id: { pos, rotY } } moves an item from its usual spot. */
 export function buildItems(materials, sharedUniforms, candleSource, places = {}, { full = false } = {}) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
@@ -469,11 +480,22 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
       view: { yaw: 2.9, pitch: 0.95 },
     },
     {
+      id: ITEM.coachGun, name: 'Coach gun', equip: 'coach_gun',
+      text: 'A twin-barrelled 12-gauge coach gun, heavy steel and dark walnut. Two shells, wide pattern, and loud enough to wake the whole wing.',
+      object: restingSide(buildCoachGun(materials).root),
+      view: { yaw: 2.8, pitch: 0.75 },
+    },
+    {
+      id: ITEM.percussionPistol, name: 'Percussion pistol', equip: 'percussion_pistol',
+      text: 'An 1840s rifled cap-lock dueling pistol. One heavy lead ball, slow to load, cut for cracking armour.',
+      object: restingSide(buildPercussionPistol(materials).root),
+      view: { yaw: 2.9, pitch: 0.85 },
+    },
+    {
       id: 'ammo_revolver_455', name: 'Revolver cartridges', stack: STACKS.ammo_revolver_455,
       text: 'Short brass cartridges with blunt grey noses, in a card box gone soft at the corners.',
       object: buildCartridges(materials), place: { pos: [6.24, 0.787, -8.48], rotY: 0.5 }, view: { yaw: 0.5, pitch: 0.5 },
     },
-    // Not placed yet: the coach gun, the percussion pistol and lamp oil belong to later rooms.
     {
       id: 'ammo_shells_12g', name: 'Shotgun shells', stack: STACKS.ammo_shells_12g,
       text: 'Red paper shells with brass heads. The paper has swollen a little with the damp.',
@@ -493,6 +515,27 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
       id: 'laudanum_tonic', name: 'Laudanum tonic', stack: STACKS.laudanum_tonic,
       text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
       object: buildTonic(materials), place: { pos: [4.95, 0.668, -1.94], rotY: 0.4 }, view: { yaw: 0.4, pitch: 0.2 },
+    },
+    // Additional Wing 2/3 pickups (share existing bag stack slots via `stackId`, tracked individually in progress.taken).
+    {
+      id: 'laudanum_tonic_wing2', stackId: 'laudanum_tonic', name: 'Laudanum tonic', stack: STACKS.laudanum_tonic,
+      text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
+      object: buildTonic(materials), view: { yaw: 0.4, pitch: 0.2 },
+    },
+    {
+      id: 'ammo_shells_12g_wing3', stackId: 'ammo_shells_12g', name: 'Shotgun shells', stack: STACKS.ammo_shells_12g,
+      text: 'Red paper shells with brass heads. The paper has swollen a little with the damp.',
+      object: buildShells(materials), view: { yaw: 0.5, pitch: 0.4 },
+    },
+    {
+      id: 'ammo_percussion_ball_wing3', stackId: 'ammo_percussion_ball', name: 'Paper cartridge', stack: STACKS.ammo_percussion_ball,
+      text: 'Powder and a lead ball, twisted up in paper by someone patient.',
+      object: buildPaperCartridge(materials), view: { yaw: 0.5, pitch: 0.7 },
+    },
+    {
+      id: 'laudanum_tonic_wing3', stackId: 'laudanum_tonic', name: 'Laudanum tonic', stack: STACKS.laudanum_tonic,
+      text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
+      object: buildTonic(materials), view: { yaw: 0.4, pitch: 0.2 },
     },
   ];
   if (full) defs.push(

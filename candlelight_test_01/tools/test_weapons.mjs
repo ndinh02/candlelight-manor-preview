@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /** Checks the weapon rules in engine/src/weapons.js against bible 02 §2.2–2.3. No browser needed. */
 import assert from 'node:assert/strict';
-import { WEAPONS, STACKS, createWeapon, createAim, createRecoil, createShove, damageAt, SHOVE } from '../engine/src/weapons.js';
+import { WEAPONS, STACKS, createWeapon, createAim, createRecoil, createShove, damageAt, staggerAt, useTonic, SHOVE, TONIC_HP, MAX_HP } from '../engine/src/weapons.js';
 
 const DT = 1 / 120;
 const near = (a, b, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b} ± ${e}`);
 const pocket = (n) => ({ n, get() { return this.n; }, take(_, k) { const t = Math.min(k, this.n); this.n -= t; return t; } });
 const def = WEAPONS.revolver_webley;
-const make = (loaded, spare) => { const log = [], p = pocket(spare); return { log, p, w: createWeapon(def, p, (e) => { log.push(e); }, { loaded }) }; };
+const makeFor = (wdef, loaded, spare) => { const log = [], p = pocket(spare); return { log, p, w: createWeapon(wdef, p, (e) => { log.push(e); }, { loaded }) }; };
+const make = (loaded, spare) => makeFor(def, loaded, spare);
 const run = (w, until, max = 10) => { let t = 0; while (!until() && t < max) { w.update(DT); t += DT; } return t; };
 
 const tests = {
@@ -93,6 +94,52 @@ const tests = {
     assert.equal(s.checkParry(), false);
     s.start(); s.update(0.1); assert.equal(s.checkParry(false), false); assert.equal(s.checkParry(), true);
     const late = createShove(() => false); late.start(); late.update(0.25); assert.equal(late.checkParry(), false);
+  },
+  'coach gun fires 7 buckshot pellets, alerts 34 m, and reloads 2 shells in 2.90 s'() {
+    const cg = WEAPONS.coach_gun;
+    assert.equal(cg.capacity, 2);
+    assert.equal(cg.pellets, 7);
+    assert.equal(cg.pelletCone, 2.4);
+    assert.equal(cg.noise, 34);
+    assert.ok(cg.knockback > 0);
+    near(damageAt(cg, 3) * cg.pellets, 98, 0.5);
+    near(damageAt(cg, 10) * cg.pellets, 98 * 0.35, 0.5);
+    near(staggerAt(cg, 2.5) * cg.pellets, 135, 0.5);
+    near(staggerAt(cg, 5.5) * cg.pellets, 70, 0.5);
+    const { w, p, log } = makeFor(cg, 0, 8);
+    w.reload();
+    near(run(w, () => w.phase === 'idle'), 2.90);
+    assert.equal(w.loaded, 2); assert.equal(p.n, 6);
+    assert.deepEqual(log, ['open', 'round-start', 'round', 'round-start', 'round', 'close', 'ready']);
+  },
+  'percussion pistol is single-shot, armor-cracking, alerts 26 m, reloads in 4.20 s'() {
+    const pp = WEAPONS.percussion_pistol;
+    assert.equal(pp.capacity, 1);
+    assert.equal(pp.pellets, 1);
+    assert.equal(pp.noise, 26);
+    near(damageAt(pp, 6, 'torso'), 110, 0.1);
+    near(damageAt(pp, 6, 'torso', { armored: true }), 220, 0.1);
+    near(damageAt(pp, 6, 'head'), 308, 0.5);
+    near(staggerAt(pp, 6, 'head', { armored: true }), 240, 0.5);
+    const { w, p, log } = makeFor(pp, 1, 4);
+    w.pull();
+    near(run(w, () => log.includes('fire')), 0.11);
+    run(w, () => w.phase === 'idle');
+    assert.equal(w.loaded, 0);
+    w.reload();
+    near(run(w, () => w.phase === 'idle'), 4.20);
+    assert.equal(w.loaded, 1); assert.equal(p.n, 3);
+  },
+  'laudanum tonic clamps to max HP and refuses to waste at full health'() {
+    assert.equal(TONIC_HP, 55);
+    const full = useTonic(MAX_HP, 2);
+    assert.equal(full.ok, false); assert.equal(full.count, 2); assert.equal(full.reason, 'full');
+    const none = useTonic(40, 0);
+    assert.equal(none.ok, false); assert.equal(none.hp, 40); assert.equal(none.reason, 'empty');
+    const mid = useTonic(30, 2);
+    assert.equal(mid.ok, true); assert.equal(mid.hp, 85); assert.equal(mid.count, 1); assert.equal(mid.healed, 55);
+    const cap = useTonic(80, 1);
+    assert.equal(cap.ok, true); assert.equal(cap.hp, MAX_HP); assert.equal(cap.count, 0); assert.equal(cap.healed, 20);
   },
   'every gun has a carry limit for its ammunition'() { for (const d of Object.values(WEAPONS)) assert.ok(STACKS[d.ammo].max > 0); },
 };

@@ -102,8 +102,39 @@ const CLIPS = {
   fp_revolver_feed: [0.52, true, [
     { t: 0, pose: 'feed', arm: { p: [0, -0.10, 0.06] } }, { t: 0.24, pose: 'feed', arm: { p: [0, 0, 0] } },
     { t: 0.30, pose: 'feed', arm: { p: [0.004, -0.004, -0.012], r: [-3, 0, 0] } }, { t: 0.52, pose: 'feed', arm: { p: [0, -0.10, 0.06] } }]],
+  // Coach gun: heavier draw/fire, deep break-open twin-barrel reload (1.05 + 0.68x2 + 0.49 s).
+  fp_coach_draw: draw('gun', 0.93), fp_coach_holster: holster('gun', 0.73),
+  fp_coach_fire_hip: fire(0.67), fp_coach_fire_ads: fire(0.67),
+  fp_coach_trigger: [0.03, false, [{ t: 0, pose: 'trigger', h: 0 }, { t: 0.03, pose: 'pull', h: -48 }]],
+  fp_coach_reload_open: [1.05, false, [
+    { t: 0, pose: 'gun', a: 0, arm: {} }, { t: 0.35, pose: 'gun', a: 0, arm: { p: [-0.045, -0.03, 0], r: [12, 10, 8] } },
+    { t: 0.62, pose: 'gun', a: -46, arm: { p: [-0.06, -0.055, -0.01], r: [18, 14, 12] } },
+    { t: 1.05, pose: 'gun', a: -46, arm: { p: [-0.06, -0.055, -0.01], r: [18, 14, 12] } }]],
+  fp_coach_reload_shell: [0.68, true, [
+    { t: 0, pose: 'gun', a: -46, arm: { p: [-0.06, -0.055, -0.01], r: [18, 14, 12] } },
+    { t: 0.38, pose: 'gun', a: -48, arm: { p: [-0.06, -0.062, -0.01], r: [17, 14, 12] } },
+    { t: 0.68, pose: 'gun', a: -46, arm: { p: [-0.06, -0.055, -0.01], r: [18, 14, 12] } }]],
+  fp_coach_reload_close: [0.49, false, [
+    { t: 0, pose: 'gun', a: -46, arm: { p: [-0.06, -0.055, -0.01], r: [18, 14, 12] } },
+    { t: 0.18, pose: 'gun', a: 0, arm: { p: [-0.025, -0.008, 0], r: [6, 6, 4] } },
+    { t: 0.49, pose: 'gun', a: 0, arm: {} }]],
+  // Percussion pistol: 0.11 s cap-lock lag and slow muzzle-loading ramrod cycle (1.3 + 2.2 + 0.7 s).
+  fp_percussion_draw: draw('gun', 0.87), fp_percussion_holster: holster('gun', 0.60),
+  fp_percussion_fire_hip: fire(0.80), fp_percussion_fire_ads: fire(0.80),
+  fp_percussion_trigger: [0.11, false, [{ t: 0, pose: 'trigger', h: -40 }, { t: 0.08, pose: 'pull', h: -40 }, { t: 0.11, pose: 'pull', h: 0 }]],
+  fp_percussion_reload_open: [1.3, false, [
+    { t: 0, pose: 'gun', h: 0, arm: {} }, { t: 0.45, pose: 'gun', h: -24, arm: { p: [-0.05, -0.06, 0.02], r: [38, 10, 12] } },
+    { t: 1.3, pose: 'gun', h: -24, arm: { p: [-0.055, -0.075, 0.02], r: [48, 8, 10] } }]],
+  fp_percussion_reload_shell: [2.2, true, [
+    { t: 0, pose: 'gun', h: -24, arm: { p: [-0.055, -0.075, 0.02], r: [48, 8, 10] } },
+    { t: 1.1, pose: 'gun', h: -24, arm: { p: [-0.05, -0.06, 0.01], r: [44, 10, 10] } },
+    { t: 2.2, pose: 'gun', h: -24, arm: { p: [-0.055, -0.075, 0.02], r: [48, 8, 10] } }]],
+  fp_percussion_reload_close: [0.7, false, [
+    { t: 0, pose: 'gun', h: -24, arm: { p: [-0.055, -0.075, 0.02], r: [48, 8, 10] } },
+    { t: 0.35, pose: 'gun', h: -44, arm: { p: [-0.02, -0.02, 0], r: [10, 8, 6] } },
+    { t: 0.7, pose: 'gun', h: -44, arm: {} }]],
 };
-// The other two guns hold and move like the revolver until they get clips of their own.
+// Remaining clips (idle, ads_loop, fire_dry, inspect, feed) share the revolver's poses.
 for (const [name, def] of Object.entries(CLIPS)) {
   if (!name.startsWith('fp_revolver_')) continue;
   for (const other of ['fp_coach', 'fp_percussion']) CLIPS[name.replace('fp_revolver', other)] ??= def;

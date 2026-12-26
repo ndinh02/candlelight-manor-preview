@@ -146,6 +146,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
       progress.ledger = { seals: (progress.ledger?.seals ?? 0) + 1, room: 'zone_e' };
       puzzle.save();
       e.seal.visible = true;
+      sound.play('save-quill');
       sound.play('note-added');
       say(TEXT.sealed);
       return true;

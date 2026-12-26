@@ -21,7 +21,8 @@ export const WEAPONS = {
   },
   coach_gun: {
     id: 'coach_gun', name: 'Coach gun', ammo: 'ammo_shells_12g', capacity: 2,
-    damage: 12, headMult: 1.6, stagger: 135, headStagger: 135, falloff: { near: 4.5, far: 10, at: 0.35 }, pellets: 8, pelletCone: 2.4,
+    damage: 14, headMult: 1.6, stagger: 135, staggerFar: 70, headStagger: 135, knockback: 0.85,
+    falloff: { near: 4.5, far: 10, at: 0.35 }, pellets: 7, pelletCone: 2.4,
     triggerDelay: 0.03, cadence: 0.38, noise: 34,
     reload: { open: 1.05, round: 0.68, close: 0.49, perBeat: 1 },
     ads: { fov: 44, k: 10, sens: 0.68, bob: 0.28, lag: 0.40, speed: 0.52 },
@@ -33,7 +34,8 @@ export const WEAPONS = {
   },
   percussion_pistol: {
     id: 'percussion_pistol', name: 'Percussion pistol', ammo: 'ammo_percussion_ball', capacity: 1,
-    damage: 110, headMult: 2.8, stagger: 120, headStagger: 160, falloff: { near: 14, far: 25, at: 0.60 }, pellets: 1,
+    damage: 110, headMult: 2.8, armorMult: 2.0, stagger: 120, headStagger: 160, armorStaggerMult: 1.5,
+    falloff: { near: 14, far: 25, at: 0.60 }, pellets: 1,
     triggerDelay: 0.11, cadence: 0.80, noise: 26,
     reload: { open: 1.3, round: 2.2, close: 0.7, perBeat: 1 },
     ads: { fov: 40, k: 11, sens: 0.60, bob: 0.22, lag: 0.35, speed: 0.50 },
@@ -60,10 +62,29 @@ export const TONIC_HP = 55;
 export const MAX_HP = 100;
 
 /** Damage of one hit at `dist` metres. */
-export function damageAt(def, dist, zone = 'torso') {
+export function damageAt(def, dist, zone = 'torso', { armored = false } = {}) {
   const { near, far, at } = def.falloff;
   const k = 1 - (1 - at) * clamp((dist - near) / (far - near), 0, 1);
-  return def.damage * k * (zone === 'head' ? def.headMult : 1);
+  return def.damage * k * (zone === 'head' ? def.headMult : 1) * (armored ? (def.armorMult ?? 1) : 1);
+}
+
+/** Stagger of one pellet/round hit at `dist` metres (split across pellets for buckshot). */
+export function staggerAt(def, dist, zone = 'torso', { armored = false } = {}) {
+  const head = zone === 'head' || zone === 'visor';
+  let base = head ? def.headStagger : def.stagger;
+  if (def.staggerFar !== undefined) {
+    if (dist >= 4 && dist < 7) base = def.staggerFar;
+    else if (dist >= 7) base = def.staggerFar * clamp(1 - (dist - 7) / Math.max(1, def.falloff.far - 7), 0.25, 1);
+  }
+  return (base / (def.pellets ?? 1)) * (armored ? (def.armorStaggerMult ?? 1) : 1);
+}
+
+/** Pure laudanum tonic consumption rule: clamps HP to `max` and refuses to waste a bottle at full HP. */
+export function useTonic(hp, count, { amount = TONIC_HP, max = MAX_HP } = {}) {
+  if (hp >= max) return { ok: false, hp: max, count, healed: 0, reason: 'full' };
+  if (count <= 0) return { ok: false, hp, count: 0, healed: 0, reason: 'empty' };
+  const next = Math.min(max, hp + amount);
+  return { ok: true, hp: next, count: count - 1, healed: next - hp, reason: null };
 }
 
 /**

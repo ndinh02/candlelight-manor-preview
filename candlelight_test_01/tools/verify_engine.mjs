@@ -312,8 +312,8 @@ const sections = {
     }
     check('a hole shows in the hall, the study, the steward\'s office and the glasshouse', Object.values(seen).every((n) => n > 20 && n < 20000), seen);
 
-    const layers = await run(() => { const M = window.__MANOR__; M.teleportToRoom('zone_e'); window.__step(3, 16); const out = []; M.scene.traverse((o) => { if (['spent_case', 'bullet_marks'].includes(o.name)) out.push(o.layers.mask); }); return out; });
-    check('spent cases and holes are never filed under a room out of sight', layers.length === 7 && layers.every((m) => m === 1), layers);
+    const layers = await run(() => { const M = window.__MANOR__; M.teleportToRoom('zone_e'); window.__step(3, 16); const out = []; M.scene.traverse((o) => { if (['bullet_marks', 'vfx_casings', 'vfx_muzzle_flash', 'vfx_gunsmoke', 'vfx_impact_bursts'].includes(o.name)) out.push(o.layers.mask); }); return out; });
+    check('spent cases, holes and combat VFX are never filed under a room out of sight', layers.length === 5 && layers.every((m) => m === 1), layers);
 
     const flesh = await run(() => {
       const M = window.__MANOR__, V = M.scene.position.constructor;

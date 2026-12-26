@@ -2318,11 +2318,270 @@ function synthReverbIR({ name, rt60, preDelayMs, dampHz, duration, density, earl
   return [L, R];
 }
 
+// --- MILESTONE 2: PERIOD ARSENAL, HEAL, SAVE & CASING CLINK ---
+function synthCoachFire() {
+  const rng = makeRng('coach-fire');
+  const buf = makeBuf(0.95);
+  // Heavy twin-bore 12-ga black-powder blast: deep chest thump + wide roaring transient
+  addModal(buf, [
+    { f: 118, fEnd: 40, amp: 1.55, decay: 0.16, attack: 0.001 },
+    { f: 68, fEnd: 31, amp: 1.25, decay: 0.24, attack: 0.002 },
+    { f: 245, fEnd: 92, amp: 0.72, decay: 0.095, attack: 0.001 },
+    { f: 980, fEnd: 620, amp: 0.35, decay: 0.045, attack: 0.001 },
+  ], 0.004);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.002, durSec: 0.28, amp: 1.85, noise: 'white',
+    filterType: 'bandpass', f0: 2400, f1: 380, q: 0.65, attackSec: 0.001, decayPow: 1.7,
+  });
+  addNoiseBurst(buf, rng, {
+    startSec: 0.004, durSec: 0.42, amp: 1.35, noise: 'brown',
+    filterType: 'lowpass', f0: 1100, f1: 160, q: 0.7, attackSec: 0.002, decayPow: 2.0,
+  });
+  softClip(buf, 2.35);
+  addEchoes(buf, [
+    [0.09, 0.36, 1500],
+    [0.21, 0.24, 980],
+    [0.39, 0.14, 620],
+    [0.61, 0.08, 420],
+  ]);
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.001, 0.09);
+  return normalizePeak(buf, 0.94);
+}
+
+function synthCoachBreak() {
+  const rng = makeRng('coach-break');
+  const buf = makeBuf(0.42);
+  // Stiff top-lever steel latch click
+  addModal(buf, [
+    { f: 2420, amp: 0.55, decay: 0.018 },
+    { f: 1180, amp: 0.45, decay: 0.028 },
+    { f: 3860, amp: 0.25, decay: 0.012 },
+  ], 0.015);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.014, durSec: 0.032, amp: 0.5, noise: 'white',
+    filterType: 'bandpass', f0: 3200, f1: 1800, q: 2.4, attackSec: 0.001, decayPow: 2.2,
+  });
+  // Heavy hinge drop & twin-barrel stop clunk
+  addModal(buf, [
+    { f: 215, fEnd: 112, amp: 0.95, decay: 0.065, attack: 0.002 },
+    { f: 640, fEnd: 480, amp: 0.42, decay: 0.042 },
+    { f: 1620, amp: 0.22, decay: 0.030 },
+  ], 0.16);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.075, durSec: 0.11, amp: 0.24, noise: 'pink',
+    filterType: 'bandpass', f0: 1100, f1: 720, q: 1.6, attackSec: 0.01, decayPow: 1.4,
+  });
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.002, 0.04);
+  return normalizePeak(buf, 0.80);
+}
+
+function synthCoachShell() {
+  const rng = makeRng('coach-shell');
+  const buf = makeBuf(0.36);
+  // Hollow waxed-paper hull + brass head slide into twin breech
+  addNoiseBurst(buf, rng, {
+    startSec: 0.02, durSec: 0.15, amp: 0.45, noise: 'pink',
+    filterType: 'bandpass', f0: 950, f1: 1750, q: 1.8, attackSec: 0.008, decayPow: 1.3,
+  });
+  addModal(buf, [
+    { f: 420, fEnd: 360, amp: 0.55, decay: 0.048, attack: 0.001 },
+    { f: 860, amp: 0.32, decay: 0.035 },
+    { f: 2880, amp: 0.24, decay: 0.026 },
+  ], 0.17);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.17, durSec: 0.028, amp: 0.35, noise: 'white',
+    filterType: 'bandpass', f0: 2100, f1: 1200, q: 2.2, attackSec: 0.001, decayPow: 2.4,
+  });
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.002, 0.04);
+  return normalizePeak(buf, 0.72);
+}
+
+function synthCoachSnap() {
+  const rng = makeRng('coach-snap');
+  const buf = makeBuf(0.30);
+  // Authoritative steel breech lock-up slam
+  addModal(buf, [
+    { f: 165, fEnd: 78, amp: 1.15, decay: 0.068, attack: 0.001 },
+    { f: 740, fEnd: 520, amp: 0.65, decay: 0.042 },
+    { f: 1880, amp: 0.48, decay: 0.032 },
+    { f: 3420, amp: 0.34, decay: 0.020 },
+  ], 0.018);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.016, durSec: 0.048, amp: 0.72, noise: 'white',
+    filterType: 'bandpass', f0: 2900, f1: 900, q: 1.4, attackSec: 0.001, decayPow: 2.3,
+  });
+  // Secondary locking bolt click
+  addModal(buf, [
+    { f: 2640, amp: 0.42, decay: 0.016 },
+    { f: 4210, amp: 0.22, decay: 0.010 },
+  ], 0.068);
+  softClip(buf, 1.4);
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.001, 0.035);
+  return normalizePeak(buf, 0.86);
+}
+
+function synthPercussionFire() {
+  const rng = makeRng('percussion-fire');
+  const buf = makeBuf(0.68);
+  // Crisp percussion-cap snap followed milliseconds later by sharp black-powder crack
+  addModal(buf, [
+    { f: 3650, amp: 0.62, decay: 0.014, attack: 0.0005 },
+    { f: 1920, amp: 0.44, decay: 0.024, attack: 0.0005 },
+  ], 0.002);
+  addModal(buf, [
+    { f: 182, fEnd: 62, amp: 1.15, decay: 0.11, attack: 0.001 },
+    { f: 480, fEnd: 170, amp: 0.65, decay: 0.062, attack: 0.001 },
+    { f: 1420, amp: 0.36, decay: 0.045 },
+  ], 0.014);
+  addNoiseBurst(buf, rng, {
+    startSec: 0.012, durSec: 0.19, amp: 1.65, noise: 'white',
+    filterType: 'bandpass', f0: 3600, f1: 680, q: 0.8, attackSec: 0.001, decayPow: 2.0,
+  });
+  addNoiseBurst(buf, rng, {
+    startSec: 0.015, durSec: 0.28, amp: 0.82, noise: 'pink',
+    filterType: 'lowpass', f0: 1500, f1: 240, q: 0.7, attackSec: 0.002, decayPow: 2.2,
+  });
+  softClip(buf, 2.05);
+  addEchoes(buf, [
+    [0.08, 0.30, 2100],
+    [0.19, 0.18, 1250],
+    [0.34, 0.10, 820],
+  ]);
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.001, 0.07);
+  return normalizePeak(buf, 0.92);
+}
+
+function synthPercussionReload() {
+  const rng = makeRng('percussion-reload');
+  const buf = makeBuf(0.78);
+  // Metallic ramrod scrape down rifled bore
+  addNoiseBurst(buf, rng, {
+    startSec: 0.04, durSec: 0.26, amp: 0.42, noise: 'white',
+    filterType: 'bandpass', f0: 2100, f1: 4200, q: 3.0, attackSec: 0.018, decayPow: 1.1,
+  });
+  // Lead ball seating thump
+  addModal(buf, [
+    { f: 210, fEnd: 130, amp: 0.65, decay: 0.042 },
+    { f: 780, amp: 0.25, decay: 0.025 },
+  ], 0.32);
+  // Ramrod tap return
+  addNoiseBurst(buf, rng, {
+    startSec: 0.39, durSec: 0.11, amp: 0.28, noise: 'white',
+    filterType: 'bandpass', f0: 3400, f1: 1900, q: 2.8, attackSec: 0.01, decayPow: 1.5,
+  });
+  // Tiny brass percussion cap press & hammer half-cock click
+  addModal(buf, [
+    { f: 3120, amp: 0.52, decay: 0.020 },
+    { f: 4860, amp: 0.28, decay: 0.012 },
+    { f: 1480, amp: 0.30, decay: 0.025 },
+  ], 0.57);
+  addModal(buf, [
+    { f: 2240, amp: 0.46, decay: 0.014 },
+    { f: 960, amp: 0.28, decay: 0.020 },
+  ], 0.65);
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.002, 0.05);
+  return normalizePeak(buf, 0.78);
+}
+
+function synthPlayerHeal() {
+  const rng = makeRng('player-heal');
+  const buf = makeBuf(1.15);
+  // Glass stopper uncork pop + subtle vial clink
+  addModal(buf, [
+    { f: 340, fEnd: 920, amp: 0.78, decay: 0.048, attack: 0.004 },
+    { f: 2880, amp: 0.26, decay: 0.095, attack: 0.001 },
+    { f: 4410, amp: 0.16, decay: 0.075, attack: 0.001 },
+  ], 0.05);
+  // Soft liquid swallow / glug
+  addNoiseBurst(buf, rng, {
+    startSec: 0.26, durSec: 0.18, amp: 0.34, noise: 'pink',
+    filterType: 'bandpass', f0: 420, f1: 780, q: 2.6, attackSec: 0.03, decayPow: 1.6,
+  });
+  addModal(buf, [
+    { f: 260, fEnd: 175, amp: 0.38, decay: 0.065, attack: 0.015 },
+    { f: 320, fEnd: 210, amp: 0.28, decay: 0.055, attack: 0.012 },
+  ], 0.31);
+  // Calm, warm relieved exhale
+  addNoiseBurst(buf, rng, {
+    startSec: 0.50, durSec: 0.56, amp: 0.36, noise: 'pink',
+    filterType: 'bandpass', f0: 680, f1: 310, q: 1.2, attackSec: 0.09, decayPow: 1.9,
+  });
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.005, 0.12);
+  return normalizePeak(buf, 0.72);
+}
+
+function synthSaveQuill() {
+  const rng = makeRng('save-quill');
+  const buf = makeBuf(0.65);
+  // Three delicate fountain/quill nib scratches across heavy rag paper
+  const strokes = [
+    [0.03, 0.17, 2900, 4200, 0.62],
+    [0.24, 0.14, 3400, 2600, 0.52],
+    [0.42, 0.18, 2500, 3900, 0.46],
+  ];
+  for (const [st, dur, f0, f1, amp] of strokes) {
+    addNoiseBurst(buf, rng, {
+      startSec: st, durSec: dur, amp, noise: 'white',
+      filterType: 'bandpass', f0, f1, q: 3.6, attackSec: 0.014, decayPow: 1.25,
+    });
+    addNoiseBurst(buf, rng, {
+      startSec: st + 0.005, durSec: dur * 0.9, amp: amp * 0.28, noise: 'pink',
+      filterType: 'highpass', f0: 1800, q: 0.8, attackSec: 0.01, decayPow: 1.3,
+    });
+  }
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.003, 0.06);
+  return normalizePeak(buf, 0.66);
+}
+
+function synthCasingClink() {
+  const rng = makeRng('casing-clink');
+  const buf = makeBuf(0.22);
+  // High-Q brass .455 / hull ping bouncing twice on stone
+  const taps = [
+    [0.008, 1.0, 1.0],
+    [0.095, 0.42, 1.03],
+    [0.148, 0.18, 0.98],
+  ];
+  for (const [t, g, p] of taps) {
+    addModal(buf, [
+      { f: 3180 * p, amp: 0.65 * g, decay: 0.048 },
+      { f: 4720 * p, amp: 0.48 * g, decay: 0.036 },
+      { f: 6890 * p, amp: 0.30 * g, decay: 0.022 },
+      { f: 1940 * p, amp: 0.22 * g, decay: 0.030 },
+    ], t);
+    addNoiseBurst(buf, rng, {
+      startSec: t, durSec: 0.009, amp: 0.28 * g, noise: 'white',
+      filterType: 'highpass', f0: 3600, q: 1.0, attackSec: 0.0005, decayPow: 2.5,
+    });
+  }
+  dcBlock(buf);
+  applyEdgeFades(buf, 0.001, 0.025);
+  return normalizePeak(buf, 0.62);
+}
+
 // ---------------------------------------------------------------------------
 // Build All Assets & Emit Manifest
 // ---------------------------------------------------------------------------
+function mergeManifest(filePath, entries) {
+  const existing = fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : {};
+  const reverbs = existing.reverbs;
+  delete existing.reverbs;
+  Object.assign(existing, entries);
+  if (reverbs !== undefined) existing.reverbs = reverbs;
+  fs.writeFileSync(filePath, JSON.stringify(existing, null, 2) + '\n', 'utf8');
+}
+
 function main() {
-  fs.rmSync(STARTER_DIR, { recursive: true, force: true });
+  const onlyM2 = process.argv.includes('--only-m2');
+  const SOUNDS_JSON_PATH = path.join(AUDIO_DIR, 'sounds.json');
   fs.mkdirSync(IR_DIR, { recursive: true });
 
   let fileCount = 0;
@@ -2344,6 +2603,27 @@ function main() {
     totalBytes += bytes;
     return relPath;
   };
+
+  const m2Entries = () => ({
+    'coach-fire': emit('starter/coach-fire.wav', synthCoachFire()),
+    'coach-break': emit('starter/coach-break.wav', synthCoachBreak()),
+    'coach-shell': emit('starter/coach-shell.wav', synthCoachShell()),
+    'coach-snap': emit('starter/coach-snap.wav', synthCoachSnap()),
+    'percussion-fire': emit('starter/percussion-fire.wav', synthPercussionFire()),
+    'percussion-reload': emit('starter/percussion-reload.wav', synthPercussionReload()),
+    'player-heal': emit('starter/player-heal.wav', synthPlayerHeal()),
+    'save-quill': emit('starter/save-quill.wav', synthSaveQuill()),
+    'casing-clink': emit('starter/casing-clink.wav', synthCasingClink()),
+  });
+
+  if (onlyM2) {
+    const entries = m2Entries();
+    mergeManifest(MANIFEST_PATH, entries);
+    mergeManifest(SOUNDS_JSON_PATH, entries);
+    console.log(`Generated ${fileCount} M2 WAV files (${(totalBytes / 1024).toFixed(1)} KB / ${totalBytes} bytes) -> ${STARTER_DIR}`);
+    console.log(`Merged into -> ${MANIFEST_PATH} & ${SOUNDS_JSON_PATH}`);
+    return;
+  }
 
   // 1. Footsteps (3 variants per surface x pace)
   for (const surface of ['stone', 'wood', 'rug']) {
@@ -2407,6 +2687,7 @@ function main() {
   manifest['revolver-open'] = emit('starter/revolver-open.wav', synthRevolverOpen());
   manifest['revolver-shell'] = emit('starter/revolver-shell.wav', synthRevolverShell());
   manifest['revolver-close'] = emit('starter/revolver-close.wav', synthRevolverClose());
+  Object.assign(manifest, m2Entries());
   manifest['shove-whoosh'] = emit('starter/shove-whoosh.wav', synthShoveWhoosh());
   manifest['shove-hit'] = emit('starter/shove-hit.wav', synthShoveHit());
   manifest['parry-clang'] = emit('starter/parry-clang.wav', synthParryClang());
@@ -2444,11 +2725,12 @@ function main() {
     manifest['reverbs'][spec.name] = emitStereo(`starter/ir/${spec.name}.wav`, synthReverbIR(spec));
   }
 
-  fs.writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  mergeManifest(MANIFEST_PATH, manifest);
+  mergeManifest(SOUNDS_JSON_PATH, manifest);
 
   const totalMB = totalBytes / (1024 * 1024);
   console.log(`Generated ${fileCount} WAV files (${totalMB.toFixed(2)} MB / ${totalBytes} bytes) -> ${STARTER_DIR}`);
-  console.log(`Manifest written -> ${MANIFEST_PATH}`);
+  console.log(`Manifests updated -> ${MANIFEST_PATH} & ${SOUNDS_JSON_PATH}`);
 }
 
 main();

@@ -22,6 +22,8 @@ export const ITEM = {
   escapement_wheel: 'escapement_wheel',
   chime_clapper: 'chime_clapper',
   hare_signet_key: 'hare_signet_key',
+  coachGun: 'coach_gun',
+  percussionPistol: 'percussion_pistol',
 };
 
 /** Things in the room that items can be used on. */

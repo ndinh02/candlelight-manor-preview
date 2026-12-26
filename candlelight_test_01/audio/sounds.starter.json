@@ -150,6 +150,15 @@
     "starter/enemy-warden-clang-01.wav",
     "starter/enemy-warden-clang-02.wav"
   ],
+  "coach-fire": "starter/coach-fire.wav",
+  "coach-break": "starter/coach-break.wav",
+  "coach-shell": "starter/coach-shell.wav",
+  "coach-snap": "starter/coach-snap.wav",
+  "percussion-fire": "starter/percussion-fire.wav",
+  "percussion-reload": "starter/percussion-reload.wav",
+  "player-heal": "starter/player-heal.wav",
+  "save-quill": "starter/save-quill.wav",
+  "casing-clink": "starter/casing-clink.wav",
   "reverbs": {
     "hall": "starter/ir/hall.wav",
     "study": "starter/ir/study.wav",

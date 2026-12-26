@@ -74,7 +74,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
       setOpen(false);
       examine(def.object, def, actionsFor(def));
     }));
-    detail.replaceChildren(el('h3', '', selected.stack ? `${selected.name} ×${count(selected.id)}` : selected.name), el('p', '', selected.text), actions);
+    detail.replaceChildren(el('h3', '', selected.stack ? `${selected.name} ×${count(stackKey(selected))}` : selected.name), el('p', '', selected.text), actions);
   }
 
   function renderNotes() {
@@ -116,7 +116,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
         cell.append(img);
         cell.classList.toggle('selected', def === selected);
         if (def.equip && def.equip === getEquipped()) cell.append(el('i', 'bag-held', 'In hand'));
-        if (def.stack) cell.append(el('i', 'bag-count', `×${count(def.id)}`));
+        if (def.stack) cell.append(el('i', 'bag-count', `×${count(stackKey(def))}`));
         cell.addEventListener('click', (e) => {
           selected = def;
           render();
@@ -189,14 +189,16 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     return true;
   }
 
-  // Things that stack (cartridges, tonic) share one slot. `counts` is the saved tally, by item id.
+  // Things that stack (cartridges, tonic) share one slot. `counts` is the saved tally, by item/stack id.
+  const stackKey = (def) => def.stackId ?? def.id;
   const count = (id) => counts[id] ?? 0;
   /** Puts up to `n` more on the pile. Returns how many fitted. */
   function addStack(def, n = def.stack.pickup) {
-    const fits = Math.min(n, def.stack.max - count(def.id));
+    const key = stackKey(def);
+    const fits = Math.min(n, def.stack.max - count(key));
     if (fits <= 0) { showToast(`No room for more ${def.name.toLowerCase()}`); return 0; }
-    if (!items.includes(def) && !add(def, false)) return 0;
-    counts[def.id] = count(def.id) + fits;
+    if (!items.some((d) => stackKey(d) === key) && !add(def, false)) return 0;
+    counts[key] = count(key) + fits;
     render();
     showToast(`${def.name} ×${fits}`);
     return fits;
@@ -206,7 +208,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
     const got = Math.min(n, count(id));
     if (!got) return 0;
     counts[id] -= got;
-    const def = items.find((d) => d.id === id);
+    const def = items.find((d) => stackKey(d) === id);
     if (counts[id] <= 0) { delete counts[id]; if (def) remove(def); } else render();
     return got;
   }
@@ -243,7 +245,7 @@ export function createBag({ hud, canvas, examiner, sound, getEquipped, equip, ex
   return {
     add, remove, addStack, takeStack, count, handleKey, setOpen, refresh: render, toast: showToast, setNotes,
     isOpen: () => open,
-    ids: () => items.map((d) => d.id),
+    ids: () => items.map((d) => stackKey(d)),
     noteCount: () => notes.length,
     hasUnseenNotes: () => unseenNotes,
   };

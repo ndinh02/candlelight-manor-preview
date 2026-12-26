@@ -12,6 +12,7 @@ import { buildItems, buildFlashlight, flashlightFromModel, buildLantern, LANTERN
 import { createFpRig } from './fpRig.js';
 import { createCombat } from './combat.js';
 import { WEAPONS, ADS_OUT_K, MAX_HP } from './weapons.js';
+import { loadWeaponModels } from './weaponModels.js';
 import { createExaminer } from './examine.js';
 import { createInteraction } from './interact.js';
 import { createBag } from './bag.js';
@@ -1456,21 +1457,27 @@ async function init() {
   const wing2Open = query.has('wing2') && query.get('wing2') !== '0';
   const [sx, sy, sz] = wing2Rooms.d.cabinetShelf;
   const items = buildItems(materials, sharedUniforms, handheld.root, wing2Open || fullCampaign ? {
-    revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 }, ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
+    revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 },
+    ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
+    coach_gun: { pos: [-12.50, 0.900, -11.20], rotY: Math.PI / 2 - 0.08 },
+    ammo_shells_12g: { pos: [-12.22, 0.900, -11.18], rotY: -0.35 },
+    laudanum_tonic_wing2: { pos: [-10.32, 0.7825, -1.44], rotY: 0.35 },
     ...(fullCampaign ? {
-      winch_crank: { pos: [-8.00, 1.095, -12.19], rotY: 0 }, crystal_prism: { pos: [-12.42, 0.882, -13.10], rotY: 0.5 },
+      winch_crank: { pos: [-8.00, 1.095, -12.19], rotY: 0 },
+      crystal_prism: { pos: [-12.42, 0.882, -13.10], rotY: 0.5 },
+      percussion_pistol: { pos: [9.62, 1.558, -14.56], rotY: 0.06 },
+      ammo_percussion_ball: { pos: [9.61, 1.558, -14.34], rotY: 0.25 },
+      ammo_shells_12g_wing3: { pos: [-12.32, 0.880, -12.58], rotY: 0.45 },
+      ammo_percussion_ball_wing3: { pos: [-12.18, 0.880, -12.84], rotY: -0.25 },
+      laudanum_tonic_wing3: { pos: [9.61, 0.438, -13.45], rotY: -0.35 },
     } : {}),
   } : {}, { full: fullCampaign });
   for (const def of items) if (def.place) { batchModel(def.object); physics.addMover(def.object); }
   // Things the player already took in an earlier visit are not placed again.
-  const isGone = (def) => progress.taken.includes(def.id) || progress.bag.includes(def.id);
+  const isGone = (def) => progress.taken.includes(def.id) || (!def.stackId && progress.bag.includes(def.id));
   for (const def of items) if (def.place && !isGone(def)) opaqueScene.add(def.object);
-  const heldModel = async (name) => {
-    const url = `./assets/models/viewmodel/${name}.glb`;
-    return hasModel(url) ? (await assets.loadGLB(url, { sharedUniforms }))?.scene ?? null : null;
-  };
-  const [lanternModel, revolverModel] = await Promise.all([heldModel('bullseye_lantern'), heldModel('revolver_webley')]);
-  heldTorch = (lanternModel && flashlightFromModel(lanternModel)) || buildFlashlight(materials, sharedUniforms, true);
+  const gunModels = await loadWeaponModels({ assets, sharedUniforms, hasModel });
+  heldTorch = (gunModels.bullseye_lantern && flashlightFromModel(gunModels.bullseye_lantern)) || buildFlashlight(materials, sharedUniforms, true);
   heldTorch.visible = false;
   viewmodelScene.add(heldTorch);
   const rig = await createFpRig({ assets, sharedUniforms });
@@ -1502,8 +1509,8 @@ async function init() {
     equip: setHeld,
     examine: interact.examine,
     isBlocked: () => interact.isExamining() || !!puzzle?.isModal(),
-    canUse: (def) => def.id === 'laudanum_tonic' || !!puzzle?.hasUse(def.id),
-    onUse: (def) => (def.id === 'laudanum_tonic' ? combat.drinkTonic() : puzzle.beginUse(def)),
+    canUse: (def) => (def.stackId ?? def.id) === 'laudanum_tonic' || !!puzzle?.hasUse(def.id),
+    onUse: (def) => ((def.stackId ?? def.id) === 'laudanum_tonic' ? combat.drinkTonic() : puzzle.beginUse(def)),
     counts: progress.stacks,
   });
   for (const def of items) if (def.startInBag) bag.add(def, false);
@@ -1513,9 +1520,11 @@ async function init() {
   }
   puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress, full: fullCampaign });
   for (const o of puzzle.movers) physics.addMover(o);
+  const syncHurtEdge = (hp) => document.querySelector('.hurt-edge')?.classList.toggle('low', hp > 0 && hp < 30);
   combat = createCombat({
-    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, portals, materials, sharedUniforms, rig, sound, bag, revolverModel,
-    progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); defeat?.healed(hp * MAX_HP); },
+    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, portals, materials, sharedUniforms, rig, sound, bag,
+    revolverModel: gunModels.revolver_webley, gunModels,
+    progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); defeat?.healed(hp * MAX_HP); syncHurtEdge(hp * MAX_HP); },
   });
   hpNorm = combat.hp() / MAX_HP;
 
@@ -1580,6 +1589,7 @@ async function init() {
       puzzle.save();
     },
   });
+  syncHurtEdge(combat.hp());
 
   const culler = createRoomCuller(portals, [opaqueScene, flameScene, crystalScene]);
   let cullStale = 2, cullAge = 0;

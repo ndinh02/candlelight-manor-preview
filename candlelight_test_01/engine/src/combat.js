@@ -4,9 +4,10 @@ import { createDecalPool } from './decals.js';
 import { matterOf } from './physics.js';
 import {
   WEAPONS, LANTERN_ADS, ADS_OUT_K, MAX_HP, TONIC_HP, SHOVE,
-  createWeapon, createAim, createRecoil, createShove, aimSway, damageAt,
+  createWeapon, createAim, createRecoil, createShove, aimSway, damageAt, staggerAt, useTonic,
 } from './weapons.js';
-import { buildRevolver, revolverFromModel, buildMuzzleFlash, cartridgeGeometry } from './weaponModels.js';
+import { buildWeaponModel, buildMuzzleFlash } from './weaponModels.js';
+import { createCombatVfx } from './combatVfx.js';
 import { SHUTTER_OPEN, BULLSEYE_GRIP } from './items.js';
 
 /**
@@ -38,7 +39,7 @@ const AIM_DIST = 0.40;
 
 function el(tag, cls) { const n = document.createElement(tag); if (cls) n.className = cls; return n; }
 
-export function createCombat({ hud, camera, scene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, progress, save, onHealth, portals = null, revolverModel = null }) {
+export function createCombat({ hud, camera, scene, viewmodelScene, physics, materials, sharedUniforms, rig, sound, bag, progress, save, onHealth, portals = null, revolverModel = null, gunModels = {} }) {
   const player = { hp: progress.hp > 0 ? Math.min(MAX_HP, progress.hp) : MAX_HP }; // a save made at the last breath starts whole
   const aim = createAim(), recoil = createRecoil(), sway = { yaw: 0, pitch: 0 };
   let held = null, time = 0, wantAim = false, aiming = false, ads = 0, stop = 0, shake = 0;
@@ -48,12 +49,23 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
   // ------------------------------------------------------------------------------------------------- guns
   const reserve = { get: (id) => bag.count(id), take: (id, n) => { const got = bag.takeStack(id, n); save(); return got; } };
-  const revolver = (revolverModel && revolverFromModel(revolverModel)) || buildRevolver(materials);
+  const models = {
+    revolver_webley: buildWeaponModel('revolver_webley', materials, gunModels.revolver_webley ?? revolverModel),
+    coach_gun: buildWeaponModel('coach_gun', materials, gunModels.coach_gun ?? null),
+    percussion_pistol: buildWeaponModel('percussion_pistol', materials, gunModels.percussion_pistol ?? null),
+  };
+  for (const m of Object.values(models)) {
+    m.root.visible = false;
+    viewmodelScene.add(m.root);
+  }
+  const gunModel = (id = held) => models[id] ?? models.revolver_webley;
   const flash = buildMuzzleFlash();
   flash.traverse((o) => o.layers.set(1)); // light, not a thing: left out of the viewmodel's masks
-  revolver.parts.muzzle.add(flash);
-  revolver.root.visible = false;
-  viewmodelScene.add(revolver.root);
+  gunModel('revolver_webley').parts.muzzle.add(flash);
+  const vfx = createCombatVfx(scene, {
+    onCasingBounce: (pos, speed) => sound.play('casing-clink', { gain: Math.min(1, speed * 0.35), pos }),
+    floorY: (x, z) => physics.groundHeight(x, camera.position.y - 1.5, z) ?? 0,
+  });
   const guns = {};
   let flashAt = -1, flashDef = null, turned = 0, turnedTo = 0;
 
@@ -67,6 +79,14 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   const idleClip = () => clip(aiming ? 'ads_loop' : 'idle');
   const play = (event, opts) => { if (event) sound.play(event, opts); };
 
+  const _mPos = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
+  const ejectOrigin = (out) => {
+    const { b, a, barrelGroup } = gunModel().parts;
+    const src = b ?? barrelGroup ?? a ?? gunModel().root;
+    src.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(src.matrixWorld);
+  };
+
   function onGun(def, type, detail) {
     const s = def.sounds;
     switch (type) {
@@ -76,7 +96,14 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
         play(s.dry); turnedTo += Math.PI / 3;
         rig.right.play(clip('fire_dry'), { fade: 0.02, restart: true, then: idleClip() });
         break;
-      case 'open': play(s.open); noise('reload', NOISE.reload, camera.position); rig.right.play(clip('reload_open'), { fade: 0.1, restart: true }); break;
+      case 'open':
+        play(s.open); noise('reload', NOISE.reload, camera.position);
+        rig.right.play(clip('reload_open'), { fade: 0.1, restart: true });
+        if (def.id === 'percussion_pistol') {
+          _r.set(1, 0, 0).applyQuaternion(camera.quaternion);
+          vfx.ejectCasing(ejectOrigin(_mPos), _r, 'percussion_pistol');
+        }
+        break;
       case 'eject': throwCases(detail.count); break;
       case 'round-start':
         rig.right.play(clip('reload_shell'), { fade: 0.05, restart: true });
@@ -99,28 +126,48 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     emitSound(kind, radius, pos.toArray());
   }
 
-  const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
   const shots = [];
   function fire(def) {
     _o.copy(camera.position);
     _d.set(0, 0, -1).applyQuaternion(camera.quaternion);
     _r.set(1, 0, 0).applyQuaternion(camera.quaternion);
     _u.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const activeModel = gunModel(def.id);
+    activeModel.parts.muzzle.updateWorldMatrix(true, false);
+    _mPos.setFromMatrixPosition(activeModel.parts.muzzle.matrixWorld);
+    vfx.triggerMuzzleFlash(_mPos, _d, def.id);
+    let pushed = null, pushDist = Infinity;
     for (let i = 0; i < def.pellets; i++) {
       const spread = (aim.spread + (def.pelletCone ?? 0)) * D * Math.sqrt(rnd()), a = rnd() * Math.PI * 2;
       _f.copy(_d).addScaledVector(_r, Math.cos(a) * spread).addScaledVector(_u, Math.sin(a) * spread).normalize();
       const hit = physics.raycastShot(_o, _f, 40, enemies.zones());
       if (hit.kind === 'enemy') {
-        enemies.onHit?.({ ...hit, damage: damageAt(def, hit.distance, hit.zone), stagger: hit.zone === 'head' ? def.headStagger : def.stagger, weapon: def.id });
+        const armored = !!hit.enemy?.arch?.kneel;
+        const dmg = damageAt(def, hit.distance, hit.zone, { armored });
+        const stg = staggerAt(def, hit.distance, hit.zone, { armored });
+        enemies.onHit?.({ ...hit, damage: dmg, stagger: stg, weapon: def.id });
+        if (def.knockback && !armored && hit.enemy && hit.distance < 5 && hit.distance < pushDist) {
+          pushDist = hit.distance;
+          pushed = hit.enemy;
+        }
         if (i < 2) wound(hit.id, _f, def); // finding the skin costs a few milliseconds, so not for every pellet
-        play('bullet-impact-flesh', { pos: hit.point.toArray() });
-        if (hit.zone === 'head' || hit.zone === 'visor') stop = 0.020;
+        if (i < 3) {
+          const matClass = hit.enemy?.archId === 'vesper_stalker' ? 'vesper' : hit.enemy?.archId === 'wax_servant' ? 'wax_servant' : 'flesh';
+          vfx.spawnImpactBurst(hit.point, hit.normal, matClass);
+        }
+        if (i === 0) play('bullet-impact-flesh', { pos: hit.point.toArray() });
+        if (hit.zone === 'head' || hit.zone === 'visor') stop = def.pellets > 1 ? 0.035 : 0.020;
       } else if (hit.kind === 'world') {
         const surface = hit.surface === 'cloth' ? 'wood' : hit.surface;
         const { ricochet } = mark(hit, _f, def);
+        if (i < 4) vfx.spawnImpactBurst(hit.point, hit.normal, matterOf(hit.mesh));
         if (i === 0) play(`bullet-impact-${surface}`, { pos: hit.point.toArray(), pitch: ricochet ? 1.25 : 1 });
       }
       shots.push({ kind: hit.kind, surface: hit.surface ?? null, zone: hit.zone ?? null, distance: hit.distance, point: hit.point.toArray(), at: time });
+    }
+    if (pushed) {
+      const knock = def.knockback * (1 - pushDist / 5);
+      pushed.push = { x: _d.x, z: _d.z, left: Math.max(pushed.push?.left ?? 0, knock) };
     }
     while (shots.length > 32) shots.shift();
     recoil.shot(def, rnd);
@@ -146,36 +193,12 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     if (skin) decals.spawnBulletDecal({ point: skin.point, normal: skin.normal, rayDir: dir, matter: matterOf(skin.mesh, skin.materialIndex), owner: skin.bone, round: 0.09, scale: def.pellets > 1 ? 0.55 : 1 }, rnd);
   }
 
-  const cases = Array.from({ length: 6 }, () => {
-    const o = new THREE.Mesh(cartridgeGeometry(), materials.antiqueBrass);
-    o.name = 'spent_case'; o.userData.everywhere = true; // thrown wherever the player stands
-    o.visible = false;
-    scene.add(o);
-    return { o, v: new THREE.Vector3(), w: new THREE.Vector3(), floor: 0, live: false };
-  });
   function throwCases(n) {
-    revolver.parts.b.updateWorldMatrix(true, false);
-    for (let i = 0; i < Math.min(n, cases.length); i++) {
-      const c = cases[i];
-      c.o.position.setFromMatrixPosition(revolver.parts.b.matrixWorld);
-      c.o.position.x += (rnd() - 0.5) * 0.02; c.o.position.z += (rnd() - 0.5) * 0.02;
-      _r.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      c.v.copy(_r).multiplyScalar(0.25 + rnd() * 0.5).add(_p.set((rnd() - 0.5) * 0.3, 1.1 + rnd() * 0.6, (rnd() - 0.5) * 0.3));
-      c.w.set(rnd() * 16 - 8, rnd() * 6 - 3, rnd() * 16 - 8);
-      c.floor = (physics.groundHeight(c.o.position.x, camera.position.y - 1.5, c.o.position.z) ?? 0) + 0.0064;
-      c.live = c.o.visible = true;
-    }
-  }
-  function updateCases(dt) {
-    for (const c of cases) {
-      if (!c.live) continue;
-      c.v.y -= 9.81 * dt;
-      c.o.position.addScaledVector(c.v, dt);
-      c.o.rotation.x += c.w.x * dt; c.o.rotation.y += c.w.y * dt; c.o.rotation.z += c.w.z * dt;
-      if (c.o.position.y > c.floor) continue;
-      c.o.position.y = c.floor;
-      if (Math.abs(c.v.y) < 0.35) { c.live = false; c.o.rotation.set(Math.PI / 2, 0, c.o.rotation.z); continue; }
-      c.v.set(c.v.x * 0.5, -c.v.y * 0.32, c.v.z * 0.5); c.w.multiplyScalar(0.6);
+    ejectOrigin(_mPos);
+    _r.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const count = Math.min(n, 6);
+    for (let i = 0; i < count; i++) {
+      vfx.ejectCasing(_mPos, _r, held ?? 'revolver_webley');
     }
   }
 
@@ -245,9 +268,13 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   // ------------------------------------------------------------------------------------------------- health
   function setHp(hp) { player.hp = Math.min(MAX_HP, Math.max(0, hp)); progress.hp = player.hp; save(); onHealth?.(player.hp / MAX_HP); }
   function drinkTonic() {
-    if (player.hp >= MAX_HP) { bag.toast('You are steady enough already.'); return false; }
+    const res = useTonic(player.hp, bag.count('laudanum_tonic'), { amount: TONIC_HP, max: MAX_HP });
+    if (!res.ok) {
+      if (res.reason === 'full') bag.toast('You are steady enough already.');
+      return false;
+    }
     if (!bag.takeStack('laudanum_tonic', 1)) return false;
-    setHp(player.hp + TONIC_HP);
+    setHp(res.hp);
     play('player-heal');
     return true;
   }
@@ -269,21 +296,22 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   function poseGun(springs, bobX, bobY) {
     const e = ads * ads * (3 - 2 * ads), h = 1 - e;
     const g = gun();
+    const active = gunModel();
     const steady = g && !g.canAim() ? 1 : h;
     _pos.set(
       HIP.pos[0] * steady + springs[0] + bobX * (0.25 + 0.75 * h),
-      HIP.pos[1] * steady - revolver.sight * (1 - steady) + springs[1] + bobY * (0.25 + 0.75 * h),
+      HIP.pos[1] * steady - active.sight * (1 - steady) + springs[1] + bobY * (0.25 + 0.75 * h),
       HIP.pos[2] * steady - AIM_DIST * (1 - steady) + springs[2] + recoil.kick,
     );
     _rot.setFromEuler(_e.set(HIP.rot[0] * D * steady + springs[3] + recoil.rise * (0.45 + 0.55 * h), HIP.rot[1] * D * steady + springs[4], HIP.rot[2] * D * steady + springs[5], 'YXZ'));
-    const o = revolver.root;
+    const o = active.root;
     o.position.copy(_pos).applyQuaternion(camera.quaternion).add(camera.position);
     o.quaternion.copy(camera.quaternion).multiply(_rot);
-    const { a, b, hammer, rounds, muzzle } = revolver.parts;
-    a.quaternion.copy(rig.right.bones.prop_part_a.quaternion);
-    hammer.quaternion.copy(rig.right.bones.prop_hammer.quaternion);
-    b.rotation.z = turned;
-    if (g) rounds.forEach((r, i) => { r.visible = i < g.loaded + g.spent; });
+    const { a, b, hammer, rounds, muzzle } = active.parts;
+    if (a) a.quaternion.copy(rig.right.bones.prop_part_a.quaternion);
+    if (hammer) hammer.quaternion.copy(rig.right.bones.prop_hammer.quaternion);
+    if (b && held === 'revolver_webley') b.rotation.z = turned;
+    if (g && rounds?.length) rounds.forEach((r, i) => { r.visible = i < g.loaded + g.spent; });
     carry(held, o);
     muzzle.getWorldPosition(_p);
     rig.setFx(_p, _d.set(0, 0, -1).applyQuaternion(o.quaternion));
@@ -304,9 +332,11 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       leftRest.compose(_pos.set(-0.05, -0.08, -0.40), palmQ, one);
       leftWorld.multiplyMatrices(camera.matrixWorld, leftRest);
     } else {
-      // Beside the open cylinder, thumb and finger at the chambers.
-      revolver.parts.b.updateWorldMatrix(true, false);
-      _p.setFromMatrixPosition(revolver.parts.b.matrixWorld);
+      // Beside the open cylinder / breech, thumb and finger at the chambers.
+      const { b, barrelGroup, a } = gunModel().parts;
+      const src = b ?? barrelGroup ?? a ?? gunModel().root;
+      src.updateWorldMatrix(true, false);
+      _p.setFromMatrixPosition(src.matrixWorld);
       leftRest.makeRotationFromEuler(_e.set(-0.15, -0.95, 0.35, 'YXZ')).setPosition(0, 0, 0);
       leftWorld.multiplyMatrices(_m.makeRotationFromQuaternion(camera.quaternion), leftRest);
       _f.set(-0.055, 0.005, 0.055).applyQuaternion(camera.quaternion);
@@ -345,11 +375,13 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
     hood.k = THREE.MathUtils.clamp(hood.k + (hood.open ? dt : -dt) / HOOD_TIME, 0, 1);
 
+    vfx.update(dt, camera);
     const f = flashDef ? Math.max(0, 1 - (time - flashAt) / flashDef.decay) : 0;
     const power = f * f;
-    sharedUniforms.uMuzzleCol.value.set(1.0, 0.56, 0.20).multiplyScalar(power * (flashDef?.power ?? 0));
+    const vfxFlash = vfx.getFlashLight();
+    const peak = Math.max(power * (flashDef?.power ?? 0), vfxFlash.intensity);
+    sharedUniforms.uMuzzleCol.value.set(1.0, 0.56, 0.20).multiplyScalar(peak);
     flash.userData.set(Math.sqrt(power));
-    updateCases(dt);
     decals.update(dt);
     rig.update(dt);
     drawHud();
@@ -366,7 +398,8 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     aiming = false; ads = 0;
     recoil.reset();
     if (WEAPONS[kind]) gunFor(kind).cancelReload();
-    revolver.root.visible = !!WEAPONS[kind];
+    for (const [id, m] of Object.entries(models)) m.root.visible = id === kind;
+    if (WEAPONS[kind]) gunModel(kind).parts.muzzle.add(flash);
     rig.right.root.visible = !!kind;
     if (kind) {
       const c = WEAPONS[kind]?.clips ?? GRIPS[kind].clips;
@@ -376,8 +409,8 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   }
 
   return {
-    update, late, setHeld, carry, poseGun, toggleShutter, checkParry, enemies, recoil, aim, drinkTonic,
-    gunObject: revolver.root,
+    update, late, setHeld, carry, poseGun, toggleShutter, checkParry, enemies, recoil, aim, drinkTonic, vfx,
+    get gunObject() { return gunModel().root; },
     isGun: (kind = held) => !!WEAPONS[kind],
     isAimable: () => !!adsDef(),
     /** The aim button. Aiming itself waits until the hands are free (see isAiming). */
@@ -415,7 +448,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
     setRandom: (fn) => { rnd = fn ?? Math.random; },
     state: () => ({
       held, aiming, ads, spread: aim.spread, hp: player.hp, hood: { ...hood }, shots: shots.slice(), marks: decals.getStats().active,
-      shove: { t: shove.t, cooldown: shove.cooldown }, cases: cases.filter((c) => c.o.visible).length,
+      shove: { t: shove.t, cooldown: shove.cooldown }, cases: vfx.getStats().casings, vfx: vfx.getStats(),
       gun: gun() && { phase: gun().phase, loaded: gun().loaded, spent: gun().spent, reserve: reserve.get(gun().def.ammo) },
       recoil: { pitch: recoil.pitch, climb: recoil.climb, kick: recoil.kick }, muzzle: sharedUniforms.uMuzzleCol.value.toArray(),
       clip: rig.right.playing(), leftClip: rig.left.root.visible ? rig.left.playing() : null, light: held === 'flashlight' ? hoodEase() : null,
