@@ -62,10 +62,13 @@ export function createNav({ portals, walkMap }) {
   function freeCell(x, z, radius) {
     const c = cellAt(x, z);
     if (room[c] >= radius) return c;
+    const cx = c % NX, cz = Math.floor(c / NX);
     let best = -1, bestD = Infinity;
     for (let dz = -12; dz <= 12; dz++) for (let dx = -12; dx <= 12; dx++) {
-      const i = c + dz * NX + dx;
-      if (i < 0 || i >= room.length || room[i] < radius) continue;
+      const nx = cx + dx, nz = cz + dz;
+      if (nx < 0 || nx >= NX || nz < 0 || nz >= NZ) continue;
+      const i = nz * NX + nx;
+      if (room[i] < radius) continue;
       const d = dx * dx + dz * dz;
       if (d < bestD) { bestD = d; best = i; }
     }

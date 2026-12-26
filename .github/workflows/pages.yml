@@ -22,6 +22,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: candlelight_test_01/engine/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow for texture optimization
+        run: python3 -m pip install --quiet pillow
       - name: Build
         working-directory: candlelight_test_01/engine
         run: |

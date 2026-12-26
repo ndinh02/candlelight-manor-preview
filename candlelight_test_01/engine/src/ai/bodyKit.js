@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /**
  * What the built-in enemy bodies share: a small sculpting kit that makes one skinned mesh with material slots, clips written as
@@ -116,7 +118,31 @@ export function sculptor() {
       return { p: [xx, yy, zAt(yy, xx) + side * r * 0.05], rx: r * [0.4, 0.8, 0.70, 0.55, 0.52, 0.80, 0.86, 0.25][i], rz: r * [0.2, 0.5, 0.55, 0.5, 0.5, 0.8, 0.9, 0.3][i] };
     }), bone, { seg: 8, flat: true });
   };
-  function build() {
+  function build(slotPlan = null) {
+    if (slotPlan) {
+      const targetGeos = [];
+      for (const entries of slotPlan) {
+        const parts = [];
+        for (const [srcSlot, tint] of entries) {
+          for (const g of slots[srcSlot]) {
+            const count = g.attributes.position.count;
+            const col = new Float32Array(count * 3);
+            const r = tint ? tint.r : 1, gr = tint ? tint.g : 1, b = tint ? tint.b : 1;
+            for (let i = 0; i < count; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
+            g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+            parts.push(g);
+          }
+        }
+        const mergedSlot = mergeGeometries(parts, false);
+        for (const g of parts) g.dispose();
+        if (!mergedSlot) throw new Error('bodyKit: mergeGeometries failed for consolidated slot');
+        targetGeos.push(mergedSlot);
+      }
+      const geo = mergeGeometries(targetGeos, true);
+      for (const g of targetGeos) g.dispose();
+      if (!geo) throw new Error('bodyKit: mergeGeometries failed across slots');
+      return geo;
+    }
     const all = slots.flat(), geo = new THREE.BufferGeometry();
     let verts = 0, idx = 0;
     for (const g of all) { verts += g.attributes.position.count; idx += g.index.count; }
@@ -137,6 +163,30 @@ export function sculptor() {
     return geo;
   }
   return { add, tube, lump, drip, runOn, build };
+}
+
+const vcMaterialCache = new WeakMap();
+/**
+ * Clones a patched manor physical material with `vertexColors: true` and white base color,
+ * cached per source material so instances share one material and compiled shader program.
+ */
+export function sharedVertexColorMaterial(base, name = base.name) {
+  let cached = vcMaterialCache.get(base);
+  if (cached) return cached;
+  const mat = base.clone();
+  mat.color.setRGB(1, 1, 1);
+  mat.vertexColors = true;
+  mat.name = name;
+  mat.defines = { ...base.defines };
+  mat.onBeforeCompile = base.onBeforeCompile;
+  mat.customProgramCacheKey = base.customProgramCacheKey;
+  Object.defineProperties(mat, {
+    uniforms: { value: base.uniforms, configurable: true },
+    isManorPhysical: { value: base.isManorPhysical, configurable: true },
+  });
+  mat.needsUpdate = true;
+  vcMaterialCache.set(base, mat);
+  return mat;
 }
 
 export const mix = (a, b, k) => ({ [a]: 1 - k, [b]: k });
@@ -186,7 +236,7 @@ export const reel = (base, p, k) => Object.fromEntries(Object.entries(p).map(([b
 
 // ----------------------------------------------------------------------------------------------------------- model
 /** Everything the manager needs from a body, whichever file it came from. */
-export function wrap({ root, bone, animations, prefix, tapers, dispose, girth = 1, extraZones = null, lit = false }) {
+export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, dispose, girth = 1, extraZones = null, lit = false }) {
   const mixer = new THREE.AnimationMixer(root), actions = {};
   let now = null, name = null, next = null;
   mixer.addEventListener('finished', () => { if (next) { const n = next; next = null; play(n, { fade: 0.2 }); } });
@@ -224,10 +274,13 @@ export function wrap({ root, bone, animations, prefix, tapers, dispose, girth = 
       mixer.update(dt);
       const lying = name === 'down_loop' || name === 'death';
       if (lit) this.glow = Math.max(0, this.glow + (lying ? -dt * 0.8 : (1 - this.glow) * dt * 2)); // he goes out when he falls
-      const f = this.glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
-      tapers?.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
+      if (tapers?.length) {
+        const f = this.glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
+        tapers.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
+      }
+      onUpdate?.(this.glow, time);
     },
-    lightAt(out) { bone('chest').getWorldPosition(out); out.y += 0.36; return out; },
+    lightAt(out) { (bone('chest') ?? bone('hips') ?? root).getWorldPosition(out); out.y += 0.36; return out; },
     zones() {
       read();
       const cap = (zone, a, b, radius) => ({ zone, center: P[a].clone(), tip: P[b].clone(), radius: radius * girth });
@@ -238,7 +291,11 @@ export function wrap({ root, bone, animations, prefix, tapers, dispose, girth = 
         ...['l', 'r'].flatMap((k) => [cap(`arm_${k}`, `upper_arm_${k}`, `forearm_${k}`, 0.07), cap(`arm_${k}`, `forearm_${k}`, `hand_${k}`, 0.075), cap(`leg_${k}`, `thigh_${k}`, `shin_${k}`, 0.095), cap(`leg_${k}`, `shin_${k}`, `foot_${k}`, 0.08)]),
       ];
     },
-    dispose() { mixer.stopAllAction(); dispose?.(); },
+    dispose() {
+      mixer.stopAllAction();
+      root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton?.dispose(); });
+      dispose?.();
+    },
   };
 }
 
@@ -264,11 +321,12 @@ export function assemble(BONES, geometry, materials, name) {
   return { root, bones, mesh };
 }
 
-/** A loaded file as a body, or null: one skeleton, one enemy, so a second one gets the built-in body. */
+/** A loaded file cloned as an independent animated body sharing geometry and materials, or null. */
 export function fromFile(file, prefix, opts = {}) {
-  if (!file || file.inUse || !file.animations.length || !file.scene.getObjectByName('head')) return null;
-  file.inUse = true;
+  if (!file || !file.animations.length || !file.scene.getObjectByName('head')) return null;
+  const cloned = cloneSkeleton(file.scene);
+  cloned.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
   const root = new THREE.Group();
-  root.add(file.scene);
-  return wrap({ root, bone: (n) => root.getObjectByName(n), animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, dispose: () => { file.inUse = false; }, ...opts });
+  root.add(cloned);
+  return wrap({ root, bone: (n) => root.getObjectByName(n), animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, ...opts });
 }

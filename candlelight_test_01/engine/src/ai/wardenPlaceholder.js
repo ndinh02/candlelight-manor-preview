@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { assemble, clipsFor, fromFile, mix, ramp, reel, sculptor, wrap } from './bodyKit.js';
+import { assemble, clipsFor, fromFile, mix, ramp, reel, sculptor, sharedVertexColorMaterial, wrap } from './bodyKit.js';
 
 /**
  * The wing warden, built from code (bible 02 §3.1): the Count's majordomo, seven feet of him in a quilted oxblood surcoat and
@@ -15,8 +15,9 @@ const BONES = {
 };
 const at = (n) => BONES[n].slice(1);
 
-let shared = null;
-function bodyGeometry() {
+const geoCache = new WeakMap();
+function bodyGeometry(m) {
+  let shared = geoCache.get(m.wardenCoat);
   if (shared) return shared;
   const s = sculptor(), [COAT, IRON, HIDE, BRONZE, DARK] = [0, 1, 2, 3, 4];
   const torso = (x, y) => (y < 1.31 ? mix('hips', 'spine', ramp(1.12, 1.31, y)) : y < 1.58 ? mix('spine', 'chest', ramp(1.33, 1.55, y)) : mix('chest', 'neck', ramp(1.76, 1.84, y)));
@@ -84,7 +85,12 @@ function bodyGeometry() {
   s.tube(IRON, [{ p: [X, y0 - 0.90, Z], rx: 0.010 }, { p: [X, y0 - 0.86, Z], rx: 0.020 }, { p: [X, y0 - 0.70, Z], rx: 0.017 }, { p: [X, y0 + 0.70, Z], rx: 0.017 }, { p: [X, y0 + 0.74, Z], rx: 0.028 }, { p: [X, y0 + 0.78, Z], rx: 0.028 }, { p: [X, y0 + 0.82, Z], rx: 0.018 }, { p: [X, y0 + 1.06, Z], rx: 0.013 }, { p: [X, y0 + 1.22, Z], rx: 0.002 }], 'hand_r', { seg: 12 });
   s.tube(IRON, [{ p: [X, y0 + 0.86, Z - 0.10], rx: 0.030, rz: 0.006 }, { p: [X, y0 + 0.88, Z - 0.02], rx: 0.026, rz: 0.012 }, { p: [X, y0 + 0.88, Z + 0.05], rx: 0.028, rz: 0.012 }, { p: [X, y0 + 0.86, Z + 0.13], rx: 0.026, rz: 0.009 }, { p: [X, y0 + 0.80, Z + 0.21], rx: 0.003, rz: 0.003 }], 'hand_r', { seg: 12 });
   s.tube(BRONZE, [{ p: [X, y0 - 0.90, Z], rx: 0.021 }, { p: [X, y0 - 0.82, Z], rx: 0.024 }, { p: [X, y0 - 0.81, Z], rx: 0.019 }], 'hand_r', { seg: 14 });
-  shared = s.build();
+  shared = s.build([
+    [[COAT, m.wardenCoat.color], [HIDE, m.servantLeather.color], [DARK, m.darkVoid.color]],
+    [[IRON, null]],
+    [[BRONZE, null]],
+  ]);
+  geoCache.set(m.wardenCoat, shared);
   return shared;
 }
 
@@ -132,7 +138,8 @@ const visorOf = (bone) => (P) => {
 export function buildWarden(m, sharedUniforms, assets) {
   const file = fromFile(assets?.wing_warden, 'warden', { girth: 1.35 });
   if (file) return file;
-  const { root, bones } = assemble(BONES, bodyGeometry(), [m.wardenCoat, m.servantIron, m.servantLeather, m.wardenBronze, m.darkVoid], 'wing_warden');
+  const fabric = sharedVertexColorMaterial(m.wardenCoat, 'wardenCoat');
+  const { root, bones } = assemble(BONES, bodyGeometry(m), [fabric, m.servantIron, m.wardenBronze], 'wing_warden');
   const bone = (n) => bones[n];
   return wrap({ root, bone, animations: makeClips(), prefix: 'warden', girth: 1.35, extraZones: visorOf(bone) });
 }

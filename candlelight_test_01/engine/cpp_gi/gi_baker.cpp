@@ -857,7 +857,7 @@ void build_wing2_shell(const Room& r, std::vector<Triangle>& tris) {
         add_box(tris, {-10.55f, 0.0f, -1.72f}, {-8.65f, 0.78f, -1.02f}, wood);
         add_box(tris, {-8.35f, 0.0f, -2.35f}, {-7.50f, 0.55f, -1.30f}, wood);
     } else if (r.id == "zone_f") {
-        add_box(tris, {-12.80f, 0.80f, -11.38f}, {-9.90f, 0.90f, -10.62f}, wood);
+        add_box(tris, {-13.34f, 0.80f, -11.38f}, {-11.14f, 0.90f, -10.62f}, wood);
         add_box(tris, {-9.35f, 0.78f, -8.90f}, {-8.65f, 0.86f, -7.50f}, wood);
         for (float y : {0.45f, 0.95f, 1.45f, 1.95f}) add_box(tris, {-13.42f, y - 0.03f, -10.40f}, {-13.02f, y, -7.90f}, wood);
     }

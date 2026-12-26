@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ARCHETYPES, HOUSEHOLD, ZONES } from './archetypes.js';
 import { createSoundBus } from './soundBus.js';
+import { createFlameBatchGeometry, TAPERS } from './waxPlaceholder.js';
 
 /**
  * The household: who is where, what they have noticed, and what they do about it (bible 02 §3).
@@ -30,14 +31,23 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   let time = 0, turn = 0, lastSting = -99, tension = 0, darkFor = 0, nextId = 1;
   const player = { x: 0, y: 0, z: 0, eye: 1.6, crouching: false, held: null, room: 'zone_a', out: true };
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), dir = [0, 0];
+  const flameBatch = createFlameBatchGeometry(MAX_ACTIVE * TAPERS.length);
+  const flameMesh = new THREE.Mesh(flameBatch.geo, materials.warmEmitter);
+  flameMesh.name = 'taper-flames';
+  flameMesh.userData.everywhere = true;
+  flameMesh.frustumCulled = false;
+  flameMesh.visible = false;
+  scene.add(flameMesh);
+  const flamePos = flameBatch.geo.attributes.position.array, flameNrm = flameBatch.geo.attributes.normal.array;
   const dead = () => (progress.household ??= {});
 
   // --------------------------------------------------------------------------------------------- coming and going
   function spawn(archId, room, x, z, extra = {}) {
     const arch = ARCHETYPES[archId];
     if (!arch) throw new Error(`no such archetype: ${archId}`);
+    const yaw = extra.yaw ?? Math.PI;
     const e = {
-      id: extra.id ?? `${archId}-${nextId++}`, arch, archId, room, x, z, yaw: extra.yaw ?? Math.PI, home: [x, z], homeRoom: room,
+      id: extra.id ?? `${archId}-${nextId++}`, arch, archId, room, x, z, yaw, home: [x, z], homeRoom: room, homeYaw: yaw,
       route: extra.route ?? [[x, z]], retreat: extra.retreat ?? [x, z], leg: 0,
       hp: arch.hp, stagger: 0, state: 'patrol', t: 0, wait: 1.5, S: 0, V: 0, los: false, lost: 0,
       known: null, goal: null, path: null, pathAge: 9, speed: 0, limp: 0, immune: 0, glare: 0, blinded: false,
@@ -53,10 +63,18 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   function reset() {
     for (const e of list) {
       if (e.state === 'downed') continue;
-      Object.assign(e, { x: e.home[0], z: e.home[1], room: e.homeRoom, S: 0, V: 0, hp: e.arch.hp, stagger: 0, leg: 0, known: null, goal: null, path: null, hold: 0, speed: 0, limp: 0 });
+      Object.assign(e, {
+        x: e.home[0], z: e.home[1], room: e.homeRoom, yaw: e.homeYaw, S: 0, V: 0, hp: e.arch.hp, stagger: 0, leg: 0,
+        known: null, goal: null, path: null, leg_: null, pathFor: null, hold: 0, speed: 0, want: 0, limp: 0,
+        opening: 0, openId: null, rattled: false, waiting: false, tried: false, struck: false, push: null,
+        rage: false, blinded: false, glare: 0, immune: 0, lost: 0, wait: 1.5, stuck: 0, stuckAt: [e.home[0], e.home[1]],
+        tries: 0, detour: 0, scan: 0, base: undefined, arrived: false, atKnown: false, face: undefined,
+      });
       enter(e, 'patrol');
     }
     tension = 0;
+    darkFor = 0;
+    changed = true;
   }
   let closed = false; // tests empty the house and keep it empty
   /** Everyone who should be in the house by now and is not. */
@@ -76,7 +94,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   function wake(e) {
     if (e.model) return;
     changed = true;
-    e.model = e.arch.build(materials, sharedUniforms, assets);
+    e.model = e.arch.build(materials, sharedUniforms, assets, { batchFlames: true });
     scene.add(e.model.root);
     if (e.settled) e.model.glow = 0; // it went out long ago
     addShadow(e.model.shadow, () => e.room);
@@ -106,9 +124,9 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     else e.path = null;
   }
   function heard(e, ev, d) {
+    if (player.room === 'zone_e' && ev.source === 'player') return; // nothing said by that fire carries
     if (e.blinded && e.state === 'staggered' && e.clip === 'blind_recoil' && ev.radius >= (e.arch.enragedBy ?? Infinity) && ev.source === 'player') { e.rage = true; return; }
     if (['downed', 'staggered', 'attack', 'chase'].includes(e.state) || e.hold > 0) return;
-    if (player.room === 'zone_e' && ev.source === 'player') return; // nothing said by that fire carries
     const room = nav.locate(ev.pos[0], ev.pos[2]);
     if (room !== e.room && nav.findRoomPath(e.room, room).cost === Infinity) { // it cannot go there: it turns its head
       e.face = Math.atan2(ev.pos[0] - e.x, ev.pos[2] - e.z); e.wait = Math.max(e.wait, 2.5);
@@ -194,7 +212,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (player.room === 'zone_e' && (e.hold > 0 || e.rattled)) {
       if (e.hold > 0 && e.room === 'zone_d') { const [wx, wz] = nav.midOf(nav.portal('portal_de')); return [wx + DOOR_STOP, wz]; }
       if (e.hold > 0) return null;
-      return e.retreat;
+      return e.waiting ? null : e.retreat;
     }
     if (e.state === 'chase') return e.known;
     if (e.state === 'suspicious' || e.state === 'investigate') return e.known;
@@ -346,7 +364,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     const { attack } = e.arch;
     const d = Math.hypot(player.x - e.x, player.z - e.z);
     const facing = (Math.sin(e.yaw) * (player.x - e.x) + Math.cos(e.yaw) * (player.z - e.z)) / (d || 1);
-    if (!player.out || d > attack.range + 0.15 || facing < 0.6) return;
+    if (!player.out || player.room === 'zone_e' || d > attack.range + 0.15 || facing < 0.6) return;
     if (combat.checkParry({ from: [e.x, 1.2, e.z], enemy: e.id })) { stagger(e, 'stagger_head', e.arch.kneel ? 1.3 : 2.6); return; }
     onHurt(attack.damage, e);
   }
@@ -453,18 +471,36 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     else e.model.play(e.state === 'investigate' || e.state === 'suspicious' ? 'investigate' : 'idle', { fade: 0.35 });
   }
 
+  function updateFlameBatch(awake) {
+    let flames = 0;
+    const maxFlames = MAX_ACTIVE * TAPERS.length;
+    for (const e of awake) {
+      if (!e.model?.writeFlames || !portals.visible.has(e.room) || flames + TAPERS.length > maxFlames) continue;
+      flames += e.model.writeFlames(flamePos, flameNrm, flames, time, [e.x, e.z], e.yaw);
+    }
+    flameMesh.visible = flames > 0;
+    flameBatch.geo.setDrawRange(0, flames * flameBatch.iCount);
+    if (flames > 0) {
+      flameBatch.geo.attributes.position.needsUpdate = true;
+      flameBatch.geo.attributes.normal.needsUpdate = true;
+    }
+  }
+
   /** `p`: { x, y, z, eye, crouching, held, room, out } with `out` false while a panel is open or the player is not on their feet. */
   function update(dt, p) {
     time += dt;
     Object.assign(player, p);
-    if (!list.length) return;
+    if (!list.length) {
+      if (flameMesh.visible) { flameMesh.visible = false; flameBatch.geo.setDrawRange(0, 0); }
+      return;
+    }
     // Who is near enough to matter: within two doorways, or already after the player.
     const near = new Set(portals.around(player.room, 2));
     const awake = list.filter((e) => (e.arch.roams || near.has(e.room)) || e.state === 'chase')
       .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, MAX_ACTIVE);
     for (const e of list) if (e.model && !awake.includes(e)) sleep(e);
     for (const e of awake) wake(e);
-    if (!awake.length || dt <= 0) { settle(dt, awake); return; }
+    if (!awake.length || dt <= 0) { updateFlameBatch(awake); settle(dt, awake); return; }
 
     turn = (turn + 1) % MAX_ACTIVE;
     awake.forEach((e, i) => {
@@ -490,11 +526,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         if (e.push.left < 0.02) e.push = null;
       }
       const [nx, nz] = nav.slide(e.x, e.z, vx * dt, vz * dt, e.arch.radius);
-      const walked = Math.hypot(nx - e.x, nz - e.z);
       const room = nav.locate(nx, nz);
       // Whatever pushes it: not through a shut door, and never into the safe room.
       const through = room === e.room || [...portals.portals.values()].some((p) => p.rooms.includes(room) && p.rooms.includes(e.room) && p.open > 0.5);
-      if (through && !portals.rooms.get(room)?.safe_room) { if (room !== e.room) changed = true; e.x = nx; e.z = nz; e.room = room; }
+      let walked = 0;
+      if (through && !portals.rooms.get(room)?.safe_room) { walked = Math.hypot(nx - e.x, nz - e.z); if (room !== e.room) changed = true; e.x = nx; e.z = nz; e.room = room; }
       const before = Math.floor(e.stride);
       e.stride += walked / (e.state === 'chase' ? 0.62 : e.arch.stepFor ?? 0.48);
       if (Math.floor(e.stride) > before && Math.floor(e.stride) % (e.arch.voice.stepEvery ?? 1) === 0) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });
@@ -502,6 +538,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       e.model.update(dt, time);
       place(e);
     });
+    updateFlameBatch(awake);
     settle(dt, awake);
   }
 
@@ -549,7 +586,16 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         else set(i, e.x, e.z, 0.66, 0.58, e.yaw);
       }
     },
-    spawn, reset, staff, update, keepApart, zones, bus, clear() { for (const e of list.splice(0)) sleep(e); closed = true; },
+    spawn, reset, staff, update, keepApart, zones, bus,
+    clear() {
+      for (const e of list.splice(0)) sleep(e);
+      flameMesh.visible = false;
+      flameBatch.geo.setDrawRange(0, 0);
+      tension = 0;
+      darkFor = 0;
+      sharedUniforms.uTaperCol.value.setRGB(0, 0, 0);
+      closed = true;
+    },
     raw: () => list, // tests and tools only
     tension: () => tension, count: () => list.length, bodies: () => list.map((e) => e.model?.root),
     state: () => list.map((e) => ({

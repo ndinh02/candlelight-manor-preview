@@ -21,6 +21,51 @@ export function boxGeo(w, h, d, u = 0.55) {
   }
   return geo;
 }
+export function projectBoxUV(geo, w, h, d, u = 0.55) {
+  const { uv, position: pos, normal: n } = geo.attributes;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + w / 2, y = pos.getY(i) + h / 2, z = pos.getZ(i) + d / 2;
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (ay >= ax && ay >= az) uv.setXY(i, x * u, z * u);
+    else if (ax >= az) uv.setXY(i, z * u, y * u);
+    else uv.setXY(i, x * u, y * u);
+  }
+  return geo;
+}
+/** Chamfered solid box whose exact outer dimensions are w × h × d, centered at origin with crisp bevel highlights. */
+export function beveledBoxGeo(w, h, d, bevel = 0.008, u = 0.55) {
+  const b = Math.max(0.001, Math.min(bevel, w * 0.22, h * 0.22, d * 0.22));
+  const hw = Math.max(0.001, w / 2 - b), hh = Math.max(0.001, h / 2 - b), hd = Math.max(0.001, d - 2 * b);
+  const s = new THREE.Shape();
+  s.moveTo(-hw, -hh); s.lineTo(hw, -hh); s.lineTo(hw, hh); s.lineTo(-hw, hh); s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: hd, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 1, curveSegments: 1 });
+  geo.translate(0, 0, -hd / 2);
+  geo.computeVertexNormals();
+  return projectBoxUV(geo, w, h, d, u);
+}
+export function beveledBox(parent, w, h, d, pos, mat, rot = null, bevel = 0.008, u = 0.55) {
+  const m = new THREE.Mesh(beveledBoxGeo(w, h, d, bevel, u), mat);
+  m.position.set(...pos);
+  if (rot) m.rotation.set(...rot);
+  parent.add(m);
+  return m;
+}
+/** Mitered hollow rectangular frame in XZ plane (height along Y), exact outer w × h × d with beveled edges and zero overlapping corners. */
+export function chamferedFrameGeo(w, h, d, thick, bevel = 0.012, u = 0.55) {
+  const b = Math.max(0.001, Math.min(bevel, thick * 0.25, h * 0.28));
+  const hw = w / 2 - b, hd = d / 2 - b, iw = Math.max(0.01, w / 2 - thick + b), id = Math.max(0.01, d / 2 - thick + b);
+  const s = new THREE.Shape();
+  s.moveTo(-hw, -hd); s.lineTo(hw, -hd); s.lineTo(hw, hd); s.lineTo(-hw, hd); s.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-iw, -id); hole.lineTo(-iw, id); hole.lineTo(iw, id); hole.lineTo(iw, -id); hole.closePath();
+  s.holes.push(hole);
+  const depth = Math.max(0.001, h - 2 * b);
+  const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 2, curveSegments: 1 });
+  geo.translate(0, 0, -depth / 2);
+  geo.rotateX(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return projectBoxUV(geo, w, h, d, u);
+}
 export function box(parent, w, h, d, pos, mat, rot = null, u = 0.55) {
   const m = new THREE.Mesh(boxGeo(w, h, d, u), mat);
   m.position.set(...pos);
@@ -161,6 +206,7 @@ export function buildOakDoor(m, portal, { iron = false, bolt = 0 } = {}) {
     hoop.rotation.y = Math.PI / 2; hoop.position.y = -0.032;
     ring.add(hoop);
     ball(ring, 0.011, [1, 1, 1], [0, 0, 0], iron ? m.wroughtIron : m.antiqueBrass, undefined, 14);
+    batchStatic(ring);
     return ring;
   });
 
@@ -173,6 +219,7 @@ export function buildOakDoor(m, portal, { iron = false, bolt = 0 } = {}) {
     cyl(slide, 0.011, 0.011, 0.34, [bolt * 0.016, 0, 0.06], m.wroughtIron, [Math.PI / 2, 0, 0], 12);
     cyl(slide, 0.008, 0.008, 0.07, [bolt * 0.045, 0, -0.03], m.wroughtIron, [0, 0, Math.PI / 2], 10);
     ball(slide, 0.014, [1, 1, 1], [bolt * 0.082, 0, -0.03], m.wroughtIron, undefined, 12);
+    batchStatic(slide);
   }
   batchStatic(frame);
   batchStatic(leaf, { skip: (o) => o === rings[0] || o === rings[1] || o === slide });
@@ -270,7 +317,9 @@ function buildCloister(g, fg, room, doors, spec, m) {
 
   // The covered statue at the south end.
   const st = group(g, 'SheetedStatue', [cx - 0.1, 0, -1.55]);
-  box(st, 0.62, 0.34, 0.62, [0, 0.17, 0], m.carvedLimestone);
+  beveledBox(st, 0.66, 0.08, 0.66, [0, 0.04, 0], m.carvedLimestone, null, 0.012);
+  beveledBox(st, 0.58, 0.21, 0.58, [0, 0.185, 0], m.carvedLimestone, null, 0.010);
+  beveledBox(st, 0.62, 0.05, 0.62, [0, 0.315, 0], m.carvedLimestone, null, 0.010);
   const cloth = new THREE.LatheGeometry([[0.0, 1.98], [0.09, 1.965], [0.135, 1.90], [0.135, 1.80], [0.085, 1.69], [0.10, 1.64], [0.21, 1.58], [0.245, 1.44], [0.235, 1.15], [0.27, 0.80], [0.33, 0.45], [0.385, 0.20], [0.40, 0.10]].reverse().map(([x, y]) => new THREE.Vector2(x, y)), 72);
   const cp = cloth.attributes.position;
   for (let i = 0; i < cp.count; i++) { // the folds deepen as the cloth falls
@@ -291,16 +340,17 @@ function buildCloister(g, fg, room, doors, spec, m) {
   box(cab, 0.02, 0.62, 0.86, [0.011, 1.36, 0], m.darkVoid);
   for (const y of [1.05 - 0.012, 1.67 + 0.012]) box(cab, 0.32, 0.024, 0.90, [0.16, y, 0], m.walnutBoiserie);
   for (const z of [-0.44, 0.44]) box(cab, 0.32, 0.62, 0.022, [0.16, 1.36, z], m.walnutBoiserie);
-  box(cab, 0.36, 0.05, 0.98, [0.18, 1.72, 0], m.darkWood);
-  box(cab, 0.28, 0.10, 0.80, [0.14, 0.98, 0], m.darkWood);
+  beveledBox(cab, 0.36, 0.05, 0.98, [0.18, 1.72, 0], m.darkWood, null, 0.010);
+  beveledBox(cab, 0.28, 0.10, 0.80, [0.14, 0.98, 0], m.darkWood, null, 0.010);
   const cabinetDoors = group(cab, 'CabinetDoors');
   const cabDoors = [-1, 1].map((s) => {
     const p = group(cabinetDoors, 'CabinetDoor', [0.322, 1.36, s * 0.43]);
     const d = group(p, 'Panel');
     box(d, 0.022, 0.612, 0.422, [0, 0, -s * 0.213], m.walnutBoiserie, null, 0.5);
-    box(d, 0.012, 0.48, 0.30, [0.014, 0, -s * 0.213], m.darkWood);
+    beveledBox(d, 0.012, 0.48, 0.30, [0.014, 0, -s * 0.213], m.darkWood, null, 0.004);
     ball(d, 0.011, [1, 1, 1], [0.026, 0, -s * 0.395], m.antiqueBrass);
     if (s > 0) box(d, 0.010, 0.612, 0.026, [0.012, 0, -0.428], m.walnutBoiserie); // the strip that covers the join
+    batchStatic(d);
     return p;
   });
   const setCabinet = (t) => { cabDoors[0].rotation.y = 1.9 * t; cabDoors[1].rotation.y = -1.9 * t; };
@@ -334,12 +384,16 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
 
   // Chimney breast and the iron brazier that stands in it.
   const hz = -3.30;
-  for (const s of [-1, 1]) box(g, 0.42, 1.55, 0.30, [x0 + 0.21, 0.775, hz + s * 0.78], m.carvedLimestone);
-  box(g, 0.50, 0.24, 1.98, [x0 + 0.25, 1.66, hz], m.carvedLimestone);
-  box(g, 0.56, 0.06, 2.10, [x0 + 0.28, 1.81, hz], m.darkWood);
+  for (const s of [-1, 1]) {
+    box(g, 0.42, 1.55, 0.30, [x0 + 0.21, 0.775, hz + s * 0.78], m.carvedLimestone);
+    beveledBox(g, 0.46, 0.10, 0.34, [x0 + 0.23, 0.05, hz + s * 0.78], m.carvedLimestone, null, 0.012);
+    beveledBox(g, 0.47, 0.09, 0.35, [x0 + 0.235, 1.495, hz + s * 0.78], m.carvedLimestone, null, 0.010);
+  }
+  beveledBox(g, 0.50, 0.24, 1.98, [x0 + 0.25, 1.66, hz], m.carvedLimestone, null, 0.014);
+  beveledBox(g, 0.56, 0.06, 2.10, [x0 + 0.28, 1.81, hz], m.darkWood, null, 0.012);
   box(g, 0.34, h - 1.84, 1.60, [x0 + 0.17, (h + 1.84) / 2, hz], m.limewash);
   box(g, 0.04, 1.54, 1.28, [x0 + 0.02, 0.77, hz], m.darkVoid);
-  box(g, 1.15, 0.04, 1.86, [x0 + 0.575, 0.02, hz], m.cloisterStone);
+  beveledBox(g, 1.15, 0.04, 1.86, [x0 + 0.575, 0.02, hz], m.cloisterStone, null, 0.009);
   const bx = -11.31, br = group(g, 'Brazier', [bx, 0.04, hz]);
   lathe(br, [[0.0, 0.40], [0.10, 0.405], [0.20, 0.44], [0.265, 0.52], [0.275, 0.56], [0.262, 0.56], [0.25, 0.525], [0.19, 0.465], [0.0, 0.445]], [0, 0, 0], m.wroughtIron, 32);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.270, 0.011, 8, 40), m.wroughtIron);
@@ -367,7 +421,8 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
   lathe(g, [[0, 0], [0.075, 0], [0.095, 0.03], [0.09, 0.09], [0.05, 0.13], [0.03, 0.135], [0.03, 0.15], [0, 0.155]], [x0 + 0.24, 1.84, hz + 0.70], m.darkBronze);
   for (const [dz, k] of [[-0.70, 0.13], [-0.52, 0.10], [-0.36, 0.115]]) lathe(g, [[0, 0], [0.045, 0], [0.048, k * 0.8], [0.03, k], [0.035, k + 0.012], [0, k + 0.012]], [x0 + 0.24, 1.84, hz + dz], m.porcelain);
   const keys = group(g, 'KeyBoard', [x0 + 0.02, 1.62, -1.62], Math.PI / 2);
-  box(keys, 0.62, 0.20, 0.02, [0, 0, 0], m.agedOak);
+  beveledBox(keys, 0.62, 0.20, 0.022, [0, 0, 0], m.agedOak, null, 0.006);
+  for (const sx of [-0.28, 0.28]) for (const sy of [-0.075, 0.075]) ball(keys, 0.0055, [1, 1, 0.6], [sx, sy, 0.012], m.antiqueBrass, undefined, 8);
   for (let k = 0; k < 7; k++) {
     const x = -0.26 + k * 0.087;
     cyl(keys, 0.003, 0.003, 0.03, [x, 0.03, 0.02], m.wroughtIron, [Math.PI / 2, 0, 0], 8);
@@ -380,11 +435,36 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
 
   // Desk against the south wall, with the ledger, its wax and a tallow lamp.
   const desk = group(g, 'LedgerDesk', [-9.60, 0, -1.40]);
-  box(desk, 1.90, 0.045, 0.70, [0, 0.76, 0], m.agedOak, null, 0.7);
-  box(desk, 1.76, 0.12, 0.60, [0, 0.68, 0], m.darkWood);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(desk, 0.075, 0.70, 0.075, [sx * 0.86, 0.35, sz * 0.27], m.darkWood);
+  beveledBox(desk, 1.90, 0.045, 0.70, [0, 0.76, 0], m.agedOak, null, 0.010, 0.7);
+  beveledBox(desk, 1.76, 0.12, 0.60, [0, 0.68, 0], m.darkWood, null, 0.006);
+  // Two drawer fronts and brass bail pulls on the chair-facing (-Z) apron.
+  for (const sx of [-0.46, 0.46]) {
+    beveledBox(desk, 0.72, 0.088, 0.014, [sx, 0.68, -0.304], m.walnutBoiserie, null, 0.004, 0.4);
+    for (const bx of [-0.04, 0.04]) ball(desk, 0.007, [1, 1, 0.7], [sx + bx, 0.68, -0.314], m.antiqueBrass, undefined, 8);
+    const pull = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.004, 6, 16, Math.PI), m.antiqueBrass);
+    pull.position.set(sx, 0.68, -0.316); pull.rotation.set(0.3, 0, Math.PI); desk.add(pull);
+  }
+  // Turned oak legs with antique brass sabots seated flush at y = 0.00.
+  const legProfile = [[0, 0], [0.026, 0], [0.028, 0.06], [0.033, 0.18], [0.028, 0.30], [0.038, 0.40], [0.030, 0.50], [0.038, 0.62], [0.038, 0.74], [0, 0.74]];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const lx = sx * 0.86, lz = sz * 0.27;
+    lathe(desk, legProfile, [lx, 0, lz], m.darkWood, 16);
+    lathe(desk, [[0.025, 0], [0.029, 0], [0.030, 0.055], [0.027, 0.058]], [lx, 0, lz], m.antiqueBrass, 16);
+    beveledBox(desk, 0.076, 0.125, 0.076, [lx, 0.678, lz], m.darkWood, null, 0.006);
+  }
   const L = group(desk, 'SaveLedger', [-0.12, 0.7825, 0.02], Math.PI - 0.06);
-  box(L, 0.56, 0.012, 0.38, [0, 0.006, 0], m.oxbloodLeather);
+  beveledBox(L, 0.564, 0.014, 0.384, [0, 0.007, 0], m.oxbloodLeather, null, 0.004);
+  // Spine ridge with raised leather binding ribs along the centerfold.
+  beveledBox(L, 0.032, 0.016, 0.388, [0, 0.008, 0], m.oxbloodLeather, null, 0.005);
+  for (let i = -2; i <= 2; i++) beveledBox(L, 0.040, 0.008, 0.012, [0, 0.015, i * 0.068], m.oxbloodLeather, null, 0.002);
+  // Brass corner protectors with domed rivets on all four outer corners + fore-edge clasp lips.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    beveledBox(L, 0.052, 0.017, 0.012, [sx * 0.258, 0.0085, sz * 0.188], m.antiqueBrass, null, 0.002);
+    beveledBox(L, 0.012, 0.017, 0.052, [sx * 0.278, 0.0085, sz * 0.168], m.antiqueBrass, null, 0.002);
+    beveledBox(L, 0.046, 0.005, 0.046, [sx * 0.259, 0.0155, sz * 0.169], m.antiqueBrass, null, 0.0015);
+    ball(L, 0.0042, [1, 0.55, 1], [sx * 0.246, 0.0185, sz * 0.156], m.antiqueBrass, undefined, 8);
+  }
+  for (const sx of [-1, 1]) beveledBox(L, 0.010, 0.018, 0.046, [sx * 0.282, 0.010, 0], m.antiqueBrass, null, 0.002);
   for (const s of [-1, 1]) {
     const pages = new THREE.PlaneGeometry(0.262, 0.352, 12, 1);
     const pp = pages.attributes.position;
@@ -393,37 +473,80 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
     const pg = new THREE.Mesh(pages, m.ledgerPage);
     pg.rotation.x = -Math.PI / 2; pg.position.set(s * 0.134, 0.004, 0);
     L.add(pg);
-    box(L, 0.262, 0.012, 0.352, [s * 0.134, 0.013, 0], m.parchment);
+    beveledBox(L, 0.262, 0.012, 0.352, [s * 0.134, 0.013, 0], m.parchment, null, 0.002);
   }
   const seal = ball(L, 0.021, [1, 0.32, 1], [0.20, 0.033, 0.11], m.waxSeal);
   seal.visible = false;
-  cyl(desk, 0.008, 0.008, 0.11, [0.30, 0.793, 0.10], m.waxSeal, [Math.PI / 2, 0, 0.5], 12);
-  cyl(desk, 0.014, 0.010, 0.05, [0.24, 0.797, 0.20], m.antiqueBrass, [Math.PI / 2, 0, -0.4], 14);
+  cyl(desk, 0.008, 0.008, 0.11, [0.30, 0.7905, 0.10], m.waxSeal, [Math.PI / 2, 0, 0.5], 12);
+  cyl(desk, 0.014, 0.010, 0.05, [0.24, 0.7955, 0.20], m.antiqueBrass, [Math.PI / 2, 0, -0.4], 14);
   const [lx, ly, lz] = spec.zone_e_lights.desk_lamp.pos;
   lathe(g, [[0, 0], [0.075, 0], [0.08, 0.008], [0.05, 0.016], [0.018, 0.03], [0.018, 0.09], [0.05, 0.10], [0.056, 0.118], [0.05, 0.122], [0, 0.118]], [lx, 0.7825, lz], m.antiqueBrass);
   cyl(g, 0.019, 0.022, 0.095, [lx, 0.7825 + 0.165, lz], m.meltedBeeswax, null, 18);
   cyl(g, 0.0014, 0.0014, 0.014, [lx, ly - 0.018, lz], m.charredWick, null, 6);
   flame(fg, [lx, ly + 0.012, lz], m, 1.1);
   const chair = group(g, 'LadderChair', [-9.70, 0, -2.18], 0.2);
-  box(chair, 0.44, 0.03, 0.40, [0, 0.45, 0], m.agedOak);
-  for (const sx of [-1, 1]) { box(chair, 0.038, 0.45, 0.038, [sx * 0.19, 0.225, 0.17], m.agedOak); box(chair, 0.038, 1.02, 0.038, [sx * 0.19, 0.51, -0.18], m.agedOak); }
-  for (const y of [0.62, 0.78, 0.94]) box(chair, 0.36, 0.06, 0.016, [0, y, -0.18], m.agedOak);
+  beveledBox(chair, 0.44, 0.03, 0.40, [0, 0.45, 0], m.agedOak, null, 0.007);
+  for (const sx of [-1, 1]) {
+    box(chair, 0.038, 0.45, 0.038, [sx * 0.19, 0.225, 0.17], m.agedOak);
+    box(chair, 0.038, 1.02, 0.038, [sx * 0.19, 0.51, -0.18], m.agedOak);
+    ball(chair, 0.022, [1, 1.25, 1], [sx * 0.19, 1.045, -0.18], m.agedOak, undefined, 10);
+  }
+  for (const y of [0.62, 0.78, 0.94]) beveledBox(chair, 0.36, 0.06, 0.018, [0, y, -0.18], m.agedOak, null, 0.004);
 
-  // The trunk by the door.
+  // The brass-bound iron travelling trunk by the door, grounded solidly on a beveled plinth.
   const trunk = group(g, 'ItemTrunk', [x1 - 0.36, 0, -1.84]);
-  box(trunk, 0.58, 0.36, 1.02, [0, 0.20, 0], m.agedOak, null, 0.8);
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 1.02, 20, 1, false, 0, Math.PI), m.agedOak);
-  lid.rotation.set(Math.PI / 2, -Math.PI / 2, 0, 'YXZ'); lid.scale.set(1, 1, 0.55); lid.position.y = 0.38;
-  lid.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
-  trunk.add(lid);
-  for (const z of [-0.38, 0, 0.38]) box(trunk, 0.60, 0.36, 0.05, [0, 0.20, z], m.wroughtIron);
-  box(trunk, 0.02, 0.10, 0.09, [-0.30, 0.36, 0], m.antiqueBrass);
-  // A settle to sit out the night on, and a rug worn thin before the fire.
+  beveledBox(trunk, 0.60, 0.042, 1.04, [0, 0.021, 0], m.darkWood, null, 0.007, 0.8);
+  beveledBox(trunk, 0.58, 0.34, 1.02, [0, 0.21, 0], m.agedOak, null, 0.010, 0.8);
+  // Proper arched barrel lid extruded along Z (no overlapping/squashed cylinder rotations).
+  const lidShape = new THREE.Shape();
+  for (let i = 0; i <= 18; i++) { const a = (i / 18) * Math.PI, px = Math.cos(a) * 0.29, py = Math.sin(a) * 0.155; if (i) lidShape.lineTo(px, py); else lidShape.moveTo(px, py); }
+  lidShape.closePath();
+  const lidGeo = new THREE.ExtrudeGeometry(lidShape, { depth: 1.008, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 1 });
+  lidGeo.translate(0, 0.38, -0.504); lidGeo.computeVertexNormals();
+  trunk.add(new THREE.Mesh(projectBoxUV(lidGeo, 0.59, 0.17, 1.02, 0.8), m.agedOak));
+  // Arched wrought-iron barrel bands with brass edge trim & domed rivet studs.
+  const strapShape = new THREE.Shape();
+  for (let i = 0; i <= 18; i++) { const a = (i / 18) * Math.PI; const px = Math.cos(a) * 0.304, py = Math.sin(a) * 0.168; if (i) strapShape.lineTo(px, py); else strapShape.moveTo(px, py); }
+  for (let i = 18; i >= 0; i--) { const a = (i / 18) * Math.PI; strapShape.lineTo(Math.cos(a) * 0.288, Math.sin(a) * 0.153); }
+  strapShape.closePath();
+  const strapGeo = new THREE.ExtrudeGeometry(strapShape, { depth: 0.048, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 1 });
+  strapGeo.translate(0, 0.38, -0.024); strapGeo.computeVertexNormals();
+  for (const z of [-0.38, 0, 0.38]) {
+    const sBand = new THREE.Mesh(projectBoxUV(strapGeo, 0.61, 0.17, 0.06, 0.9), m.wroughtIron);
+    sBand.position.z = z; trunk.add(sBand);
+    beveledBox(trunk, 0.60, 0.355, 0.052, [0, 0.205, z], m.wroughtIron, null, 0.004);
+    for (const s of [-1, 1]) {
+      for (const y of [0.10, 0.22, 0.34]) ball(trunk, 0.006, [0.55, 1, 1], [s * 0.302, y, z], m.antiqueBrass, undefined, 8);
+      for (const t of [0.22, 0.50, 0.78]) { const a = (s > 0 ? t : 1 - t) * Math.PI; ball(trunk, 0.0055, [1, 1, 1], [Math.cos(a) * 0.306, 0.38 + Math.sin(a) * 0.170, z], m.antiqueBrass, undefined, 8); }
+    }
+    if (z !== 0) { // flank molded brass clasp buckles on the room-facing (-X) side
+      beveledBox(trunk, 0.022, 0.072, 0.048, [-0.304, 0.375, z], m.antiqueBrass, null, 0.003);
+      beveledBox(trunk, 0.012, 0.032, 0.028, [-0.315, 0.365, z], m.darkBronze, null, 0.002);
+    }
+  }
+  // Center lock escutcheon, hinged brass clasp hasp, staple & heavy brass body banding.
+  beveledBox(trunk, 0.024, 0.11, 0.095, [-0.300, 0.345, 0], m.antiqueBrass, null, 0.004);
+  beveledBox(trunk, 0.018, 0.088, 0.044, [-0.312, 0.372, 0], m.antiqueBrass, [0, 0, -0.08], 0.003);
+  box(trunk, 0.006, 0.022, 0.008, [-0.315, 0.328, 0], m.darkVoid);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0.06, 0.36]) {
+    beveledBox(trunk, 0.056, 0.044, 0.056, [sx * 0.270, y, sz * 0.490], m.antiqueBrass, null, 0.003);
+  }
+  for (const sz of [-1, 1]) {
+    beveledBox(trunk, 0.14, 0.04, 0.016, [0, 0.28, sz * 0.514], m.wroughtIron, null, 0.003);
+    const bail = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.006, 6, 18, Math.PI), m.wroughtIron);
+    bail.position.set(0, 0.265, sz * 0.526); bail.rotation.set(sz * 0.25, 0, Math.PI); trunk.add(bail);
+  }
+  // A settle to sit out the night on, grounded cleanly at y = 0, and a rug worn thin before the fire.
   const settle = group(g, 'Settle', [-11.05, 0, -5.22]);
-  box(settle, 1.30, 0.05, 0.46, [0, 0.45, 0.04], m.agedOak); box(settle, 1.24, 0.40, 0.40, [0, 0.22, 0.03], m.darkWood);
-  box(settle, 1.30, 0.95, 0.04, [0, 0.95, -0.19], m.agedOak);
-  for (const s of [-1, 1]) box(settle, 0.045, 1.10, 0.48, [s * 0.64, 0.55, 0.02], m.agedOak);
-  box(settle, 1.10, 0.07, 0.40, [0, 0.505, 0.05], m.oxbloodLeather);
+  beveledBox(settle, 1.30, 0.05, 0.46, [0, 0.45, 0.04], m.agedOak, null, 0.009);
+  beveledBox(settle, 1.24, 0.425, 0.40, [0, 0.2125, 0.03], m.darkWood, null, 0.006);
+  beveledBox(settle, 1.30, 0.95, 0.04, [0, 0.95, -0.19], m.agedOak, null, 0.007);
+  beveledBox(settle, 1.34, 0.05, 0.08, [0, 1.43, -0.19], m.darkWood, null, 0.009);
+  for (const s of [-1, 1]) {
+    beveledBox(settle, 0.048, 1.10, 0.48, [s * 0.64, 0.55, 0.02], m.agedOak, null, 0.007);
+    beveledBox(settle, 0.068, 0.036, 0.51, [s * 0.64, 1.11, 0.02], m.darkWood, null, 0.008);
+  }
+  beveledBox(settle, 1.10, 0.072, 0.40, [0, 0.506, 0.05], m.oxbloodLeather, null, 0.016);
   flat(g, m.persianRug, [-10.95, -8.75], [-4.05, -2.55], 0.012, true, 2.2);
   return { ledger: L, seal, trunk, keys, settle };
 }
@@ -537,26 +660,68 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms, garden) {
 
   // Bench under the north wall, west of where the garden door comes in, with its lantern and the tools as they were put down.
   const bench = group(g, 'MasonsBench', [-12.24, 0, -11.0]);
-  box(bench, 2.20, 0.10, 0.76, [0, 0.85, 0], m.agedOak, null, 0.7);
-  for (const sx of [-0.97, 0, 0.97]) for (const sz of [-0.28, 0.28]) box(bench, 0.12, 0.80, 0.12, [sx, 0.40, sz], m.darkWood);
-  box(bench, 2.0, 0.05, 0.55, [0, 0.22, 0], m.darkWood);
+  beveledBox(bench, 2.20, 0.10, 0.76, [0, 0.85, 0], m.agedOak, null, 0.014, 0.7);
+  for (const sx of [-0.97, 0, 0.97]) for (const sz of [-0.28, 0.28]) {
+    beveledBox(bench, 0.12, 0.80, 0.12, [sx, 0.40, sz], m.darkWood, null, 0.009);
+    beveledBox(bench, 0.145, 0.045, 0.145, [sx, 0.0225, sz], m.darkWood, null, 0.006);
+  }
+  for (const sz of [-0.28, 0.28]) beveledBox(bench, 1.94, 0.08, 0.055, [0, 0.76, sz], m.darkWood, null, 0.006);
+  beveledBox(bench, 2.0, 0.05, 0.55, [0, 0.22, 0], m.darkWood, null, 0.008);
+  // Wooden front face vise with iron spindle screw and tommy bar on the west front edge.
+  beveledBox(bench, 0.34, 0.14, 0.055, [-0.74, 0.81, 0.408], m.darkWood, null, 0.008);
+  cyl(bench, 0.016, 0.016, 0.09, [-0.74, 0.81, 0.445], m.wroughtIron, [Math.PI / 2, 0, 0], 10);
+  cyl(bench, 0.028, 0.028, 0.032, [-0.74, 0.81, 0.478], m.wroughtIron, [Math.PI / 2, 0, 0], 12);
+  cyl(bench, 0.008, 0.008, 0.24, [-0.74, 0.81, 0.478], m.agedOak, [0, 0, 0.42], 10);
   const lamp = spec.zone_f_lights.bench_lantern.pos, s = 1.25;
   const lantern = buildLantern(m, sharedUniforms, true);
   lantern.scale.setScalar(s); lantern.position.set(lamp[0], lamp[1] - LANTERN_FLAME_Y * s, lamp[2]);
   g.add(lantern);
-  [[-0.95, 0.10, 0.4], [-0.80, 0.14, 0.2], [-0.62, 0.08, -0.1], [0.36, 0.20, 0.9]].forEach(([x, z, r], i) => { // chisels
-    const c = group(bench, 'Chisel', [x, 0.908, z], r);
-    cyl(c, 0.006, 0.007, 0.15, [0, 0.004, 0.05], m.wroughtIron, [Math.PI / 2, 0, 0], 8);
-    cyl(c, 0.011, 0.014, 0.09, [0, 0.006, -0.06], m.agedOak, [Math.PI / 2, 0, 0], 12);
-    box(c, 0.012 + i * 0.003, 0.004, 0.03, [0, 0.003, 0.135], m.wroughtIron);
+  // Forged octagonal chisels with turned oak handles, brass ferrules, and beveled flared blades resting flush on y = 0.900.
+  const chiselHandle = [[0, 0], [0.009, 0], [0.011, 0.014], [0.014, 0.044], [0.0135, 0.072], [0.010, 0.092], [0.0085, 0.098], [0, 0.098]];
+  [[-0.95, 0.10, 0.4], [-0.80, 0.14, 0.2], [-0.62, 0.08, -0.1], [0.36, 0.20, 0.9]].forEach(([x, z, r], i) => {
+    const c = group(bench, 'Chisel', [x, 0.900, z], r);
+    const bladeW = 0.015 + i * 0.004;
+    const hMesh = lathe(c, chiselHandle, [0, 0.014, -0.11], m.agedOak, 14); hMesh.rotation.x = Math.PI / 2;
+    cyl(c, 0.0098, 0.0102, 0.014, [0, 0.014, -0.014], m.antiqueBrass, [Math.PI / 2, 0, 0], 14);
+    cyl(c, 0.0092, 0.0092, 0.008, [0, 0.014, -0.113], m.wroughtIron, [Math.PI / 2, 0, 0], 12);
+    cyl(c, 0.0062, 0.0068, 0.125, [0, 0.014, 0.055], m.wroughtIron, [Math.PI / 2, 0, 0], 8);
+    const ws = new THREE.Shape();
+    ws.moveTo(-0.006, 0); ws.lineTo(0.006, 0); ws.lineTo(bladeW / 2, 0.036); ws.lineTo(-bladeW / 2, 0.036); ws.closePath();
+    const wGeo = new THREE.ExtrudeGeometry(ws, { depth: 0.0038, bevelEnabled: true, bevelSize: 0.0014, bevelThickness: 0.0014, bevelSegments: 1 });
+    wGeo.rotateX(Math.PI / 2); wGeo.translate(0, 0.0155, 0.112); wGeo.computeVertexNormals();
+    c.add(new THREE.Mesh(projectBoxUV(wGeo, bladeW, 0.006, 0.04, 2.0), m.wroughtIron));
   });
-  const mal = group(bench, 'Mallet', [0.10, 0.95, 0.02], 0.7);
-  cyl(mal, 0.052, 0.045, 0.13, [0, 0, 0], m.agedOak, [Math.PI / 2, 0, 0], 20); cyl(mal, 0.012, 0.014, 0.20, [0, 0, 0.16], m.darkWood, [Math.PI / 2, 0, 0], 12);
+  // Classical turned beechwood mason's round mallet resting solidly on y = 0.900 (handle butt angled onto slab).
+  const mal = group(bench, 'Mallet', [0.10, 0.900, 0.02], 0.7);
+  const malHead = lathe(mal, [[0, 0], [0.038, 0], [0.044, 0.012], [0.050, 0.042], [0.048, 0.088], [0.041, 0.118], [0.032, 0.132], [0, 0.136]], [0, 0.050, -0.068], m.agedOak, 22);
+  malHead.rotation.x = Math.PI / 2;
+  const malRing = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.0038, 6, 22), m.antiqueBrass);
+  malRing.position.set(0, 0.050, 0.018); mal.add(malRing);
+  const malStick = lathe(mal, [[0, 0], [0.013, 0], [0.015, 0.04], [0.013, 0.12], [0.016, 0.195], [0.012, 0.215], [0, 0.218]], [0, 0.048, 0.056], m.darkWood, 14);
+  malStick.rotation.x = Math.PI / 2 + 0.148;
   hareBust(bench, m.plasterCast, 1.0).position.set(0.95, 0.90, -0.16);
 
+  // Scattered limestone/marble chips around the shortened bench footprint (strictly west of portal_fh x = -11.0).
+  const chipGeo = new THREE.DodecahedronGeometry(0.028, 0);
+  const chipGeo2 = new THREE.OctahedronGeometry(0.022, 0);
+  for (let i = 0; i < 34; i++) {
+    const h1 = Math.sin(i * 12.9898 + 1.3) * 43758.5453, u1 = h1 - Math.floor(h1);
+    const h2 = Math.sin(i * 78.233 + 4.1) * 24634.6345, u2 = h2 - Math.floor(h2);
+    const h3 = Math.sin(i * 39.425 + 7.7) * 19381.231, u3 = h3 - Math.floor(h3);
+    const nearBlock = i >= 24;
+    const cx_ = nearBlock ? -12.35 + (u1 - 0.5) * 1.15 : -13.18 + u1 * 1.92; // max -11.26, clear of portal_fh
+    const cz_ = nearBlock ? -6.72 + (u2 - 0.5) * 1.15 : -10.56 + u2 * 0.72;
+    const sx = 0.65 + u3 * 1.15, sy = 0.26 + (1 - u3) * 0.34, sz = 0.60 + u1 * 0.95;
+    const cm = new THREE.Mesh(i % 2 ? chipGeo : chipGeo2, i % 3 === 0 ? m.plasterCast : m.carvedLimestone);
+    cm.scale.set(sx, sy, sz);
+    cm.position.set(cx_, (i % 2 ? 0.028 : 0.022) * sy * 0.58, cz_);
+    cm.rotation.set(u2 * 0.4, u3 * Math.PI * 2, u1 * 0.4);
+    g.add(cm);
+  }
+
   // Four plaster shelves along the west wall. The third holds the mould.
-  for (const y of SHELF_Y) box(g, 0.40, 0.035, 2.50, [SHELF_X, y - 0.0175, -9.15], m.agedOak, null, 0.7);
-  for (const z of [-10.38, -9.15, -7.92]) box(g, 0.40, 2.05, 0.05, [SHELF_X, 1.025, z], m.darkWood);
+  for (const y of SHELF_Y) beveledBox(g, 0.40, 0.035, 2.50, [SHELF_X, y - 0.0175, -9.15], m.agedOak, null, 0.006, 0.7);
+  for (const z of [-10.38, -9.15, -7.92]) beveledBox(g, 0.40, 2.05, 0.05, [SHELF_X, 1.025, z], m.darkWood, null, 0.006);
   const put = (y, z, r, make) => { const q = group(g, 'Cast', [SHELF_X, SHELF_Y[y], z], r); make(q); return q; };
   const pc = m.plasterCast;
   const head = (q) => { ball(q, 0.085, [0.82, 1.12, 0.95], [0, 0.20, 0], pc); ball(q, 0.035, [0.6, 0.9, 1], [0, 0.19, 0.075], pc); cyl(q, 0.045, 0.062, 0.12, [0, 0.07, -0.01], pc); box(q, 0.17, 0.025, 0.14, [0, 0.0125, 0], pc); };
@@ -565,35 +730,40 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms, garden) {
   put(3, -10.0, 1.4, head); put(3, -9.6, 1.7, (q) => hareBust(q, pc, 0.85)); put(3, -8.7, 1.5, head); put(3, -8.25, 1.2, slab(0.30, 0.34));
   put(2, -10.05, 1.6, slab(0.32, 0.26)); put(2, -9.55, 1.5, hand); put(2, -8.18, 1.8, hand);
   put(1, -10.0, 1.5, (q) => hareBust(q, pc, 1.1)); put(1, -9.5, 1.3, head); put(1, -8.7, 1.6, head); put(1, -8.2, 1.5, (q) => hareBust(q, pc, 0.8));
-  put(0, -9.8, 0, (q) => box(q, 0.30, 0.22, 0.44, [0, 0.11, 0], m.cloisterStone)); put(0, -8.6, 0.1, (q) => box(q, 0.28, 0.16, 0.60, [0, 0.08, 0], m.cloisterStone));
+  put(0, -9.8, 0, (q) => beveledBox(q, 0.30, 0.22, 0.44, [0, 0.11, 0], m.cloisterStone, null, 0.010)); put(0, -8.6, 0.1, (q) => beveledBox(q, 0.28, 0.16, 0.60, [0, 0.08, 0], m.cloisterStone, null, 0.010));
   const mold = buildMold(g, m);
 
   // The drafting trestle and the blackened slate propped on it, facing west.
   const tr = group(g, 'DraftingTrestle', [-9.0, 0, -8.20]);
-  box(tr, 0.70, 0.045, 1.42, [0, 0.8375, 0], m.agedOak, null, 0.7);
+  beveledBox(tr, 0.70, 0.045, 1.42, [0, 0.8375, 0], m.agedOak, null, 0.009, 0.7);
   for (const z of [-0.55, 0.55]) for (const sx of [-1, 1]) box(tr, 0.055, 0.86, 0.055, [sx * 0.19, 0.41, z], m.darkWood, [0, 0, sx * 0.20]);
   for (const z of [-0.55, 0.55]) box(tr, 0.52, 0.05, 0.04, [0, 0.40, z], m.darkWood);
   const slate = group(g, 'BlueprintSlate', SLATE.pos, -Math.PI / 2);
-  box(slate, SLATE.w + 0.07, SLATE.h + 0.07, 0.022, [0, 0, -0.012], m.darkWood);
+  beveledBox(slate, SLATE.w + 0.07, SLATE.h + 0.07, 0.022, [0, 0, -0.012], m.darkWood, null, 0.005);
   const sf = new THREE.Mesh(new THREE.PlaneGeometry(SLATE.w, SLATE.h), m.sootSlate);
   sf.position.z = 0.0006;
   slate.add(sf);
   for (const sx of [-1, 1]) box(tr, 0.34, 0.03, 0.03, [0.17, 0.98, sx * 0.30], m.darkWood, [0, 0, -0.75]);
   box(tr, 0.05, 0.03, 1.0, [-0.03, 0.873, 0], m.darkWood);
 
-  // A block he never finished: a hare coming out of it as far as the shoulders.
+  // A block he never finished: a hare coming out of it on a classical turned limestone plinth (exact top y = 0.42).
   const block = group(g, 'UnfinishedBlock', [-12.35, 0, -6.72], 0.5);
-  box(block, 0.62, 0.42, 0.62, [0, 0.21, 0], m.agedOak); box(block, 0.46, 0.52, 0.44, [0, 0.68, 0], m.carvedLimestone);
+  beveledBox(block, 0.62, 0.075, 0.62, [0, 0.0375, 0], m.carvedLimestone, null, 0.012);
+  lathe(block, [[0, 0.072], [0.275, 0.072], [0.285, 0.095], [0.235, 0.13], [0.215, 0.16], [0.210, 0.28], [0.235, 0.315], [0.275, 0.345], [0.275, 0.365], [0, 0.365]], [0, 0, 0], m.carvedLimestone, 24);
+  beveledBox(block, 0.56, 0.060, 0.56, [0, 0.39, 0], m.carvedLimestone, null, 0.010);
+  beveledBox(block, 0.46, 0.52, 0.44, [0, 0.68, 0], m.carvedLimestone, null, 0.016);
   const emerging = hareBust(block, m.carvedLimestone, 1.75); emerging.position.set(0, 0.86, 0.03);
-  for (const [x, z, w, hh, r] of [[-8.15, -6.35, 0.62, 0.42, 0.1], [-8.05, -6.95, 0.50, 0.30, -0.2], [-8.12, -6.42, 0.44, 0.30, 0.5]]) {
-    box(g, w, hh, w * 0.82, [x, (w === 0.44 ? 0.42 : 0) + hh / 2, z], w === 0.50 ? m.cloisterStone : m.agedOak, [0, r, 0], 0.8);
+  for (const [x, z, w, hh, r] of [[-8.15, -6.35, 0.62, 0.42, 0.1], [-8.12, -6.42, 0.44, 0.30, 0.5]]) {
+    beveledBox(g, w, hh, w * 0.82, [x, (w === 0.44 ? 0.42 : 0) + hh / 2, z], m.agedOak, [0, r, 0], 0.010, 0.8);
   }
+  // Turned limestone drum plinth blank resting beside the east wall crates.
+  lathe(g, [[0, 0], [0.24, 0], [0.24, 0.055], [0.195, 0.085], [0.185, 0.24], [0.22, 0.275], [0.22, 0.30], [0, 0.30]], [-8.05, 0, -6.95], m.cloisterStone, 20);
 
   // The clerestory light: a shuttered slot high in the west wall, and the crack in it.
   const moon = spec.zone_f_lights.moon_slit, slot = group(g, 'Clerestory', [x0, moon.pos[1], moon.pos[2]], Math.PI / 2);
   box(slot, 0.92, 1.24, 0.05, [0, 0, 0.005], m.darkWood);
   for (const e of [-1, 1]) { box(slot, 0.36, 1.06, 0.03, [e * 0.215, 0, 0.035], m.agedOak, null, 0.8); box(slot, 0.34, 0.05, 0.012, [e * 0.215, 0.3, 0.055], m.wroughtIron); box(slot, 0.34, 0.05, 0.012, [e * 0.215, -0.3, 0.055], m.wroughtIron); }
-  box(slot, 1.06, 0.07, 0.16, [0, -0.66, 0.06], m.carvedLimestone);
+  beveledBox(slot, 1.06, 0.07, 0.16, [0, -0.66, 0.06], m.carvedLimestone, null, 0.012);
   const crack = new THREE.Shape([[-0.012, -0.46], [0.022, -0.40], [0.014, -0.18], [0.046, 0.02], [0.030, 0.22], [0.040, 0.46], [0.006, 0.42], [-0.010, 0.20], [-0.034, 0.03], [-0.020, -0.20]].map(([x, y]) => new THREE.Vector2(x, y)));
   const sky = new THREE.Mesh(new THREE.ShapeGeometry(crack), m.moonSky);
   sky.position.z = 0.0515;

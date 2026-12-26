@@ -145,8 +145,10 @@ async function loadHalfFloatMap(url, w, h) {
   return tex;
 }
 
-// `height` is only read by the two raw shaders (ormolu, beeswax). Loading it for all 18 sets cost 13 MB for nothing.
-function loadTextureSet(loader, maxAniso, name, { repeat = true, height = false } = {}) {
+// `height` is only read by ormolu/beeswax/brass/bronze. Loading it for all 18 sets cost 13 MB for nothing.
+function loadTextureSet(loader, maxAniso, name, { repeat = true, height = false } = {}, manifest = null) {
+  const entry = manifest?.materials?.[name];
+  const urlFor = (key, fallback) => (entry?.[key] ? `./${entry[key].replace(/^\.?\//, '')}` : fallback);
   const load = (path) => {
     const t = loader.load(path);
     t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
@@ -156,11 +158,11 @@ function loadTextureSet(loader, maxAniso, name, { repeat = true, height = false 
     return t;
   };
   return {
-    albedo: load(`./textures/albedo/${name}.jpg`),
-    normal: load(`./textures/normal/${name}_normal.png`),
-    roughness: load(`./textures/roughness/${name}_roughness.png`),
-    ao: load(`./textures/ao/${name}_ao.png`),
-    ...(height ? { height: load(`./textures/height/${name}_height.png`) } : {}),
+    albedo: load(urlFor('albedo', `./textures/albedo/${name}.jpg`)),
+    normal: load(urlFor('normal', `./textures/normal/${name}_normal.png`)),
+    roughness: load(urlFor('roughness', `./textures/roughness/${name}_roughness.png`)),
+    ao: load(urlFor('ao', `./textures/ao/${name}_ao.png`)),
+    ...(height ? { height: load(urlFor('height', `./textures/height/${name}_height.png`)) } : {}),
   };
 }
 
@@ -259,9 +261,10 @@ async function init() {
   console.log('[Engine] WebGL2 extensions:', { hasColorFloat });
 
   setStatus('Loading Shared Scene Spec & C++20 4-Bounce Multi-Room GI Volumes...');
-  const [spec, floorCausticAo] = await Promise.all([
+  const [spec, floorCausticAo, texManifest] = await Promise.all([
     fetch('./data/scene_spec.json').then((r) => r.json()),
     loadHalfFloatMap('./data/floor_caustic_ao.bin', 256, 384),
+    fetch('./textures/material_manifest.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   const portals = createPortals(spec);
   const gi = createGiStream(spec);
@@ -275,24 +278,25 @@ async function init() {
   loadMgr.onLoad = () => resolveTextures();
   const texLoader = new THREE.TextureLoader(loadMgr);
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const texDiamond = loadTextureSet(texLoader, maxAniso, 'diamond_stone_floor');
-  const texFresco = loadTextureSet(texLoader, maxAniso, 'baroque_fresco_wall');
-  const texVault = loadTextureSet(texLoader, maxAniso, 'fresco_vault_ceiling');
-  const texRubble = loadTextureSet(texLoader, maxAniso, 'aged_stucco_rubble');
-  const texOrmolu = loadTextureSet(texLoader, maxAniso, 'baroque_ormolu_texture', { height: true });
-  const texBeeswax = loadTextureSet(texLoader, maxAniso, 'melted_beeswax_texture', { height: true });
-  const texWalnut = loadTextureSet(texLoader, maxAniso, 'dark_walnut_boiserie');
-  const texHardwood = loadTextureSet(texLoader, maxAniso, 'aged_hardwood_planks');
-  const texBooks = loadTextureSet(texLoader, maxAniso, 'antique_bookshelf_spines');
-  const texRug = loadTextureSet(texLoader, maxAniso, 'persian_rug_crimson');
-  const texBrass = loadTextureSet(texLoader, maxAniso, 'patinated_antique_brass', { height: true });
-  const texPortrait = loadTextureSet(texLoader, maxAniso, 'parlor_oil_portrait', { repeat: false });
-  const texLimestone = loadTextureSet(texLoader, maxAniso, 'carved_limestone_ashlar');
-  const texLeather = loadTextureSet(texLoader, maxAniso, 'tufted_oxblood_leather');
-  const texVelvet = loadTextureSet(texLoader, maxAniso, 'champagne_velvet_fabric');
-  const texBronze = loadTextureSet(texLoader, maxAniso, 'patinated_dark_bronze', { height: true });
-  const texDamask = loadTextureSet(texLoader, maxAniso, 'vintage_damask_green');
-  const texPalm = loadTextureSet(texLoader, maxAniso, 'kentia_palm_frond');
+  const loadTex = (name, opts) => loadTextureSet(texLoader, maxAniso, name, opts, texManifest);
+  const texDiamond = loadTex('diamond_stone_floor');
+  const texFresco = loadTex('baroque_fresco_wall');
+  const texVault = loadTex('fresco_vault_ceiling');
+  const texRubble = loadTex('aged_stucco_rubble');
+  const texOrmolu = loadTex('baroque_ormolu_texture', { height: true });
+  const texBeeswax = loadTex('melted_beeswax_texture', { height: true });
+  const texWalnut = loadTex('dark_walnut_boiserie');
+  const texHardwood = loadTex('aged_hardwood_planks');
+  const texBooks = loadTex('antique_bookshelf_spines');
+  const texRug = loadTex('persian_rug_crimson');
+  const texBrass = loadTex('patinated_antique_brass', { height: true });
+  const texPortrait = loadTex('parlor_oil_portrait', { repeat: false });
+  const texLimestone = loadTex('carved_limestone_ashlar');
+  const texLeather = loadTex('tufted_oxblood_leather');
+  const texVelvet = loadTex('champagne_velvet_fabric');
+  const texBronze = loadTex('patinated_dark_bronze', { height: true });
+  const texDamask = loadTex('vintage_damask_green');
+  const texPalm = loadTex('kentia_palm_frond');
   await texturesReady;
 
   // Representative 32 Zone A chandelier candles (base values + per-candle flicker phase)
@@ -512,6 +516,8 @@ async function init() {
       ...texWalnut,
       normalStrength: 1.25,
       roughScale: 0.72,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.16,
       tint: 0x68422a,
     }),
     sageDamask: createManorSurfaceMaterial(sharedUniforms, {
@@ -545,6 +551,8 @@ async function init() {
       reveal: makeRevealTexture(), // numerals only the torch's raking beam shows
       normalStrength: 0.55,
       roughScale: 0.60,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.22,
       tint: 0xe2d2be,
     }),
     carvedLimestone: createManorSurfaceMaterial(sharedUniforms, {
@@ -859,6 +867,9 @@ async function init() {
   let tension = 0, hpNorm = 1; // fed by the AI later; drives breathing and the heartbeat layer
   let simTime = 0;
   let renderEnabled = true;
+  let examineBackdropReady = false;
+  let lastBackdropPass = -1;
+  let wasExamining = false;
   let stanceKey = 'walk', surfaceNow = 'stone', roomNow = null, targetSpeedNow = 0;
   let lastAction = null;
   const actionHandlers = {};
@@ -1132,6 +1143,7 @@ async function init() {
   window.addEventListener('blur', () => { keys.clear(); ctrlHeld = false; aimHeld = false; });
 
   window.addEventListener('resize', () => {
+    examineBackdropReady = false;
     width = window.innerWidth;
     height = window.innerHeight;
     renderer.setSize(width, height);
@@ -1530,6 +1542,14 @@ async function init() {
   const nav = createNav({ portals, walkMap });
   const bodyProxies = new Map();
   const proxyGeo = new THREE.SphereGeometry(1, 12, 8);
+  const proxyCap = 64;
+  const proxyInst = new THREE.InstancedMesh(proxyGeo, shadowDepthMat, proxyCap);
+  proxyInst.frustumCulled = false;
+  proxyInst.count = 0;
+  proxyInst.visible = false;
+  proxyInst.userData.regions = [0, -1]; // two entries keep it out of the room lights' maps, which are drawn once and kept
+  handShadowScene.add(proxyInst);
+  const _proxyMat = new THREE.Matrix4();
   enemies = createEnemies({
     scene: opaqueScene, materials, sharedUniforms, full: fullCampaign,
     assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms }) : null]))),
@@ -1541,17 +1561,8 @@ async function init() {
       defeat.flash(hp);
       if (hp <= 0) defeat.fall();
     },
-    addShadow: (shadow, room) => {
-      const parts = shadow.parts.map(() => {
-        const m = new THREE.Mesh(proxyGeo, shadowDepthMat);
-        m.matrixAutoUpdate = false; m.frustumCulled = false;
-        m.userData.regions = [0, -1]; // two entries keep it out of the room lights' maps, which are drawn once and kept
-        handShadowScene.add(m);
-        return m;
-      });
-      bodyProxies.set(shadow, { parts, room });
-    },
-    removeShadow: (shadow) => { for (const m of bodyProxies.get(shadow)?.parts ?? []) handShadowScene.remove(m); bodyProxies.delete(shadow); },
+    addShadow: (shadow, room) => { bodyProxies.set(shadow, room); },
+    removeShadow: (shadow) => { bodyProxies.delete(shadow); },
   });
   const calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
   /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
@@ -2280,150 +2291,166 @@ async function init() {
     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH
     // =========================================================================
 
+    const isExamining = interact.isExamining();
+    if (isExamining && !wasExamining) examineBackdropReady = false;
+    wasExamining = isExamining;
+
     if (!renderEnabled) { frameCalls = frameTris = 0; return; } // test hook: simulate without drawing (software GL is slow)
 
     // PASS 0 (when active): Dynamic Handheld Candle Spot Shadow into Atlas Right Half
     let passCalls = 0;
     let passTris = 0;
-    // Only what can be seen from here is drawn. Things picked up or put down are looked at again now and then.
-    if (cullStale > 0 || ++cullAge > 20) { culler.apply(); placeLightPools(); cullStale--; cullAge = 0; }
-    bakeKeyLight(REGION[portals.room()]);
-    if (relightAt.length && simTime > Math.min(...relightAt)) { relightAt.splice(relightAt.indexOf(Math.min(...relightAt)), 1); roomCubes.invalidateRoom(); }
-    if (reflections) roomCubes.update(dt, portals.room(), opaqueScene, notReflected);
     const accumInfo = () => {
       passCalls += renderer.info.render.calls;
       passTris += renderer.info.render.triangles;
     };
+    const skipRoomForExamine = isExamining && examineBackdropReady && debugPass === lastBackdropPass;
+    if (!skipRoomForExamine) {
+      // Only what can be seen from here is drawn. Things picked up or put down are looked at again now and then.
+      if (cullStale > 0 || ++cullAge > 20) { culler.apply(); placeLightPools(); cullStale--; cullAge = 0; }
+      bakeKeyLight(REGION[portals.room()]);
+      if (relightAt.length && simTime > Math.min(...relightAt)) { relightAt.splice(relightAt.indexOf(Math.min(...relightAt)), 1); roomCubes.invalidateRoom(); }
+      if (reflections) roomCubes.update(dt, portals.room(), opaqueScene, notReflected);
 
-    if (sharedUniforms.uHandEnabled.value > 0.5 && shadowsEnabled) {
-      handShadowCam.position.copy(handFlamePos);
-      handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
-      handShadowCam.lookAt(
-        handFlamePos.x + handCamDir.x,
-        handFlamePos.y + handCamDir.y,
-        handFlamePos.z + handCamDir.z
-      );
-      handShadowCam.updateMatrixWorld(true);
-      // Casters in another room only matter when the flame is near the open doorway to it.
-      const lit = new Set([regionAt(handFlamePos.x, handFlamePos.z)]);
-      for (const p of portals.portals.values()) {
-        if (p.open < 0.02) continue;
-        const across = p.axis === 'x' ? handFlamePos.x : handFlamePos.z, along = p.axis === 'x' ? handFlamePos.z : handFlamePos.x;
-        if (Math.abs(across - p.wall) < 1.6 && along > p.lo - 1.2 && along < p.hi + 1.2) for (const id of p.rooms) lit.add(REGION[id]);
+      if (sharedUniforms.uHandEnabled.value > 0.5 && shadowsEnabled) {
+        handShadowCam.position.copy(handFlamePos);
+        handShadowCam.up.set(0, Math.abs(handCamDir.y) > 0.95 ? 0 : 1, Math.abs(handCamDir.y) > 0.95 ? 1 : 0);
+        handShadowCam.lookAt(
+          handFlamePos.x + handCamDir.x,
+          handFlamePos.y + handCamDir.y,
+          handFlamePos.z + handCamDir.z
+        );
+        handShadowCam.updateMatrixWorld(true);
+        // Casters in another room only matter when the flame is near the open doorway to it.
+        const lit = new Set([regionAt(handFlamePos.x, handFlamePos.z)]);
+        for (const p of portals.portals.values()) {
+          if (p.open < 0.02) continue;
+          const across = p.axis === 'x' ? handFlamePos.x : handFlamePos.z, along = p.axis === 'x' ? handFlamePos.z : handFlamePos.x;
+          if (Math.abs(across - p.wall) < 1.6 && along > p.lo - 1.2 && along < p.hi + 1.2) for (const id of p.rooms) lit.add(REGION[id]);
+        }
+        let proxyCount = 0;
+        for (const [shadow, room] of bodyProxies) {
+          if (!lit.has(REGION[room()])) continue;
+          for (let i = 0; i < shadow.parts.length && proxyCount < proxyCap; i++) {
+            shadow.pose(i, _proxyMat);
+            proxyInst.setMatrixAt(proxyCount++, _proxyMat);
+          }
+        }
+        proxyInst.count = proxyCount;
+        if (proxyCount > 0) proxyInst.instanceMatrix.needsUpdate = true;
+        for (const m of handShadowScene.children) m.visible = m === proxyInst ? proxyCount > 0 : m.userData.regions.some((q) => lit.has(q));
+        for (const [proxy, leaf] of doorProxies) if (proxy.visible) { proxy.matrix.copy(leaf.matrixWorld); proxy.matrixWorldNeedsUpdate = true; }
+        renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value, handShadowScene);
+        accumInfo();
       }
-      for (const [shadow, { parts, room }] of bodyProxies) {
-        const region = REGION[room()];
-        parts.forEach((m, i) => { m.userData.regions[0] = region; shadow.pose(i, m.matrix); m.matrixWorldNeedsUpdate = true; });
-      }
-      for (const m of handShadowScene.children) m.visible = m.userData.regions.some((q) => lit.has(q));
-      for (const [proxy, leaf] of doorProxies) if (proxy.visible) { proxy.matrix.copy(leaf.matrixWorld); proxy.matrixWorldNeedsUpdate = true; }
-      renderSpotShadowHalf(1, handShadowCam, handFlamePos, 12.0, sharedUniforms.uHandShadowMat.value, handShadowScene);
-      accumInfo();
-    }
 
-    // PASS 1 & 2: Render Opaque Room, Contact Shadow Blobs & Flames into opaqueHDR
-    renderer.setRenderTarget(opaqueHDR);
-    renderer.setClearColor(0x000000, 1);
-    renderer.clear(true, true, false);
-    renderer.render(opaqueScene, camera); accumInfo();
-    if (contactEnabled && debugPass < 4) {
-      renderer.render(contactShadowScene, camera); accumInfo();
-    }
-    if (debugPass === 0 || debugPass === 1 || debugPass === 3) {
-      renderer.render(flameScene, camera); accumInfo();
-    }
-
-    // PASS 3A: Grab opaqueHDR -> refractionRT so cut lead crystals refract real room + flames behind them!
-    blitMat.uniforms.uTex.value = opaqueHDR.texture;
-    postMesh.material = blitMat;
-    renderer.setRenderTarget(refractionRT);
-    renderer.render(postScene, postCam); accumInfo();
-
-    // PASS 3B: Render ~1,600+ Transparent Refractive Lead-Crystal Pendeloques & Bead Swags into opaqueHDR
-    renderer.setRenderTarget(opaqueHDR);
-    renderer.render(crystalScene, camera); accumInfo();
-
-    // PASS 4A: Render Illuminated Floating Dust Motes into opaqueHDR
-    if (debugPass === 0) {
-      renderer.render(motesScene, camera); accumInfo();
-    }
-
-    // PASS 4A-post: Half-Res Screen-Space GTAO + 2-Pass Depth-Aware Bilateral Blur
-    if ((aoEnabled && debugPass === 0) || debugPass === 9) {
-      gtaoMat.uniforms.uProjMatrix.value.copy(camera.projectionMatrix);
-      gtaoMat.uniforms.uInvProjMatrix.value.copy(camera.projectionMatrixInverse);
-      postMesh.material = gtaoMat;
-      renderer.setRenderTarget(ssaoRT);
-      renderer.render(postScene, postCam); accumInfo();
-
-      gtaoBlurMat.uniforms.uTex.value = ssaoRT.texture;
-      gtaoBlurMat.uniforms.uDirection.value.set(1 / ssaoRT.width, 0);
-      postMesh.material = gtaoBlurMat;
-      renderer.setRenderTarget(ssaoBlurRT);
-      renderer.render(postScene, postCam); accumInfo();
-
-      gtaoBlurMat.uniforms.uTex.value = ssaoBlurRT.texture;
-      gtaoBlurMat.uniforms.uDirection.value.set(0, 1 / ssaoRT.height);
-      postMesh.material = gtaoBlurMat;
-      renderer.setRenderTarget(ssaoRT);
-      renderer.render(postScene, postCam); accumInfo();
-    }
-
-    // PASS 4B: Half-Res Raymarched Volumetric Dusty Air Scattering
-    volMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
-    volMat.uniforms.uInvView.value.copy(camera.matrixWorld);
-    postMesh.material = volMat;
-    renderer.setRenderTarget(volumetricRT);
-    renderer.render(postScene, postCam); accumInfo();
-
-    const outlineMask = interact.renderMask(dt); // reads the room's depth, which the next pass clears
-
-    // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
-    // nothing in the room can cut into the hand. The AO and dust that were worked out for the wall behind are masked off.
-    if (held || rig.left.root.visible || testMixer) {
-      poseViewmodelCam();
+      // PASS 1 & 2: Render Opaque Room, Contact Shadow Blobs & Flames into opaqueHDR
       renderer.setRenderTarget(opaqueHDR);
-      renderer.clearDepth();
-      viewmodelCam.layers.enable(1); // flames and muzzle flash are drawn, but do not mask anything
-      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
-      viewmodelCam.layers.disable(1);
-      viewmodelScene.overrideMaterial = vmWhite;
-      renderer.setRenderTarget(ssaoRT);
-      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
-      viewmodelScene.overrideMaterial = vmBlack;
-      renderer.setRenderTarget(volumetricRT);
-      renderer.render(viewmodelScene, viewmodelCam); accumInfo();
-      if (outlineMask) {
-        renderer.setRenderTarget(outlineMask);
-        renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear(true, true, false);
+      renderer.render(opaqueScene, camera); accumInfo();
+      if (contactEnabled && debugPass < 4) {
+        renderer.render(contactShadowScene, camera); accumInfo();
       }
-      viewmodelScene.overrideMaterial = null;
+      if (debugPass === 0 || debugPass === 1 || debugPass === 3) {
+        renderer.render(flameScene, camera); accumInfo();
+      }
+
+      // PASS 3A: Grab opaqueHDR -> refractionRT so cut lead crystals refract real room + flames behind them!
+      blitMat.uniforms.uTex.value = opaqueHDR.texture;
+      postMesh.material = blitMat;
+      renderer.setRenderTarget(refractionRT);
+      renderer.render(postScene, postCam); accumInfo();
+
+      // PASS 3B: Render ~1,600+ Transparent Refractive Lead-Crystal Pendeloques & Bead Swags into opaqueHDR
+      renderer.setRenderTarget(opaqueHDR);
+      renderer.render(crystalScene, camera); accumInfo();
+
+      // PASS 4A: Render Illuminated Floating Dust Motes into opaqueHDR
+      if (debugPass === 0) {
+        renderer.render(motesScene, camera); accumInfo();
+      }
+
+      // PASS 4A-post: Half-Res Screen-Space GTAO + 2-Pass Depth-Aware Bilateral Blur
+      if ((aoEnabled && debugPass === 0) || debugPass === 9) {
+        gtaoMat.uniforms.uProjMatrix.value.copy(camera.projectionMatrix);
+        gtaoMat.uniforms.uInvProjMatrix.value.copy(camera.projectionMatrixInverse);
+        postMesh.material = gtaoMat;
+        renderer.setRenderTarget(ssaoRT);
+        renderer.render(postScene, postCam); accumInfo();
+
+        gtaoBlurMat.uniforms.uTex.value = ssaoRT.texture;
+        gtaoBlurMat.uniforms.uDirection.value.set(1 / ssaoRT.width, 0);
+        postMesh.material = gtaoBlurMat;
+        renderer.setRenderTarget(ssaoBlurRT);
+        renderer.render(postScene, postCam); accumInfo();
+
+        gtaoBlurMat.uniforms.uTex.value = ssaoBlurRT.texture;
+        gtaoBlurMat.uniforms.uDirection.value.set(0, 1 / ssaoRT.height);
+        postMesh.material = gtaoBlurMat;
+        renderer.setRenderTarget(ssaoRT);
+        renderer.render(postScene, postCam); accumInfo();
+      }
+
+      // PASS 4B: Half-Res Raymarched Volumetric Dusty Air Scattering
+      volMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
+      volMat.uniforms.uInvView.value.copy(camera.matrixWorld);
+      postMesh.material = volMat;
+      renderer.setRenderTarget(volumetricRT);
+      renderer.render(postScene, postCam); accumInfo();
+
+      const outlineMask = interact.renderMask(dt); // reads the room's depth, which the next pass clears
+
+      // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
+      // nothing in the room can cut into the hand. The AO and dust that were worked out for the wall behind are masked off.
+      if (held || rig.left.root.visible || testMixer) {
+        poseViewmodelCam();
+        renderer.setRenderTarget(opaqueHDR);
+        renderer.clearDepth();
+        viewmodelCam.layers.enable(1); // flames and muzzle flash are drawn, but do not mask anything
+        renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+        viewmodelCam.layers.disable(1);
+        viewmodelScene.overrideMaterial = vmWhite;
+        renderer.setRenderTarget(ssaoRT);
+        renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+        viewmodelScene.overrideMaterial = vmBlack;
+        renderer.setRenderTarget(volumetricRT);
+        renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+        if (outlineMask) {
+          renderer.setRenderTarget(outlineMask);
+          renderer.render(viewmodelScene, viewmodelCam); accumInfo();
+        }
+        viewmodelScene.overrideMaterial = null;
+      }
+
+      // PASS 5: Dual-Kawase Multi-Mip HDR Bloom Pyramid
+      bloomExtractMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
+      postMesh.material = bloomExtractMat;
+      renderer.setRenderTarget(bloomA);
+      renderer.render(postScene, postCam); accumInfo();
+
+      kawaseMat.uniforms.uTex.value = bloomA.texture;
+      kawaseMat.uniforms.uTexelSize.value.set(1 / bloomA.width, 1 / bloomA.height);
+      kawaseMat.uniforms.uOffset.value = 1.6;
+      postMesh.material = kawaseMat;
+      renderer.setRenderTarget(bloomB);
+      renderer.render(postScene, postCam); accumInfo();
+
+      kawaseMat.uniforms.uTex.value = bloomB.texture;
+      kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
+      kawaseMat.uniforms.uOffset.value = 2.4;
+      renderer.setRenderTarget(bloomC);
+      renderer.render(postScene, postCam); accumInfo();
+
+      kawaseMat.uniforms.uTex.value = bloomB.texture;
+      kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
+      kawaseMat.uniforms.uOffset.value = 1.1;
+      renderer.setRenderTarget(bloomA);
+      renderer.render(postScene, postCam); accumInfo();
+
+      examineBackdropReady = true;
+      lastBackdropPass = debugPass;
     }
-
-    // PASS 5: Dual-Kawase Multi-Mip HDR Bloom Pyramid
-    bloomExtractMat.uniforms.uSceneHDR.value = opaqueHDR.texture;
-    postMesh.material = bloomExtractMat;
-    renderer.setRenderTarget(bloomA);
-    renderer.render(postScene, postCam); accumInfo();
-
-    kawaseMat.uniforms.uTex.value = bloomA.texture;
-    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomA.width, 1 / bloomA.height);
-    kawaseMat.uniforms.uOffset.value = 1.6;
-    postMesh.material = kawaseMat;
-    renderer.setRenderTarget(bloomB);
-    renderer.render(postScene, postCam); accumInfo();
-
-    kawaseMat.uniforms.uTex.value = bloomB.texture;
-    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
-    kawaseMat.uniforms.uOffset.value = 2.4;
-    renderer.setRenderTarget(bloomC);
-    renderer.render(postScene, postCam); accumInfo();
-
-    kawaseMat.uniforms.uTex.value = bloomB.texture;
-    kawaseMat.uniforms.uTexelSize.value.set(1 / bloomB.width, 1 / bloomB.height);
-    kawaseMat.uniforms.uOffset.value = 1.1;
-    renderer.setRenderTarget(bloomA);
-    renderer.render(postScene, postCam); accumInfo();
 
     // PASS 6: Final AgX Filmic Tone Mapping + 6-Point Crystal Diffraction Star + Optical Lens Grading
     postMesh.material = compositeMat;

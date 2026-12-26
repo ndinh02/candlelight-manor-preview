@@ -10,6 +10,7 @@
     "dev": "vite",
     "prebuild": "npm run copy-basis",
     "build": "vite build",
+    "postbuild": "python3 ../tools/optimize_dist_textures.py dist/textures",
     "preview": "vite preview"
   },
   "dependencies": {

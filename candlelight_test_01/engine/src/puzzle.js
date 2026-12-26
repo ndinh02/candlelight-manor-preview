@@ -44,7 +44,7 @@ function makeRules(actions) {
 }
 
 export function loadProgress(full = false) {
-  if (full) STORE = 'manor-progress-full';
+  STORE = full ? 'manor-progress-full' : 'manor-progress';
   const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100, introSeen: false, worldEvents: {}, portals: {}, wing2: {}, wing3: {}, ledger: null };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null');

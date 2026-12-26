@@ -1,4 +1,4 @@
-import { assemble, clipsFor, fromFile, mix, ramp, reel, sculptor, wrap } from './bodyKit.js';
+import { assemble, clipsFor, fromFile, mix, ramp, reel, sculptor, sharedVertexColorMaterial, wrap } from './bodyKit.js';
 
 /**
  * The vesper stalker, built from code (bible 02 §3.1): a starved penitent out of the choir, in a rain-dark damask robe and
@@ -14,8 +14,9 @@ const BONES = {
 };
 const at = (n) => BONES[n].slice(1);
 
-let shared = null;
-function bodyGeometry() {
+const geoCache = new WeakMap();
+function bodyGeometry(m) {
+  let shared = geoCache.get(m.vesperRobe);
   if (shared) return shared;
   const s = sculptor(), [ROBE, SKIN, VEIL, EYE] = [0, 1, 2, 3];
   const torso = (x, y) => (y < 1.18 ? mix('hips', 'spine', ramp(1.00, 1.18, y)) : y < 1.42 ? mix('spine', 'chest', ramp(1.20, 1.40, y)) : mix('chest', 'neck', ramp(1.55, 1.64, y)));
@@ -90,7 +91,12 @@ function bodyGeometry() {
   ], (x, y) => mix('chest', 'spine', ramp(1.36, 1.02, y)), { seg: 48, folds: 9, cap: false, flat: true, gap: 1.75 });
   // And a strip of it bound over the brow.
   s.tube(VEIL, [{ p: [0, 1.822, 0.066], rx: 0.069, rz: 0.090 }, { p: [0, 1.840, 0.066], rx: 0.072, rz: 0.093 }, { p: [0, 1.858, 0.064], rx: 0.064, rz: 0.086 }], 'head', { seg: 30, cap: false, flat: true });
-  shared = s.build();
+  shared = s.build([
+    [[ROBE, m.vesperRobe.color], [VEIL, m.vesperVeil.color]],
+    [[SKIN, null]],
+    [[EYE, null]],
+  ]);
+  geoCache.set(m.vesperRobe, shared);
   return shared;
 }
 
@@ -137,6 +143,7 @@ function makeClips() {
 export function buildVesper(m, sharedUniforms, assets) {
   const file = fromFile(assets?.vesper_stalker, 'vesper', { girth: 0.9 });
   if (file) return file;
-  const { root, bones } = assemble(BONES, bodyGeometry(), [m.vesperRobe, m.vesperSkin, m.vesperVeil, m.vesperEye], 'vesper_stalker');
+  const fabric = sharedVertexColorMaterial(m.vesperRobe, 'vesperRobe');
+  const { root, bones } = assemble(BONES, bodyGeometry(m), [fabric, m.vesperSkin, m.vesperEye], 'vesper_stalker');
   return wrap({ root, bone: (n) => bones[n], animations: makeClips(), prefix: 'vesper', girth: 0.9 });
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ball, box, cyl, flame, flat, group, lathe, wall } from './wing2Builder.js';
+import { ball, beveledBox, box, chamferedFrameGeo, cyl, flame, flat, group, lathe, wall } from './wing2Builder.js';
 import { batchStatic } from './batch.js';
 import { buildKentiaPalm } from './studyParlorBuilder.js';
 
@@ -361,9 +361,17 @@ function buildRotunda(g, fg, room, doors, spec, m) {
   const arch = (a, b, y0, rise) => { const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push([a[0] + (b[0] - a[0]) * t, y0 + Math.sin(t * PI) * rise, a[1] + (b[1] - a[1]) * t]); } tube(g, pts, 0.13, m.carvedLimestone, 22, 6); };
   for (const s of [-1, 1]) {
     arch([cx - px, cz + s * pz], [cx + px, cz + s * pz], 3.5, 1.45); arch([cx + s * px, cz - pz], [cx + s * px, cz + pz], 3.5, 1.45);
-    for (const t of [-1, 1]) { arch([cx + s * px, cz + t * pz], [s < 0 ? x0 : x1, cz + t * pz], 3.5, 1.05); arch([cx + s * px, cz + t * pz], [cx + s * px, t < 0 ? z0 : z1], 3.5, 0.75); }
+    for (const t of [-1, 1]) {
+      const wx = s < 0 ? x0 : x1, wz = t < 0 ? z0 : z1;
+      arch([cx + s * px, cz + t * pz], [wx, cz + t * pz], 3.5, 1.05); arch([cx + s * px, cz + t * pz], [cx + s * px, wz], 3.5, 0.75);
+      // Carved limestone wall corbels receiving the side arches cleanly.
+      beveledBox(g, 0.24, 0.22, 0.34, [wx - s * 0.12, 3.41, cz + t * pz], m.carvedLimestone, null, 0.014);
+      beveledBox(g, 0.16, 0.22, 0.24, [wx - s * 0.08, 3.19, cz + t * pz], m.carvedLimestone, null, 0.012);
+      beveledBox(g, 0.34, 0.22, 0.24, [cx + s * px, 3.41, wz - t * 0.12], m.carvedLimestone, null, 0.014);
+      beveledBox(g, 0.24, 0.22, 0.16, [cx + s * px, 3.19, wz - t * 0.08], m.carvedLimestone, null, 0.012);
+    }
   }
-  for (const [a, b, z] of [[x0, x1, z0 + 0.06], [x0, doors.portal_dg.lo - 0.22, z1 - 0.06], [doors.portal_dg.hi + 0.22, doors.portal_ag.lo - 0.24, z1 - 0.06], [doors.portal_ag.hi + 0.24, x1, z1 - 0.06]]) box(g, b - a, 0.22, 0.12, [(a + b) / 2, 0.11, z], m.carvedLimestone);
+  for (const [a, b, z] of [[x0, x1, z0 + 0.06], [x0, doors.portal_dg.lo - 0.22, z1 - 0.06], [doors.portal_dg.hi + 0.22, doors.portal_ag.lo - 0.24, z1 - 0.06], [doors.portal_ag.hi + 0.24, x1, z1 - 0.06]]) beveledBox(g, b - a, 0.22, 0.12, [(a + b) / 2, 0.11, z], m.carvedLimestone, null, 0.012);
   for (const [z] of [[z0 + 0.10], [z1 - 0.10]]) box(g, x1 - x0, 0.20, 0.20, [cx, h - 0.10, z], m.carvedLimestone);
   for (const x of [x0 + 0.10, x1 - 0.10]) box(g, 0.20, 0.20, z1 - z0, [x, h - 0.10, cz], m.carvedLimestone);
 
@@ -372,18 +380,57 @@ function buildRotunda(g, fg, room, doors, spec, m) {
   const great = bell(g, 0.92, [cx, 6.02, cz], m.darkBronze); great.name = 'GreatBell';
   cyl(g, 0.014, 0.014, 1.5, [cx + 0.02, 4.35, cz], m.canvasBack, [0.02, 0, 0.02], 8);
 
-  // The movement: an iron frame against the north wall, its wheels, and the winch that used to wind it.
+  // The movement: a beveled iron frame against the north wall, ornate spoked wheels, escapement cradle, pendulum & winch.
   const fz = z0 + 0.36, mv = group(g, 'Movement', [WINCH.x, 0, fz]);
-  for (const x of [-1.30, 1.30]) for (const z of [-0.20, 0.20]) box(mv, 0.09, 3.0, 0.09, [x, 1.5, z], m.wroughtIron);
-  for (const y of [0.10, 1.62, 2.96]) for (const z of [-0.20, 0.20]) box(mv, 2.70, 0.09, 0.07, [0, y, z], m.wroughtIron);
-  for (const x of [-1.30, 1.30]) for (const y of [0.10, 1.62, 2.96]) box(mv, 0.07, 0.09, 0.42, [x, y, 0], m.wroughtIron);
-  for (const x of [-1.30, 1.30]) ball(mv, 0.07, [1, 1.25, 1], [x, 3.07, 0.20], m.antiqueBrass);
+  for (const x of [-1.30, 1.30]) for (const z of [-0.20, 0.20]) {
+    beveledBox(mv, 0.09, 3.0, 0.09, [x, 1.5, z], m.wroughtIron, null, 0.008);
+    beveledBox(mv, 0.17, 0.075, 0.17, [x, 0.0375, z], m.wroughtIron, null, 0.009);
+  }
+  for (const y of [0.10, 1.62, 2.96]) for (const z of [-0.20, 0.20]) beveledBox(mv, 2.70, 0.09, 0.075, [0, y, z], m.wroughtIron, null, 0.007);
+  for (const x of [-1.30, 1.30]) for (const y of [0.10, 1.62, 2.96]) beveledBox(mv, 0.075, 0.09, 0.42, [x, y, 0], m.wroughtIron, null, 0.007);
+  // Corner iron gusset brackets & antique brass fastener studs.
+  for (const x of [-1.30, 1.30]) {
+    const sx = x < 0 ? 1 : -1;
+    for (const y of [0.10, 1.62, 2.96]) {
+      ball(mv, 0.014, [1, 1, 0.6], [x, y, 0.242], m.antiqueBrass, undefined, 8);
+      if (y > 0.5) beveledBox(mv, 0.22, 0.045, 0.045, [x + sx * 0.11, y - 0.11, 0.20], m.wroughtIron, [0, 0, sx * PI / 4], 0.004);
+    }
+    lathe(mv, [[0, 0], [0.072, 0], [0.072, 0.025], [0.042, 0.055], [0.068, 0.11], [0.052, 0.17], [0.018, 0.215], [0, 0.24]], [x, 3.005, 0.20], m.antiqueBrass, 18);
+  }
+  // Beveled escapement cradle bridging top rail above the great wheel with anchor pallet arms & brass pivots.
+  beveledBox(mv, 0.72, 0.065, 0.26, [-0.30, 3.035, 0.06], m.wroughtIron, null, 0.008);
+  for (const sx of [-1, 1]) {
+    beveledBox(mv, 0.055, 0.24, 0.16, [-0.30 + sx * 0.28, 3.12, 0.06], m.antiqueBrass, null, 0.007);
+    ball(mv, 0.020, [1, 1.3, 1], [-0.30 + sx * 0.28, 3.26, 0.06], m.antiqueBrass, undefined, 10);
+  }
+  beveledBox(mv, 0.64, 0.052, 0.09, [-0.30, 3.16, 0.06], m.antiqueBrass, null, 0.006);
+  cyl(mv, 0.036, 0.036, 0.14, [-0.30, 3.04, 0.06], m.antiqueBrass, [PI / 2, 0, 0], 18);
+  tube(mv, [[-0.64, 2.74, 0.02], [-0.52, 2.94, 0.03], [-0.30, 3.04, 0.04], [-0.08, 2.94, 0.03], [0.04, 2.74, 0.02]], 0.018, m.antiqueBrass, 18, 8);
+  // Horizontal crutch arm linking escapement arbor to motionless pendulum suspension bracket in the right-hand bay.
+  beveledBox(mv, 1.12, 0.032, 0.042, [0.24, 3.04, -0.10], m.wroughtIron, null, 0.004);
+  beveledBox(mv, 0.14, 0.12, 0.12, [0.78, 3.04, -0.10], m.antiqueBrass, null, 0.008);
+  // Turned brass lenticular pendulum bob suspended straight down at rest (behind wheels, bob gleaming in right bay).
+  cyl(mv, 0.010, 0.010, 2.40, [0.78, 1.82, -0.10], m.gunSteel, null, 10);
+  cyl(mv, 0.010, 0.010, 0.12, [0.78, 0.68, -0.04], m.gunSteel, [PI / 2, 0, 0], 10);
+  const bob = lathe(mv, [[0, -0.065], [0.08, -0.060], [0.155, -0.042], [0.195, -0.018], [0.205, 0], [0.195, 0.018], [0.155, 0.042], [0.08, 0.060], [0, 0.065]], [0.78, 0.68, 0.02], m.antiqueBrass, 32);
+  bob.rotation.x = PI / 2;
+  torus(mv, 0.205, 0.009, [0.78, 0.68, 0.02], m.darkBronze, [0, 0, 0], 36, 7);
+  lathe(mv, [[0, 0], [0.032, 0], [0.024, 0.035], [0.030, 0.055], [0.012, 0.08], [0, 0.09]], [0.78, 0.485, 0.02], m.antiqueBrass, 14).rotation.z = PI;
+
   const wheels = group(g, 'Wheels', [WINCH.x, 0, fz]);
   const spin = [];
   const train = [[-0.52, 2.10, 0.74, 60, 1, m.antiqueBrass], [0.42, 1.76, 0.33, 27, -60 / 27, m.antiqueBrass], [0.86, 2.36, 0.46, 38, 60 / 38, m.darkBronze], [-0.10, 0.92, 0.46, 38, -60 / 38, m.darkBronze]];
-  train.forEach(([x, y, r, n, k, mat], i) => { // each on an arbor through the frame
+  train.forEach(([x, y, r, n, k, mat], i) => { // each on an arbor through the frame with turned hub & chapter ring
     const w = group(wheels, `Wheel${i}`, [x, y, (i % 2) * 0.07]);
     gear(w, r, n, 0.045, [0, 0, 0], mat, { spokes: 5 + (i % 2) });
+    torus(w, r * 0.76, Math.max(0.010, r * 0.022), [0, 0, 0.022], m.antiqueBrass, [0, 0, 0], 40, 6);
+    torus(w, r * 0.76, Math.max(0.010, r * 0.022), [0, 0, -0.022], m.antiqueBrass, [0, 0, 0], 40, 6);
+    const hubBoss = lathe(w, [[0, -0.052], [r * 0.16, -0.048], [r * 0.18, -0.032], [r * 0.14, 0], [r * 0.18, 0.032], [r * 0.16, 0.048], [0, 0.052]], [0, 0, 0], m.antiqueBrass, 22);
+    hubBoss.rotation.x = PI / 2;
+    for (let b = 0; b < 6; b++) {
+      const ba = (b / 6) * 2 * PI;
+      ball(w, Math.max(0.008, r * 0.018), [1, 1, 0.7], [Math.cos(ba) * r * 0.13, Math.sin(ba) * r * 0.13, 0.040], m.darkBronze, undefined, 7);
+    }
     cyl(w, 0.028, 0.028, 0.44, [0, 0, 0], m.gunSteel, [PI / 2, 0, 0], 12);
     spin.push([w, k]);
   });
@@ -467,34 +514,56 @@ function buildConservatory(g, fg, room, doors, spec, m, make) {
   wall(g, m.cloisterStone, 'z', z0, x0, x1, h, 1);
   wall(g, m.cloisterStone, 'z', z1, x0, x1, h, -1, [doors.portal_fh]);
   wall(g, m.cloisterStone, 'x', x0, z0, z1, sill, 1);
-  box(g, 0.26, 0.07, z1 - z0, [x0 + 0.08, sill + 0.01, cz], m.carvedLimestone);
+  beveledBox(g, 0.26, 0.07, z1 - z0, [x0 + 0.08, sill + 0.01, cz], m.carvedLimestone, null, 0.012);
   // The night, seen through old glass: one skin on the west side and one overhead.
   const skin = new THREE.Mesh(new THREE.PlaneGeometry(z1 - z0, h - sill).rotateY(PI / 2), m.nightSky); skin.position.set(x0 - 0.02, (sill + h) / 2, cz); skin.name = 'NightWest'; g.add(skin);
   const roof = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(PI / 2), m.nightSky); roof.position.set(cx, h + 0.02, cz); roof.name = 'NightRoof'; g.add(roof);
-  // Iron: posts and bars every 0.68 m, the same spacing the shader's shadows use.
+  // Beveled iron mullions and arched spandrel ribs every 0.68 m, preserving shader shadow grid spacing.
   const nz = Math.round((z1 - z0) / 0.68);
   for (let i = 0; i <= nz; i++) {
-    const z = z0 + i * 0.68, big = i % 2 === 0, t = big ? 0.055 : 0.026;
-    box(g, t, h - sill, t, [x0 + t / 2, (h + sill) / 2, z], m.wroughtIron); box(g, x1 - x0, t, t, [cx, h - t / 2, z], m.wroughtIron);
-    if (big && i && i < nz) tube(g, [[x0 + 0.03, 3.85, z], [x0 + 0.16, 4.55, z], [x0 + 0.55, 4.98, z], [x0 + 1.25, h - 0.04, z]], 0.020, m.wroughtIron, 18, 6);
+    const z = z0 + i * 0.68, big = i % 2 === 0, t = big ? 0.056 : 0.028;
+    beveledBox(g, t, h - sill, t, [x0 + t / 2, (h + sill) / 2, z], m.wroughtIron, null, 0.005);
+    beveledBox(g, x1 - x0, t, t, [cx, h - t / 2, z], m.wroughtIron, null, 0.005);
+    if (big && i && i < nz) {
+      tube(g, [[x0 + 0.03, 3.85, z], [x0 + 0.16, 4.55, z], [x0 + 0.55, 4.98, z], [x0 + 1.25, h - 0.04, z]], 0.022, m.wroughtIron, 18, 6);
+      beveledBox(g, 0.088, 0.068, 0.088, [x0 + 0.044, 3.85, z], m.wroughtIron, null, 0.008);
+      beveledBox(g, 0.10, 0.065, 0.082, [x0 + 1.25, h - 0.045, z], m.wroughtIron, null, 0.008);
+      torus(g, 0.13, 0.011, [x0 + 0.21, 4.91, z], m.wroughtIron, [0, 0, 0], 18, 6);
+    }
   }
-  for (let i = 1; i < 4; i++) box(g, 0.034, 0.034, z1 - z0, [x0 + 0.017, sill + i * (h - sill) / 4, cz], m.wroughtIron);
-  for (let i = 1; i < 5; i++) box(g, 0.034, 0.034, z1 - z0, [x0 + i * 1.192, h - 0.017, cz], m.wroughtIron);
+  for (let i = 1; i < 4; i++) beveledBox(g, 0.036, 0.036, z1 - z0, [x0 + 0.018, sill + i * (h - sill) / 4, cz], m.wroughtIron, null, 0.005);
+  for (let i = 1; i < 5; i++) beveledBox(g, 0.036, 0.036, z1 - z0, [x0 + i * 1.192, h - 0.018, cz], m.wroughtIron, null, 0.005);
   // Two slim columns under the roof's main bar.
   for (const z of [-13.0, -17.42]) { cyl(g, 0.042, 0.052, h, [-8.35, h / 2, z], m.wroughtIron, null, 14); for (const y of [0.10, 3.9]) lathe(g, [[0, 0], [0.10, 0], [0.085, 0.05], [0.055, 0.10], [0, 0.10]], [-8.35, y, z], m.wroughtIron, 16); }
 
-  // The cistern: a raised basalt basin, three steps under the water, a marble plaque on each.
+  // The cistern: a raised basalt basin with a continuous mitered beveled limestone coping rim (no corner z-overlap).
   const P = POOL, pw = P.x1 - P.x0, pd = P.z1 - P.z0, px = (P.x0 + P.x1) / 2, pz = (P.z0 + P.z1) / 2, T = 0.16;
-  for (const [w, d, x, z] of [[pw, T, px, P.z0 + T / 2], [pw, T, px, P.z1 - T / 2], [T, pd, P.x0 + T / 2, pz], [T, pd, P.x1 - T / 2, pz]]) { box(g, w, P.rim - 0.05, d, [x, (P.rim - 0.05) / 2, z], m.wetBasalt, null, 0.5); box(g, w + 0.05, 0.06, d + 0.05, [x, P.rim - 0.03, z], m.carvedLimestone, null, 0.5); }
+  for (const [w, d, x, z] of [[pw, T, px, P.z0 + T / 2], [pw, T, px, P.z1 - T / 2], [T, pd - 2 * T, P.x0 + T / 2, pz], [T, pd - 2 * T, P.x1 - T / 2, pz]]) {
+    box(g, w, P.rim - 0.05, d, [x, (P.rim - 0.05) / 2, z], m.wetBasalt, null, 0.5);
+  }
+  const curb = new THREE.Mesh(chamferedFrameGeo(pw + 0.09, 0.065, pd + 0.09, T + 0.06, 0.012, 0.5), m.wetBasalt);
+  curb.position.set(px, 0.0325, pz); g.add(curb);
+  const coping = new THREE.Mesh(chamferedFrameGeo(pw + 0.08, 0.068, pd + 0.08, T + 0.06, 0.015, 0.5), m.carvedLimestone);
+  coping.position.set(px, P.rim - 0.034, pz); g.add(coping);
+  // Classical turned limestone urns on beveled square plinths flanking the north corners of the cistern.
+  const urnProfile = [[0, 0], [0.135, 0], [0.135, 0.032], [0.085, 0.065], [0.060, 0.125], [0.078, 0.175], [0.155, 0.255], [0.175, 0.345], [0.145, 0.425], [0.115, 0.465], [0.155, 0.505], [0.168, 0.528], [0.142, 0.535], [0.095, 0.495], [0, 0.465]];
+  for (const [ux, uz] of [[-12.35, -16.85], [-8.55, -16.85]]) {
+    const u = group(g, 'StoneUrn', [ux, 0, uz]);
+    beveledBox(u, 0.35, 0.065, 0.35, [0, 0.0325, 0], m.carvedLimestone, null, 0.010);
+    beveledBox(u, 0.28, 0.24, 0.28, [0, 0.185, 0], m.carvedLimestone, null, 0.010);
+    beveledBox(u, 0.32, 0.048, 0.32, [0, 0.329, 0], m.carvedLimestone, null, 0.010);
+    lathe(u, urnProfile, [0, 0.353, 0], m.carvedLimestone, 24);
+  }
   box(g, pw - 0.2, 0.02, pd - 0.2, [px, 0.01, pz], m.wetBasalt);
-  PLAQUES.forEach((q) => { box(g, 0.84, q.y - 0.012, 0.95, [q.x, (q.y - 0.012) / 2, pz], m.wetBasalt); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.28).rotateX(-PI / 2), make.marble(markTexture(q.mark, '#b9b4aa', '#2c2a28'))); f.position.set(q.x, q.y + 0.004, pz + 0.18); g.add(f); box(g, 0.62, 0.012, 0.34, [q.x, q.y - 0.004, pz + 0.18], m.carvedLimestone); });
+  PLAQUES.forEach((q) => { box(g, 0.84, q.y - 0.012, 0.95, [q.x, (q.y - 0.012) / 2, pz], m.wetBasalt); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.28).rotateX(-PI / 2), make.marble(markTexture(q.mark, '#b9b4aa', '#2c2a28'))); f.position.set(q.x, q.y + 0.004, pz + 0.18); g.add(f); beveledBox(g, 0.62, 0.012, 0.34, [q.x, q.y - 0.004, pz + 0.18], m.carvedLimestone, null, 0.003); });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(pw - 2 * T, pd - 2 * T, 1, 1).rotateX(-PI / 2), m.blackWater); water.position.set(px, P.water, pz); water.name = 'Water'; { const u = water.geometry.attributes.uv; for (let i = 0; i < 4; i++) u.setXY(i, u.getX(i) * 1.3, u.getY(i) * 0.7); } g.add(water);
-  const step = group(g, 'VelvetStep', [-10.46, 0.115, pz - 0.36]); box(step, 0.42, 0.05, 0.20, [0, 0.025, 0], m.carvedLimestone); box(step, 0.36, 0.014, 0.15, [0, 0.054, 0], m.oxbloodLeather);
-  const spout = group(g, 'Spout', [P.x0 + 0.10, P.rim, pz]); tube(spout, [[0, 0, 0], [0, 0.42, 0], [0.10, 0.56, 0], [0.28, 0.50, 0], [0.33, 0.40, 0]], 0.022, m.antiqueBrass, 22, 9); lathe(spout, [[0.075, 0], [0.05, 0.03], [0.028, 0.05], [0, 0.05]], [0, 0, 0], m.antiqueBrass, 18);
+  const step = group(g, 'VelvetStep', [-10.46, 0.115, pz - 0.36]); beveledBox(step, 0.42, 0.05, 0.20, [0, 0.025, 0], m.carvedLimestone, null, 0.008); beveledBox(step, 0.36, 0.014, 0.15, [0, 0.054, 0], m.oxbloodLeather, null, 0.004);
+  const spout = group(g, 'Spout', [P.x0 + 0.10, P.rim, pz]); tube(spout, [[0, 0, 0], [0, 0.42, 0], [0.10, 0.56, 0], [0.28, 0.50, 0], [0.33, 0.40, 0]], 0.022, m.antiqueBrass, 22, 9); lathe(spout, [[0.088, 0], [0.082, 0.018], [0.052, 0.036], [0.030, 0.062], [0, 0.062]], [0, 0, 0], m.antiqueBrass, 20);
 
   // The heliostat: a brass arm on a stone post, with an empty claw where its glass was.
   const [hx, hy, hz] = HELIOSTAT, hs = group(g, 'Heliostat', [hx, 0, hz]);
   lathe(hs, [[0, 0], [0.17, 0], [0.17, 0.05], [0.10, 0.10], [0.075, 0.18], [0.065, 0.70], [0.095, 0.76], [0.12, 0.80], [0.12, 0.83], [0, 0.83]], [0, 0, 0], m.carvedLimestone, 24);
+  torus(hs, 0.118, 0.009, [0, 0.830, 0], m.antiqueBrass, [PI / 2, 0, 0], 36, 7);
   const ring = cyl(hs, 0.115, 0.115, 0.03, [0, 0.845, 0], m.antiqueBrass, null, 36); ring.name = 'DetentRing';
   for (let i = 0; i < 12; i++) box(hs, 0.004, 0.034, 0.014, [Math.sin(i * PI / 6) * 0.115, 0.845, Math.cos(i * PI / 6) * 0.115], m.darkVoid, [0, i * PI / 6, 0]);
   const arm = group(hs, 'Arm', [0, 0.86, 0]);
@@ -512,14 +581,14 @@ function buildConservatory(g, fg, room, doors, spec, m, make) {
     cyl(q, 0.008, 0.008, 0.16 + b.h * 0.05, [0, -0.08, 0], m.wroughtIron, null, 8);
     const s = bell(q, b.h, [0, -0.19 - b.h * 0.05, 0], [m.darkBronze, m.silverBronze, m.antiqueBrass][i]);
     cyl(s, 0.006, 0.006, b.h * 0.95, [0, -b.h * 0.55, 0], m.wroughtIron, null, 8); ball(s, 0.030 * b.h / 0.38, [1, 1, 1], [0, -b.h * 1.02, 0], m.wroughtIron, undefined, 12);
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11), make.brassPlate(markTexture(b.mark, '#7b5f2e', '#120c05'))); plate.position.set(b.x, 1.36, z0 + 0.026); box(g, 0.25, 0.14, 0.02, [b.x, 1.36, z0 + 0.012], m.antiqueBrass); g.add(plate);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11), make.brassPlate(markTexture(b.mark, '#7b5f2e', '#120c05'))); plate.position.set(b.x, 1.36, z0 + 0.026); beveledBox(g, 0.25, 0.14, 0.02, [b.x, 1.36, z0 + 0.012], m.antiqueBrass, null, 0.004); g.add(plate);
     batchStatic(s);
     return { ...b, group: q, swing: s };
   });
 
   // The potting bench in the south-west corner, and the tool rack by the east wall.
   const bench = group(g, 'PottingBench', [-12.62, 0, -12.90]);
-  box(bench, 1.10, 0.06, 1.15, [0, 0.85, 0], m.agedOak, null, 0.7); box(bench, 1.0, 0.04, 1.0, [0, 0.30, 0], m.agedOak); for (const [x, z] of [[-0.48, -0.5], [0.48, -0.5], [-0.48, 0.5], [0.48, 0.5]]) box(bench, 0.07, 0.82, 0.07, [x, 0.41, z], m.darkWood);
+  beveledBox(bench, 1.10, 0.06, 1.15, [0, 0.85, 0], m.agedOak, null, 0.010, 0.7); beveledBox(bench, 1.0, 0.04, 1.0, [0, 0.30, 0], m.agedOak, null, 0.007); for (const [x, z] of [[-0.48, -0.5], [0.48, -0.5], [-0.48, 0.5], [0.48, 0.5]]) beveledBox(bench, 0.07, 0.82, 0.07, [x, 0.41, z], m.darkWood, null, 0.006);
   for (const [x, z, s, y] of [[-0.34, 0.30, 1.0, 0.88], [-0.36, 0.02, 0.8, 0.88], [-0.10, 0.36, 0.7, 0.88], [-0.25, 0.1, 1.2, 0.32], [0.2, -0.2, 1.0, 0.32]]) lathe(bench, [[0, 0], [0.065 * s, 0], [0.090 * s, 0.15 * s], [0.098 * s, 0.15 * s], [0.098 * s, 0.18 * s], [0.085 * s, 0.18 * s], [0.080 * s, 0.14 * s], [0, 0.14 * s]], [x, y, z], m.terracotta, 20);
   const rack = group(g, 'ToolRack', [-8.10, 0, -12.18]);
   for (const x of [-0.42, 0.42]) { cyl(rack, 0.018, 0.018, 1.55, [x, 0.775, 0], m.wroughtIron, null, 10); box(rack, 0.05, 0.03, 0.34, [x, 0.015, 0], m.wroughtIron); } for (const y of [0.45, 1.36, 1.50]) cyl(rack, 0.014, 0.014, 0.84, [0, y, 0], m.wroughtIron, [0, 0, PI / 2], 10);
@@ -548,9 +617,12 @@ export const PEDESTAL = [7.05, 1.02, -15.04];
 
 function longcase(g, x, z, ry, m, { s = 1, hands = [11, 47], pend = 0 } = {}) {
   const c = group(g, 'LongcaseClock', [x, 0, z], ry); c.scale.setScalar(s);
-  box(c, 0.50, 0.42, 0.28, [0, 0.21, 0], m.walnutBoiserie); box(c, 0.36, 1.05, 0.22, [0, 0.94, -0.02], m.walnutBoiserie); box(c, 0.48, 0.50, 0.27, [0, 1.71, 0], m.walnutBoiserie);
-  for (const [w, y] of [[0.54, 0.03], [0.46, 0.44], [0.46, 1.45], [0.56, 1.98]]) box(c, w, 0.05, 0.32, [0, y, 0], m.darkWood);
-  cyl(c, 0.20, 0.20, 0.26, [0, 1.98, 0], m.darkWood, [PI / 2, 0, 0], 24); ball(c, 0.035, [1, 1.3, 1], [0, 2.23, 0], m.antiqueBrass);
+  beveledBox(c, 0.50, 0.42, 0.28, [0, 0.21, 0], m.walnutBoiserie, null, 0.008);
+  beveledBox(c, 0.36, 1.05, 0.22, [0, 0.94, -0.02], m.walnutBoiserie, null, 0.006);
+  beveledBox(c, 0.48, 0.50, 0.27, [0, 1.71, 0], m.walnutBoiserie, null, 0.008);
+  for (const [w, y] of [[0.56, 0.03], [0.47, 0.44], [0.47, 1.45], [0.58, 1.98]]) beveledBox(c, w, 0.055, 0.33, [0, y, 0], m.darkWood, null, 0.010);
+  cyl(c, 0.20, 0.20, 0.26, [0, 1.98, 0], m.darkWood, [PI / 2, 0, 0], 24);
+  lathe(c, [[0, 0], [0.032, 0], [0.020, 0.025], [0.034, 0.055], [0.022, 0.09], [0, 0.11]], [0, 2.18, 0], m.antiqueBrass, 14);
   const f = new THREE.Mesh(new THREE.CircleGeometry(0.18, 32), m.dialFace); f.position.set(0, 1.71, 0.137); c.add(f); torus(c, 0.185, 0.010, [0, 1.71, 0.137], m.antiqueBrass, [0, 0, 0], 32, 6);
   const [hh, mm] = hands; for (const [a, l, w] of [[-(hh + mm / 60) * PI / 6, 0.10, 0.010], [-mm * PI / 30, 0.15, 0.006]]) box(c, w, l, 0.004, [-Math.sin(a) * l / 2, 1.71 + Math.cos(a) * l / 2, 0.143], m.darkVoid, [0, 0, a]);
   box(c, 0.24, 0.86, 0.01, [0, 0.95, 0.092], m.darkVoid); cyl(c, 0.004, 0.004, 0.62, [Math.sin(pend) * 0.31, 1.03, 0.10], m.antiqueBrass, [0, 0, pend], 6); cyl(c, 0.062, 0.062, 0.012, [Math.sin(pend) * 0.62, 1.34 - Math.cos(pend) * 0.62, 0.104], m.antiqueBrass, [PI / 2, 0, 0], 24);
@@ -575,55 +647,81 @@ function buildReliquary(g, fg, room, doors, spec, m) {
   g.add(new THREE.Mesh(vg, m.limewash));
   for (const s of [-1, 1]) { const pts = []; for (let i = 0; i <= 20; i++) { const u = -Math.cos(PI * i / 20); pts.push([mx + u * W2 * 0.99, vy(u, u) - 0.03, mz + s * u * D2 * 0.99]); } tube(g, pts, 0.075, m.carvedLimestone, 44, 7); }
   ball(g, 0.20, [1, 0.45, 1], [mx, h - 0.06, mz], m.carvedLimestone); ball(g, 0.09, [1, 0.8, 1], [mx, h - 0.17, mz], m.antiqueBrass);
-  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { const sx = x < mx ? 1 : -1, sz = z < mz ? 1 : -1; cyl(g, 0.13, 0.13, spring, [x + sx * 0.10, spring / 2, z + sz * 0.10], m.carvedLimestone, null, 14); box(g, 0.40, 0.14, 0.40, [x + sx * 0.12, spring + 0.02, z + sz * 0.12], m.carvedLimestone); box(g, 0.42, 0.26, 0.42, [x + sx * 0.12, 0.13, z + sz * 0.12], m.carvedLimestone); }
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { const sx = x < mx ? 1 : -1, sz = z < mz ? 1 : -1; cyl(g, 0.13, 0.13, spring, [x + sx * 0.10, spring / 2, z + sz * 0.10], m.carvedLimestone, null, 14); beveledBox(g, 0.40, 0.14, 0.40, [x + sx * 0.12, spring + 0.02, z + sz * 0.12], m.carvedLimestone, null, 0.015); beveledBox(g, 0.42, 0.26, 0.42, [x + sx * 0.12, 0.13, z + sz * 0.12], m.carvedLimestone, null, 0.015); }
 
-  // The pedestal and, on it, the tension collar.
+  // The altar pedestal: rich 12-sided beveled classical moldings with brass collars (exact top y = 0.975).
   const ped = group(g, 'Pedestal', [cx, 0, cz]);
-  lathe(ped, [[0, 0], [0.42, 0], [0.42, 0.10], [0.34, 0.14], [0.27, 0.22], [0.23, 0.36], [0.23, 0.74], [0.27, 0.84], [0.35, 0.90], [0.37, 0.94], [0.37, 0.975], [0, 0.975]], [0, 0, 0], m.carvedLimestone, 12); // twelve-sided
-  torus(ped, 0.30, 0.012, [0, 0.978, 0], m.antiqueBrass, [PI / 2, 0, 0], 48, 6);
+  lathe(ped, [
+    [0, 0], [0.45, 0], [0.45, 0.048], [0.425, 0.072], [0.425, 0.105], [0.355, 0.132], [0.34, 0.155],
+    [0.275, 0.205], [0.245, 0.26], [0.228, 0.34], [0.224, 0.72], [0.248, 0.76], [0.236, 0.785],
+    [0.275, 0.835], [0.345, 0.885], [0.388, 0.915], [0.392, 0.955], [0.368, 0.975], [0, 0.975],
+  ], [0, 0, 0], m.carvedLimestone, 12);
+  torus(ped, 0.345, 0.010, [0, 0.142, 0], m.antiqueBrass, [PI / 2, 0, 0], 48, 6);
+  torus(ped, 0.246, 0.009, [0, 0.760, 0], m.antiqueBrass, [PI / 2, 0, 0], 48, 6);
+  torus(ped, 0.360, 0.012, [0, 0.974, 0], m.antiqueBrass, [PI / 2, 0, 0], 48, 6);
+  torus(ped, 0.30, 0.010, [0, 0.978, 0], m.antiqueBrass, [PI / 2, 0, 0], 48, 6);
   const collar = group(g, 'TensionCollar', [cx, py, cz]);
   cyl(collar, 0.215, 0.235, 0.035, [0, -0.028, 0], m.darkBronze, null, 40); for (let i = 0; i < 12; i++) box(collar, 0.006, 0.006, 0.028, [Math.sin(i * PI / 6) * 0.195, -0.009, Math.cos(i * PI / 6) * 0.195], m.antiqueBrass, [0, i * PI / 6, 0]);
-  const cradle = group(collar, 'Cradle', [0, 0, 0.115]); torus(cradle, 0.036, 0.007, [0, 0.004, 0], m.antiqueBrass, [PI / 2, 0, PI], 24, 8); cyl(cradle, 0.032, 0.032, 0.006, [0, -0.006, 0], m.darkVoid, null, 24);
+  // Sculpted brass pocket-watch cradle with beveled saddle foot, velvet cushion, bezel rim & 4 scrolled prongs.
+  const cradle = group(collar, 'Cradle', [0, 0, 0.115]);
+  lathe(cradle, [[0, -0.012], [0.052, -0.012], [0.050, -0.006], [0.040, -0.002], [0.038, 0.005], [0, 0.005]], [0, 0, 0], m.antiqueBrass, 28);
+  cyl(cradle, 0.031, 0.031, 0.006, [0, -0.002, 0], m.oxbloodLeather, null, 24);
+  torus(cradle, 0.037, 0.0065, [0, 0.005, 0], m.antiqueBrass, [PI / 2, 0, PI], 28, 8);
+  for (let p = 0; p < 4; p++) {
+    const a = (p + 0.5) * (PI / 2);
+    tube(cradle, [[Math.cos(a) * 0.040, -0.002, Math.sin(a) * 0.040], [Math.cos(a) * 0.046, 0.011, Math.sin(a) * 0.046], [Math.cos(a) * 0.037, 0.022, Math.sin(a) * 0.037]], 0.0036, m.antiqueBrass, 8, 6);
+    ball(cradle, 0.0046, [1, 1, 1], [Math.cos(a) * 0.037, 0.023, Math.sin(a) * 0.037], m.antiqueBrass, undefined, 8);
+  }
   for (let i = 0; i < 9; i++) torus(collar, 0.0065, 0.0016, [-0.10 + i * 0.012 - 0.0, -0.007, 0.105 + Math.sin(i * 0.8) * 0.018], m.antiqueBrass, [PI / 2, 0, 0], 10, 5); // a chain engraved toward it
-  const jaws = [-1, 1].map((s) => { const j = group(collar, 'Jaw', [s * 0.012, 0, -0.035]); torus(j, 0.052, 0.013, [s * 0.030, 0.055, 0], m.antiqueBrass, [0, 0, s > 0 ? -PI / 2 : PI / 2], 24, 9).geometry = new THREE.TorusGeometry(0.052, 0.013, 9, 24, PI); box(j, 0.05, 0.03, 0.045, [s * 0.075, 0.008, 0], m.darkBronze); cyl(j, 0.010, 0.010, 0.05, [s * 0.10, 0.03, 0], m.gunSteel, null, 10); batchStatic(j); return j; });
+  const jaws = [-1, 1].map((s) => { const j = group(collar, 'Jaw', [s * 0.012, 0, -0.035]); torus(j, 0.052, 0.013, [s * 0.030, 0.055, 0], m.antiqueBrass, [0, 0, s > 0 ? -PI / 2 : PI / 2], 24, 9).geometry = new THREE.TorusGeometry(0.052, 0.013, 9, 24, PI); beveledBox(j, 0.05, 0.03, 0.045, [s * 0.075, 0.008, 0], m.darkBronze, null, 0.005); cyl(j, 0.010, 0.010, 0.05, [s * 0.10, 0.03, 0], m.gunSteel, null, 10); batchStatic(j); return j; });
   const key = buildSignetKey(m); key.position.set(0, 0.075, -0.035); key.name = 'SignetInCollar'; collar.add(key);
 
-  // Votives in a ring, thickest where the three lights stand, and gaps to walk through.
+  // Votives in a ring on turned flared brass saucer holders with drip rims & candle cups.
+  const votiveProfile = [[0, 0], [0.046, 0], [0.052, 0.007], [0.062, 0.018], [0.066, 0.026], [0.060, 0.030], [0.048, 0.021], [0.040, 0.021], [0.038, 0.038], [0.034, 0.038], [0.033, 0.020], [0, 0.020]];
   const vs = spec.zone_i_lights.votives.map((l) => l.pos);
   vs.forEach(([x, , z], i) => {
     const a0 = Math.atan2(z - cz, x - cx), R = Math.hypot(x - cx, z - cz);
     for (let k = -3; k <= 3; k++) {
       const a = a0 + k * 0.155, X = cx + Math.cos(a) * (R + (k % 2) * 0.05), Z = cz + Math.sin(a) * (R + (k % 2) * 0.05), hh = 0.09 + ((k * 7 + i * 5 + 30) % 5) * 0.028;
-      cyl(g, 0.030, 0.034, hh, [X, 0.02 + hh / 2, Z], m.meltedBeeswax, null, 14); cyl(g, 0.048, 0.052, 0.018, [X, 0.009, Z], m.antiqueBrass, null, 16); flame(fg, [X, hh + 0.052, Z], m, 1.05);
+      cyl(g, 0.030, 0.033, hh, [X, 0.02 + hh / 2, Z], m.meltedBeeswax, null, 14);
+      lathe(g, votiveProfile, [X, 0, Z], m.antiqueBrass, 20);
+      flame(fg, [X, hh + 0.052, Z], m, 1.05);
     }
   });
 
   // Clocks: one long case for each wall that has room, and shelves of small ones. Every one says thirteen minutes to twelve.
   longcase(g, 5.05, z0 + 0.18, 0, m, { pend: 0.08 }); longcase(g, 6.20, z0 + 0.18, 0, m, { s: 1.12, pend: -0.05 }); longcase(g, x0 + 0.18, -12.75, PI / 2, m, { s: 0.95, pend: 0.02 }); longcase(g, 5.75, z1 - 0.18, PI, m, { s: 1.05, pend: 0.1 }); longcase(g, 6.95, z1 - 0.18, PI, m, { s: 0.92 });
   const sh = group(g, 'ClockShelves', [x1 - 0.17, 0, -14.6], -PI / 2);
-  for (const y of [0.42, 0.98, 1.54, 2.10, 2.60]) box(sh, 4.0, 0.035, 0.34, [0, y, 0], m.agedOak, null, 0.7); for (const x of [-2.0, -0.67, 0.67, 2.0]) box(sh, 0.05, 2.62, 0.34, [x, 1.31, 0], m.darkWood);
+  for (const y of [0.42, 0.98, 1.54, 2.10]) box(sh, 4.0, 0.035, 0.34, [0, y, 0], m.agedOak, null, 0.7);
+  beveledBox(sh, 4.08, 0.055, 0.39, [0, 2.61, 0.015], m.darkWood, null, 0.010, 0.7);
+  for (const x of [-2.0, -0.67, 0.67, 2.0]) beveledBox(sh, 0.052, 2.62, 0.34, [x, 1.31, 0], m.darkWood, null, 0.006);
   for (let r = 0; r < 4; r++) for (let i = 0; i < 7; i++) {
     const x = -1.78 + i * 0.585 + ((r * 3 + i) % 3) * 0.02, y = [0.437, 0.997, 1.557, 2.117][r], kind = (r * 5 + i * 3) % 4, s = 0.85 + ((r + i * 2) % 3) * 0.12, q = group(sh, 'ShelfClock', [x, y, 0.02], ((i * 5 + r) % 5 - 2) * 0.05); q.scale.setScalar(s);
     if (kind === 3 && r !== 1) { gear(q, 0.13, 18, 0.018, [0, 0.13, -0.05], m.antiqueBrass, { spokes: 5 }); continue; }
     const cy = kind === 0 ? 0.20 : 0.15;
     if (kind === 0) { lathe(q, [[0, 0], [0.10, 0], [0.10, 0.02], [0.05, 0.05], [0.04, 0.10], [0, 0.10]], [0, 0, 0], m.antiqueBrass, 20); cyl(q, 0.095, 0.095, 0.08, [0, cy, 0], m.antiqueBrass, [PI / 2, 0, 0], 28); }
-    else if (kind === 1) { box(q, 0.24, 0.30, 0.13, [0, 0.15, 0], m.walnutBoiserie); box(q, 0.28, 0.03, 0.16, [0, 0.315, 0], m.darkWood); }
-    else { box(q, 0.34, 0.05, 0.14, [0, 0.025, 0], m.carvedLimestone); cyl(q, 0.105, 0.105, 0.09, [0, cy, 0], m.darkBronze, [PI / 2, 0, 0], 28); }
+    else if (kind === 1) { beveledBox(q, 0.24, 0.30, 0.13, [0, 0.15, 0], m.walnutBoiserie, null, 0.005); beveledBox(q, 0.28, 0.032, 0.16, [0, 0.315, 0], m.darkWood, null, 0.005); }
+    else { beveledBox(q, 0.34, 0.05, 0.14, [0, 0.025, 0], m.carvedLimestone, null, 0.006); cyl(q, 0.105, 0.105, 0.09, [0, cy, 0], m.darkBronze, [PI / 2, 0, 0], 28); }
     const zf = kind === 1 ? 0.067 : kind === 0 ? 0.042 : 0.047, d = new THREE.Mesh(new THREE.CircleGeometry(0.082, 26), m.dialFace); d.position.set(0, cy, zf); q.add(d);
     for (const [a, l, w] of [[-(11 + 47 / 60) * PI / 6, 0.042, 0.006], [-47 * PI / 30, 0.064, 0.004]]) box(q, w, l, 0.002, [-Math.sin(a) * l / 2, cy + Math.cos(a) * l / 2, zf + 0.003], m.darkVoid, [0, 0, a]);
   }
 
   // The lectern with the Count's confession, and the lamp over it.
   const lec = group(g, 'Lectern', [8.78, 0, -17.55], -0.75);
-  box(lec, 0.42, 0.06, 0.36, [0, 0.03, 0], m.darkWood); box(lec, 0.10, 0.98, 0.10, [0, 0.52, 0], m.walnutBoiserie); box(lec, 0.56, 0.035, 0.42, [0, 1.06, 0.0], m.walnutBoiserie, [0.42, 0, 0]); box(lec, 0.56, 0.04, 0.03, [0, 0.985, 0.195], m.darkWood, [0.42, 0, 0]);
+  beveledBox(lec, 0.44, 0.06, 0.38, [0, 0.03, 0], m.darkWood, null, 0.012);
+  beveledBox(lec, 0.11, 0.98, 0.11, [0, 0.52, 0], m.walnutBoiserie, null, 0.009);
+  beveledBox(lec, 0.56, 0.035, 0.42, [0, 1.06, 0.0], m.walnutBoiserie, [0.42, 0, 0], 0.008);
+  beveledBox(lec, 0.56, 0.04, 0.032, [0, 0.985, 0.195], m.darkWood, [0.42, 0, 0], 0.006);
   const book = group(g, 'ConfessionLedger', [8.78, 1.085, -17.55], -0.75), bt = group(book, 'Tilt'); bt.rotation.x = 0.42;
-  box(bt, 0.42, 0.020, 0.30, [0, 0.006, 0], m.greenLeather); for (const s of [-1, 1]) { box(bt, 0.198, 0.020, 0.28, [s * 0.100, 0.024, 0], m.parchment, [0, 0, s * 0.03]); const pg = new THREE.Mesh(new THREE.PlaneGeometry(0.188, 0.265).rotateX(-PI / 2), s < 0 ? m.confessionA : m.confessionB); pg.position.set(s * 0.100, 0.0348, 0); pg.rotation.z = s * 0.03; bt.add(pg); }
+  beveledBox(bt, 0.424, 0.020, 0.304, [0, 0.006, 0], m.greenLeather, null, 0.004);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) beveledBox(bt, 0.034, 0.022, 0.034, [sx * 0.198, 0.007, sz * 0.138], m.antiqueBrass, null, 0.002);
+  for (const s of [-1, 1]) { beveledBox(bt, 0.198, 0.020, 0.28, [s * 0.100, 0.024, 0], m.parchment, [0, 0, s * 0.03], 0.002); const pg = new THREE.Mesh(new THREE.PlaneGeometry(0.188, 0.265).rotateX(-PI / 2), s < 0 ? m.confessionA : m.confessionB); pg.position.set(s * 0.100, 0.0348, 0); pg.rotation.z = s * 0.03; bt.add(pg); }
   const [lx, ly, lz] = spec.zone_i_lights.ledger_lamp.pos, lamp = group(g, 'LedgerLamp', [lx, ly, lz]);
   cyl(lamp, 0.16, 0.18, 0.03, [0.32, 0.015 - ly, -0.42], m.wroughtIron, null, 20); cyl(lamp, 0.012, 0.012, ly + 0.10, [0.32, (0.10 - ly) / 2, -0.42], m.wroughtIron, null, 10); tube(lamp, [[0.32, 0.08, -0.42], [0.26, 0.22, -0.30], [0.08, 0.10, -0.08], [0, -0.07, 0]], 0.009, m.wroughtIron, 20, 7);
   lathe(lamp, [[0, -0.075], [0.045, -0.070], [0.055, -0.055], [0.02, -0.062], [0, -0.062]], [0, 0, 0], m.antiqueBrass); cyl(lamp, 0.014, 0.016, 0.050, [0, -0.038, 0], m.meltedBeeswax, null, 14); flame(fg, [lx, ly + 0.012, lz], m, 1.1);
 
   // The lever by the hidden door.
-  const lever = group(g, 'BookcaseLever', [7.88, 1.28, -11.655]); box(lever, 0.11, 0.26, 0.018, [0, 0, 0], m.antiqueBrass); box(lever, 0.022, 0.17, 0.010, [0, 0, -0.008], m.darkVoid);
+  const lever = group(g, 'BookcaseLever', [7.88, 1.28, -11.655]); beveledBox(lever, 0.11, 0.26, 0.018, [0, 0, 0], m.antiqueBrass, null, 0.004); box(lever, 0.022, 0.17, 0.010, [0, 0, -0.008], m.darkVoid);
   const stick = group(lever, 'Stick', [0, 0, 0.005]); stick.rotation.x = -0.55; cyl(stick, 0.008, 0.008, 0.17, [0, 0, -0.09], m.antiqueBrass, [PI / 2, 0, 0], 10); ball(stick, 0.018, [1, 1, 1], [0, 0, -0.18], m.antiqueBrass, undefined, 14);
   return { pedestal: ped, collar, jaws, key, cradle, book, lever, stick };
 }

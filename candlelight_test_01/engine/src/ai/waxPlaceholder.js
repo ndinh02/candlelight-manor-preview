@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { assemble, clipsFor, fromFile, mix, ramp, reel, reel2, sculptor, wrap } from './bodyKit.js';
+import { assemble, clipsFor, fromFile, mix, ramp, reel, reel2, sculptor, sharedVertexColorMaterial, wrap } from './bodyKit.js';
 
 /**
  * The wax-bound servant, built from code: after sheets/08_wax_servant_enemy_turnaround.jpg: a stooped
  * footman in green livery and an iron collar, whose head, hands and shoulders have run like candles, with stubs still burning on
- * him. One skinned mesh (cloth, wax, linen, leather, iron), 17 bones, and the clips the AI asks
+ * him. One skinned mesh (cloth, wax, iron; linen & leather folded into cloth via vertex colors), 17 bones, and the clips the AI asks
  * for by name. When assets/models/enemies/wax_servant.glb exists (same clip and bone names), that is used instead.
  * Metres; he stands on y = 0 and faces +z.
  */
@@ -23,8 +23,9 @@ const BONES = {
 };
 const at = (n) => BONES[n].slice(1);
 
-let shared = null; // the same body for every servant
-function bodyGeometry() {
+const geoCache = new WeakMap(); // the same body for every servant sharing a livery material
+function bodyGeometry(m) {
+  let shared = geoCache.get(m.servantLivery);
   if (shared) return shared;
   const s = sculptor();
   const torso = (x, y) => (y < 1.08 ? mix('hips', 'spine', ramp(0.92, 1.08, y)) : y < 1.30 ? mix('spine', 'chest', ramp(1.10, 1.28, y)) : mix('chest', 'neck', ramp(1.42, 1.50, y)));
@@ -121,14 +122,24 @@ function bodyGeometry() {
     [-1, -0.11, 1.38, 0.20, 0.013], [-1, -0.08, 1.37, 0.34, 0.016], [-1, -0.045, 1.36, 0.18, 0.012], [-1, -0.012, 1.36, 0.27, 0.015], [-1, 0.03, 1.36, 0.14, 0.012], [-1, 0.06, 1.37, 0.30, 0.013],
   ]) s.runOn('chest', coat, side, x, y + (side > 0 ? 0.004 : 0.01), l, r);
   for (const [b, x, y, z, h, r] of TAPERS) s.tube(1, [{ p: [x, y - 0.03, z], rx: r * 1.5 }, { p: [x, y + 0.01, z], rx: r * 1.05 }, { p: [x, y + h - 0.006, z], rx: r * 0.95 }, { p: [x, y + h, z], rx: r * 1.12 }, { p: [x, y + h - 0.003, z], rx: r * 0.6 }], b, { seg: 12 });
-  shared = s.build();
+  shared = s.build([
+    [[0, m.servantLivery.color], [2, m.servantLinen.color], [3, m.servantLeather.color]],
+    [[1, null]],
+    [[4, null]],
+  ]);
+  geoCache.set(m.servantLivery, shared);
   return shared;
 }
 /** Bone, x, foot y, z, height, radius of the candle stubs. */
-const TAPERS = [
+export const TAPERS = [
   ['chest', -0.165, 1.476, 0.012, 0.082, 0.0125], ['chest', -0.122, 1.480, -0.030, 0.052, 0.0115], ['chest', 0.150, 1.470, 0.006, 0.064, 0.0120],
   ['head', -0.036, 1.728, 0.075, 0.040, 0.0110], ['head', 0.044, 1.726, 0.062, 0.030, 0.0115],
 ];
+
+const TAPER_OFFSETS = TAPERS.map(([b, x, y, z, h]) => {
+  const o = at(b);
+  return [b, x - o[0], y + h + 0.004 - o[1], z - o[2]];
+});
 
 function mixed(a, b, k) { return () => mix(a, b, k); }
 
@@ -167,25 +178,118 @@ function makeClips() {
   ].map((c) => [c.name.replace('wax_', ''), c]));
   return clips;
 }
-// ----------------------------------------------------------------------------------------------------------- model
-/** `assets.wax_servant`: what loadGLB returned, or null. */
-export function buildWaxServant(m, sharedUniforms, assets) {
-  const file = fromFile(assets?.wax_servant, 'wax', { lit: true });
-  if (file) return file;
-  const { root, bones } = assemble(BONES, bodyGeometry(), [m.servantLivery, m.servantWax, m.servantLinen, m.servantLeather, m.servantIron], 'wax_servant');
-  const tapers = TAPERS.map(([b, x, y, z, h]) => {
-    const o = at(b);
-    const f = new THREE.Mesh(flameGeometry(), m.warmEmitter);
-    f.name = 'taper-flame';
-    f.position.set(x - o[0], y + h + 0.004 - o[1], z - o[2]);
-    bones[b].add(f);
-    return f;
-  });
-  return wrap({ root, bone: (n) => bones[n], animations: makeClips(), prefix: 'wax', tapers, lit: true });
-}
 
+// ----------------------------------------------------------------------------------------------------------- flames
 let flameGeo = null;
 /** A small still flame standing on y = 0. */
-function flameGeometry() {
-  return flameGeo ??= new THREE.LatheGeometry([[0, 0], [0.0045, 0.004], [0.0062, 0.011], [0.0048, 0.021], [0.0022, 0.031], [0, 0.038]].map((p) => new THREE.Vector2(...p)), 10);
+export function flameGeometry() {
+  if (!flameGeo) {
+    flameGeo = new THREE.LatheGeometry([[0, 0], [0.0045, 0.004], [0.0062, 0.011], [0.0048, 0.021], [0.0022, 0.031], [0, 0.038]].map((p) => new THREE.Vector2(...p)), 10);
+    flameGeo.computeVertexNormals();
+  }
+  return flameGeo;
+}
+
+const _tm = new THREE.Matrix4(), _rootM = new THREE.Matrix4();
+const _boneMats = { chest: new THREE.Matrix4(), head: new THREE.Matrix4() };
+function localMat(node, stop, out) {
+  out.identity();
+  for (let p = node; p && p !== stop; p = p.parent) {
+    _tm.compose(p.position, p.quaternion, p.scale);
+    out.premultiply(_tm);
+  }
+  return out;
+}
+
+/** Creates a dynamic BufferGeometry holding `maxFlames` copies of `flameGeometry()`. */
+export function createFlameBatchGeometry(maxFlames) {
+  const base = flameGeometry(), bp = base.attributes.position, bi = base.index;
+  const vCount = bp.count, iCount = bi.count;
+  const pos = new Float32Array(maxFlames * vCount * 3);
+  const nrm = new Float32Array(maxFlames * vCount * 3);
+  const idx = new Uint16Array(maxFlames * iCount);
+  for (let f = 0; f < maxFlames; f++) {
+    const vo = f * vCount, io = f * iCount;
+    for (let i = 0; i < iCount; i++) idx[io + i] = vo + bi.getX(i);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.setDrawRange(0, 0);
+  return { geo, vCount, iCount };
+}
+
+/** Writes this servant's 5 taper flames into a batched position/normal buffer. Returns number of flames written. */
+function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, worldPos = null, worldYaw = 0) {
+  if (glow <= 0.05) return 0;
+  const base = flameGeometry(), bp = base.attributes.position, bn = base.attributes.normal;
+  const vCount = bp.count;
+  const f = glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
+  const useWorld = !!worldPos;
+  if (useWorld) _rootM.makeRotationY(worldYaw).setPosition(worldPos[0], 0, worldPos[1]);
+  let chestReady = false, headReady = false;
+  for (let i = 0; i < TAPER_OFFSETS.length; i++) {
+    const [b, ox, oy, oz] = TAPER_OFFSETS[i];
+    if (b === 'chest' && !chestReady) {
+      localMat(bones.chest, root, _boneMats.chest);
+      if (useWorld) _boneMats.chest.premultiply(_rootM);
+      chestReady = true;
+    } else if (b === 'head' && !headReady) {
+      localMat(bones.head, root, _boneMats.head);
+      if (useWorld) _boneMats.head.premultiply(_rootM);
+      headReady = true;
+    }
+    const M = _boneMats[b].elements;
+    const sy = Math.max(0.05, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)));
+    const invSy = 1 / sy;
+    const oBase = (flameOffset + i) * vCount * 3;
+    for (let v = 0; v < vCount; v++) {
+      const lx = bp.getX(v) + ox, ly = bp.getY(v) * sy + oy, lz = bp.getZ(v) + oz;
+      const o = oBase + v * 3;
+      posArr[o] = M[0] * lx + M[4] * ly + M[8] * lz + M[12];
+      posArr[o + 1] = M[1] * lx + M[5] * ly + M[9] * lz + M[13];
+      posArr[o + 2] = M[2] * lx + M[6] * ly + M[10] * lz + M[14];
+      const nx = bn.getX(v), ny = bn.getY(v) * invSy, nz = bn.getZ(v);
+      const tx = M[0] * nx + M[4] * ny + M[8] * nz;
+      const ty = M[1] * nx + M[5] * ny + M[9] * nz;
+      const tz = M[2] * nx + M[6] * ny + M[10] * nz;
+      const l = Math.hypot(tx, ty, tz) || 1;
+      nrmArr[o] = tx / l; nrmArr[o + 1] = ty / l; nrmArr[o + 2] = tz / l;
+    }
+  }
+  return TAPER_OFFSETS.length;
+}
+
+// ----------------------------------------------------------------------------------------------------------- model
+/** `assets.wax_servant`: what loadGLB returned, or null. `opts.batchFlames`: enemyManager draws all servants' flames in 1 call. */
+export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
+  const file = fromFile(assets?.wax_servant, 'wax', { lit: true });
+  if (file) return file;
+  const cloth = sharedVertexColorMaterial(m.servantLivery, 'servantLivery');
+  const { root, bones } = assemble(BONES, bodyGeometry(m), [cloth, m.servantWax, m.servantIron], 'wax_servant');
+  let flameMesh = null, flameBatch = null;
+  if (!opts.batchFlames) {
+    flameBatch = createFlameBatchGeometry(TAPER_OFFSETS.length);
+    flameMesh = new THREE.Mesh(flameBatch.geo, m.warmEmitter);
+    flameMesh.name = 'taper-flames';
+    flameMesh.frustumCulled = false;
+    root.add(flameMesh);
+  }
+  const wrapped = wrap({
+    root, bone: (n) => bones[n], animations: makeClips(), prefix: 'wax', lit: true,
+    onUpdate: flameMesh ? (glow, time) => {
+      const wrote = writeTapers(bones, root, flameBatch.geo.attributes.position.array, flameBatch.geo.attributes.normal.array, 0, glow, time);
+      flameMesh.visible = wrote > 0;
+      if (wrote > 0) {
+        flameBatch.geo.attributes.position.needsUpdate = true;
+        flameBatch.geo.attributes.normal.needsUpdate = true;
+        flameBatch.geo.setDrawRange(0, wrote * flameBatch.iCount);
+      }
+    } : null,
+    dispose: flameBatch ? () => flameBatch.geo.dispose() : undefined,
+  });
+  wrapped.writeFlames = (posArr, nrmArr, flameOffset, time, worldPos, worldYaw) =>
+    writeTapers(bones, root, posArr, nrmArr, flameOffset, wrapped.glow, time, worldPos, worldYaw);
+  return wrapped;
 }

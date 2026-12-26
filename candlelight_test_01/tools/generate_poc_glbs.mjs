@@ -336,8 +336,8 @@ class MeshBuilder {
         const bIdx = a + 1;
         const c = a + stride;
         const dIdx = c + 1;
-        this.addTri(a, c, bIdx);
-        this.addTri(bIdx, c, dIdx);
+        this.addTri(a, bIdx, c);
+        this.addTri(bIdx, dIdx, c);
       }
     }
     // Bottom & top caps (outward facing)
@@ -423,7 +423,7 @@ class MeshBuilder {
     const capEnd = (stIdx, flip) => {
       const st = stations[stIdx];
       const pOther = stations[stIdx === 0 ? 1 : stIdx - 1].p;
-      const n = norm(flip ? sub(st.p, pOther) : sub(pOther, st.p));
+      const n = norm(sub(st.p, pOther));
       const sw = skinFn ? skinFn(st.p[0], st.p[1], st.p[2]) : null;
       const ci = this.addVertex(st.p[0], st.p[1], st.p[2], n[0], n[1], n[2], 0.5, 0.5, sw?.j || null, sw?.w || null);
       const ringStart = base + stIdx * stride;
@@ -1013,18 +1013,33 @@ function verifyGLBFile(filePath, expectSkin = false) {
     return arr;
   };
 
+  const readIndexVec = (accIdx) => {
+    const acc = gltf.accessors[accIdx];
+    const bv = gltf.bufferViews[acc.bufferView];
+    const is16 = acc.componentType === 5123;
+    const arr = [];
+    for (let i = 0; i < acc.count; i++) {
+      arr.push(is16 ? bin.readUInt16LE(bv.byteOffset + i * 2) : bin.readUInt32LE(bv.byteOffset + i * 4));
+    }
+    return arr;
+  };
+
   let maxOrthoErr = 0;
   let maxTanLenErr = 0;
   let maxWeightErr = 0;
   let totalTris = 0;
+  let inwardTris = 0;
+  const signedVols = [];
 
   for (const mesh of gltf.meshes) {
     for (const prim of mesh.primitives) {
       for (const req of ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT']) {
         if (prim.attributes[req] === undefined) throw new Error(`${filePath}: missing ${req}`);
       }
+      const pos = readFloatVec(prim.attributes.POSITION, 3);
       const nrm = readFloatVec(prim.attributes.NORMAL, 3);
       const tan = readFloatVec(prim.attributes.TANGENT, 4);
+      const idx = readIndexVec(prim.indices);
       const count = gltf.accessors[prim.attributes.POSITION].count;
       for (let i = 0; i < count; i++) {
         const tx = tan[i * 4], ty = tan[i * 4 + 1], tz = tan[i * 4 + 2], tw = tan[i * 4 + 3];
@@ -1034,6 +1049,23 @@ function verifyGLBFile(filePath, expectSkin = false) {
         if (ortho > maxOrthoErr) maxOrthoErr = ortho;
         if (tw !== 1 && tw !== -1) throw new Error(`${filePath}: invalid tangent handedness ${tw}`);
       }
+      let primVol = 0;
+      for (let i = 0; i < idx.length; i += 3) {
+        const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+        const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+        const bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
+        const cx = pos[c * 3], cy = pos[c * 3 + 1], cz = pos[c * 3 + 2];
+        const ux = bx - ax, uy = by - ay, uz = bz - az;
+        const vx = cx - ax, vy = cy - ay, vz = cz - az;
+        const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+        const nx = nrm[a * 3] + nrm[b * 3] + nrm[c * 3];
+        const ny = nrm[a * 3 + 1] + nrm[b * 3 + 1] + nrm[c * 3 + 1];
+        const nz = nrm[a * 3 + 2] + nrm[b * 3 + 2] + nrm[c * 3 + 2];
+        if (fx * nx + fy * ny + fz * nz < 0) inwardTris++;
+        primVol += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+      }
+      if (primVol <= 0) throw new Error(`${filePath}: non-positive primitive signed volume ${primVol.toFixed(6)}`);
+      signedVols.push(primVol);
       if (expectSkin) {
         if (prim.attributes.JOINTS_0 === undefined || prim.attributes.WEIGHTS_0 === undefined) {
           throw new Error(`${filePath}: missing skin attributes`);
@@ -1051,10 +1083,13 @@ function verifyGLBFile(filePath, expectSkin = false) {
           if (err > maxWeightErr) maxWeightErr = err;
         }
       }
-      totalTris += gltf.accessors[prim.indices].count / 3;
+      totalTris += idx.length / 3;
     }
   }
 
+  if (inwardTris > 0) {
+    throw new Error(`${filePath}: ${inwardTris} inward-wound triangle(s) detected`);
+  }
   if (maxOrthoErr > 1e-3 || maxTanLenErr > 1e-3 || maxWeightErr > 1e-4) {
     throw new Error(`${filePath}: math tolerances exceeded (ortho=${maxOrthoErr}, len=${maxTanLenErr}, wt=${maxWeightErr})`);
   }
@@ -1062,6 +1097,8 @@ function verifyGLBFile(filePath, expectSkin = false) {
   return {
     bytes: buf.length,
     tris: totalTris,
+    inwardTris,
+    signedVols,
     bones: gltf.skins ? gltf.skins[0].joints.length : 0,
     materials: gltf.materials.length,
     animations: gltf.animations ? gltf.animations.map((a) => a.name) : [],
@@ -1075,22 +1112,24 @@ function verifyGLBFile(filePath, expectSkin = false) {
 // 7. RUN
 // ============================================================================
 
+const onlyHare = process.argv.includes('--only-hare');
 fs.mkdirSync(path.dirname(OUT_HARE), { recursive: true });
-fs.mkdirSync(path.dirname(OUT_HAND), { recursive: true });
-
 const hare = buildLeapingHareGLB();
 fs.writeFileSync(OUT_HARE, hare.buf);
 const vHare = verifyGLBFile(OUT_HARE, false);
 
-const hand = buildSkinnedHandGLB();
-fs.writeFileSync(OUT_HAND, hand.buf);
-const vHand = verifyGLBFile(OUT_HAND, true);
-
-const combinedBytes = vHare.bytes + vHand.bytes;
 console.log('=== PoC GLB Self-Check PASSED ===');
-console.log(`obj_09_leaping_hare.glb: ${vHare.bytes} B | ${vHare.tris} tris | ${vHare.materials} mats | bounds Y=[${hare.stats.minY.toFixed(3)}, ${hare.stats.maxY.toFixed(3)}] X=[${hare.stats.minX.toFixed(3)}, ${hare.stats.maxX.toFixed(3)}] Z=[${hare.stats.minZ.toFixed(3)}, ${hare.stats.maxZ.toFixed(3)}] | maxOrtho=${vHare.maxOrthoErr.toExponential(2)} maxTanLen=${vHare.maxTanLenErr.toExponential(2)}`);
-console.log(`test_skinned_hand.glb:   ${vHand.bytes} B | ${vHand.tris} tris | ${vHand.bones} bones | ${vHand.materials} mat  | anims=[${vHand.animations.join(', ')}] | maxOrtho=${vHand.maxOrthoErr.toExponential(2)} maxTanLen=${vHand.maxTanLenErr.toExponential(2)} maxWeightErr=${vHand.maxWeightErr.toExponential(2)}`);
-console.log(`Combined size: ${combinedBytes} B (${(combinedBytes / 1024).toFixed(1)} KB) < 350 KB limit`);
-if (combinedBytes >= 350 * 1024) {
-  throw new Error(`Combined GLB size ${combinedBytes} exceeds 350 KB limit!`);
+console.log(`obj_09_leaping_hare.glb: ${vHare.bytes} B | ${vHare.tris} tris | inward=${vHare.inwardTris} | vol=[${vHare.signedVols.map((v) => v.toFixed(6)).join(', ')}] | ${vHare.materials} mats | bounds Y=[${hare.stats.minY.toFixed(3)}, ${hare.stats.maxY.toFixed(3)}] X=[${hare.stats.minX.toFixed(3)}, ${hare.stats.maxX.toFixed(3)}] Z=[${hare.stats.minZ.toFixed(3)}, ${hare.stats.maxZ.toFixed(3)}] | maxOrtho=${vHare.maxOrthoErr.toExponential(2)} maxTanLen=${vHare.maxTanLenErr.toExponential(2)}`);
+
+if (!onlyHare) {
+  fs.mkdirSync(path.dirname(OUT_HAND), { recursive: true });
+  const hand = buildSkinnedHandGLB();
+  fs.writeFileSync(OUT_HAND, hand.buf);
+  const vHand = verifyGLBFile(OUT_HAND, true);
+  const combinedBytes = vHare.bytes + vHand.bytes;
+  console.log(`test_skinned_hand.glb:   ${vHand.bytes} B | ${vHand.tris} tris | inward=${vHand.inwardTris} | vol=[${vHand.signedVols.map((v) => v.toFixed(6)).join(', ')}] | ${vHand.bones} bones | ${vHand.materials} mat  | anims=[${vHand.animations.join(', ')}] | maxOrtho=${vHand.maxOrthoErr.toExponential(2)} maxTanLen=${vHand.maxTanLenErr.toExponential(2)} maxWeightErr=${vHand.maxWeightErr.toExponential(2)}`);
+  console.log(`Combined size: ${combinedBytes} B (${(combinedBytes / 1024).toFixed(1)} KB) < 350 KB limit`);
+  if (combinedBytes >= 350 * 1024) {
+    throw new Error(`Combined GLB size ${combinedBytes} exceeds 350 KB limit!`);
+  }
 }

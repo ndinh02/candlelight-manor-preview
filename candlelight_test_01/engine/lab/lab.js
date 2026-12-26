@@ -345,9 +345,25 @@ function loadImageWithFallback(url, fallbackCanvas, timeoutMs = 6000) {
   });
 }
 
+let texManifestPromise = null;
+function getTextureManifest() {
+  if (!texManifestPromise) {
+    texManifestPromise = fetch(`${TEX_BASE}/material_manifest.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return texManifestPromise;
+}
+
 async function loadPBRSet(key, overrideRep = null) {
   const def = REAL_MATERIALS[key];
   const rep = overrideRep || def.rep;
+  const manifest = await getTextureManifest();
+  const entry = manifest?.materials?.[key];
+  const pathFor = (mapKey) => {
+    const raw = entry?.[mapKey];
+    return raw ? raw.replace(/^\.?\/?textures\//, '').replace(/^\//, '') : def[mapKey];
+  };
   const fallbacks = {
     diamond_stone_floor: ['#5a534c', '#26221f'],
     baroque_fresco_wall: ['#8a7459', '#67533f'],
@@ -364,10 +380,10 @@ async function loadPBRSet(key, overrideRep = null) {
   };
   const [c1, c2] = fallbacks[key] || ['#7a6852', '#4c3e30'];
   const [albSrc, normSrc, roughSrc, aoSrc] = await Promise.all([
-    loadImageWithFallback(`${TEX_BASE}/${def.albedo}`, makeFallbackCanvas('albedo', c1, c2)),
-    loadImageWithFallback(`${TEX_BASE}/${def.normal}`, makeFallbackCanvas('normal')),
-    loadImageWithFallback(`${TEX_BASE}/${def.roughness}`, makeFallbackCanvas('roughness')),
-    loadImageWithFallback(`${TEX_BASE}/${def.ao}`, makeFallbackCanvas('ao')),
+    loadImageWithFallback(`${TEX_BASE}/${pathFor('albedo')}`, makeFallbackCanvas('albedo', c1, c2)),
+    loadImageWithFallback(`${TEX_BASE}/${pathFor('normal')}`, makeFallbackCanvas('normal')),
+    loadImageWithFallback(`${TEX_BASE}/${pathFor('roughness')}`, makeFallbackCanvas('roughness')),
+    loadImageWithFallback(`${TEX_BASE}/${pathFor('ao')}`, makeFallbackCanvas('ao')),
   ]);
   const makeTex = (src, srgb) => {
     const t = new THREE.Texture(src);
