@@ -18,6 +18,10 @@ const SECTIONS = [
     { key: 'headBob', label: 'Head movement (0 = none)', min: 0, max: 1, step: 0.05 },
     { key: 'freeCam', label: 'Free camera (fly, no collision)' },
   ]],
+  ['Inspect', [
+    { key: 'noEnemies', label: 'No enemies' },
+    { key: 'unlockDoors', label: 'Unlock every door' },
+  ]],
   ['Interaction', [
     { key: 'hints', label: 'Glint on things you can examine' },
   ]],

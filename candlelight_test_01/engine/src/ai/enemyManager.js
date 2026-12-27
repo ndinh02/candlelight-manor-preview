@@ -76,10 +76,32 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     darkFor = 0;
     changed = true;
   }
+  /** What the last of them leaves behind: no dread, no candle flames and no light from them. */
+  function nobody() {
+    flameMesh.visible = false;
+    flameBatch.geo.setDrawRange(0, 0);
+    tension = 0;
+    darkFor = 0;
+    sharedUniforms.uTaperCol.value.setRGB(0, 0, 0);
+  }
   let closed = false; // tests empty the house and keep it empty
+  let away = null; // everyone, while the control panel keeps them out of the house
+  function setAway(on) {
+    if (on === !!away) return;
+    if (on) { away = list.splice(0); for (const e of away) sleep(e); nobody(); changed = true; return; }
+    list.push(...away);
+    away = null;
+    reset();
+    // Back where they belong, but not in front of the player.
+    for (const e of list) {
+      if (e.state === 'downed' || (e.room !== player.room && !portals.visible.has(e.room))) continue;
+      const at = e.route.find(([x, z]) => { const r = nav.locate(x, z); return r !== player.room && !portals.visible.has(r); });
+      if (at) Object.assign(e, { x: at[0], z: at[1], room: nav.locate(...at) });
+    }
+  }
   /** Everyone who should be in the house by now and is not. */
   function staff() {
-    if (closed) return;
+    if (closed || away) return;
     for (const h of HOUSEHOLD) {
       if ((h.full && !full) || (h.after && !progress.worldEvents?.[h.after]) || list.some((e) => e.id === h.id)) continue;
       // Nobody appears in the player's room, or in one they can see into.
@@ -597,14 +619,10 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         else set(i, e.x, e.z, 0.66, 0.58, e.yaw);
       }
     },
-    spawn, reset, staff, update, keepApart, zones, bus,
+    spawn, reset, staff, setAway, away: () => !!away, update, keepApart, zones, bus,
     clear() {
       for (const e of list.splice(0)) sleep(e);
-      flameMesh.visible = false;
-      flameBatch.geo.setDrawRange(0, 0);
-      tension = 0;
-      darkFor = 0;
-      sharedUniforms.uTaperCol.value.setRGB(0, 0, 0);
+      nobody();
       closed = true;
     },
     raw: () => list, // tests and tools only

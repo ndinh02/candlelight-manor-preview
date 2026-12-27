@@ -710,6 +710,50 @@ const sections = {
     await page.context().close();
   },
 
+  /** The control panel's Inspect switches: nobody about and nothing locked, without touching the save. */
+  async inspect() {
+    const page = await boot('?capture=1&skipIntro=1&mode=full', { size: [640, 360] });
+    const M = (fn, arg) => page.evaluate(fn, arg);
+    const tick = (key, on) => M(([k, v]) => { const c = document.querySelector(`[data-key="${k}"]`); c.checked = v; c.dispatchEvent(new Event('change')); }, [key, on]);
+    const look = () => M(() => {
+      const m = window.__MANOR__;
+      return { doors: m.portalState(), who: m.enemies().map((e) => e.id), saved: JSON.parse(localStorage.getItem('manor-progress-full') || '{}').portals ?? {} };
+    });
+    await M(() => window.__MANOR__.setRenderEnabled(false));
+    await page.step(5, 16);
+    const gun = await M(() => window.__MANOR__.interact().targets.find((t) => /Webley/.test(t.name))?.center);
+    check('in the whole house the revolver lies in the study from the start', gun?.[0] > 3.9 && gun[2] < -6, gun);
+
+    const before = await look();
+    await tick('unlockDoors', true);
+    const open = await look();
+    const shut = (d) => Object.entries(d).filter(([id, v]) => id !== 'portal_exit' && ['locked', 'bolted'].includes(v)).map(([id]) => id);
+    check('unlocking leaves no lock, bolt or bar in the house', shut(before.doors).length === 7 && !shut(open.doors).length, { before: before.doors, after: open.doors });
+    check('the household comes in through the unlocked doors', open.who.length > 0, open.who);
+    await M(() => { window.__use = (id) => { let done = false; window.__MANOR__.scene.traverse((o) => { const x = o.userData.examine; if (!done && x && [x.targetId, x.name].includes(id) && x.activate) { done = true; x.activate(); } }); return done; }; });
+    const used = await M(() => ['West door', 'Bookcase', 'Bronze door', 'Tall doors'].map((n) => window.__use(n)));
+    await page.step(100, 16);
+    const swung = await look();
+    check('a click opens the west door, the bookcase, the bronze door and the tall doors', used.every(Boolean) && ['portal_ad', 'portal_bi', 'portal_gi', 'portal_ag'].every((id) => swung.doors[id] === 'open'), swung.doors);
+
+    await tick('noEnemies', true);
+    await page.step(30, 16);
+    await M(() => window.__use('Garden door'));
+    await page.step(30, 16);
+    const empty = await look();
+    check('with no enemies the house empties and stays empty', !empty.who.length, empty.who);
+    await tick('noEnemies', false);
+    const again = await look();
+    check('and they come back', again.who.length >= open.who.length, again.who);
+
+    await tick('unlockDoors', false);
+    await page.step(100, 16);
+    const after = await look();
+    check('every door goes back to how it was, and none of it was saved', shut(after.doors).join() === shut(before.doors).join() && !Object.keys(after.saved).some((id) => shut(before.doors).includes(id)), after);
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
   /** Act II: the mason's clues, his key, and what a reload keeps. */
   async act2() {
     const { page, M, go, state, click, press, escape } = await bootWing2();

@@ -77,5 +77,7 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 
 On a slow graphics card the game automatically lowers render sharpness (down to half resolution) before dropping frames; the FPS line in the control panel shows the current sharpness, and **Speed** sets it manually (`autoSharp` / `sharpness`). **Camera > Head movement** scales walking/breathing camera motion from `0` (off) to `1` (full stride), defaulting to `0.25`.
 
+For looking round, **Inspect** in the panel has *No enemies* and *Unlock every door*. Neither is saved.
+
 The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 

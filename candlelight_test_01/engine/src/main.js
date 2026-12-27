@@ -1584,11 +1584,12 @@ async function init() {
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
   const progress = loadProgress(fullCampaign);
-  // ?wing2=1 opens the west door from the start, and the revolver waits in the cloister's cabinet instead of the study.
+  // ?wing2=1 opens the west door from the start. The revolver then waits in the cloister's cabinet, but in the whole house it
+  // lies in the study, before anyone is about; only the spare cartridges are in the cabinet.
   const wing2Open = query.has('wing2') && query.get('wing2') !== '0';
   const [sx, sy, sz] = wing2Rooms.d.cabinetShelf;
   const items = buildItems(materials, sharedUniforms, handheld.root, wing2Open || fullCampaign ? {
-    revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 },
+    ...(fullCampaign ? {} : { revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 } }),
     ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
     coach_gun: { pos: [-12.50, 0.900, -11.20], rotY: Math.PI / 2 - 0.08 },
     ammo_shells_12g: { pos: [-12.22, 0.900, -11.18], rotY: -0.35 },
@@ -1704,9 +1705,15 @@ async function init() {
     addShadow: (shadow, room) => { bodyProxies.set(shadow, room); },
     removeShadow: (shadow) => { bodyProxies.delete(shadow); },
   });
-  const calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
+  let calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
   /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
   const staffHouse = () => { if (!calm && portals.portals.get('portal_ad').state !== 'locked') enemies.staff(); };
+  /** The control panel's "No enemies". Turning it off again brings the household back, also after ?calm=1. */
+  const keepEnemiesAway = (on) => {
+    calm = on;
+    enemies.setAway(on);
+    if (on) { tension = 0; pushTension(); enemies.blobs(contactBlobs.userData.setGuest); } else staffHouse();
+  };
   portals.onChange(staffHouse);
   window.addEventListener('manor:worldEvent', staffHouse);
   staffHouse();
@@ -1738,7 +1745,7 @@ async function init() {
   const DEFAULTS = {
     exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
     re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
-    fov: 55, eyeHeight: 1.6, headBob: reduceMotion ? 0 : HEAD_MOTION, autoSharp: true, freeCam: false, hints: true, inspector: false,
+    fov: 55, eyeHeight: 1.6, headBob: reduceMotion ? 0 : HEAD_MOTION, autoSharp: true, noEnemies: calm, unlockDoors: false, freeCam: false, hints: true, inspector: false,
   };
   const setters = {
     exposure: setExposure,
@@ -1758,6 +1765,8 @@ async function init() {
     headBob: (v) => { headBob = clamp01(v); remember('manor-head-motion', headBob); },
     autoSharp: (v) => governor.choose(v ? true : pictureScale),
     sharpness: (v) => governor.choose(v),
+    noEnemies: (v) => keepEnemiesAway(!!v),
+    unlockDoors: (v) => { wing2.unlockAll(!!v); if (v) bag.toast('Every door in the house opens now.'); },
     freeCam: (v) => { freeCam = !!v; posed = true; },
     hints: (v) => interact.setHints(v),
     inspector: (v) => setInspector(!!v),
@@ -1773,7 +1782,7 @@ async function init() {
       handheld: held === 'candle', handBrightness: handScale,
       hints: interact.getHints(), soundOn: sound.getEnabled(), volume: sound.getVolume(), re4: re4Mood, post: postEnabled, ao: aoEnabled,
       shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
-      eyeHeight, headBob, autoSharp: governor.auto(), sharpness: pictureScale, freeCam, viewpoint: posed ? activeViewpoint : -1, inspector: !gameplayMode,
+      eyeHeight, headBob, autoSharp: governor.auto(), sharpness: pictureScale, noEnemies: calm, unlockDoors: wing2.unlocked(), freeCam, viewpoint: posed ? activeViewpoint : -1, inspector: !gameplayMode,
     }),
     set: (key, value) => { setters[key](value); updateHUD(); },
     goTo: applyViewpoint,
