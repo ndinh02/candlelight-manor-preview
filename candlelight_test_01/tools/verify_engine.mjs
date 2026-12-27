@@ -34,6 +34,7 @@ const browser = await chromium.launch({
 async function boot(query = '', { size = [480, 270], storage = null, route = null } = {}) {
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
   const page = await context.newPage();
+  page.setDefaultNavigationTimeout(120000); // software drawing on a busy machine is slow to let go of the old page
   page.problems = [];
   page.warnings = [];
   page.on('console', (m) => {
