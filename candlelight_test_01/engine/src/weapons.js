@@ -288,3 +288,52 @@ export function createShove(emit) {
   };
   return s;
 }
+
+/**
+ * Pure-JS 6-DOF damped second-order weapon spring solver: [x, y, z, rx, ry, rz].
+ * Decouples tactile gun kick, trigger preload, ADS snap, reload jolts, and look inertia
+ * from camera recoil so iron sights stay crisp and responsive.
+ */
+export function createWeaponSpring({ stiffness = [190, 210, 170, 220, 190, 180], damping = [21, 22, 19, 22, 20, 19] } = {}) {
+  const pos = new Float64Array(6); // x, y, z (m), rx, ry, rz (rad)
+  const vel = new Float64Array(6);
+  const s = { pos, vel };
+
+  s.impulse = (dp = null, dr = null) => {
+    if (dp) { vel[0] += dp[0] ?? 0; vel[1] += dp[1] ?? 0; vel[2] += dp[2] ?? 0; }
+    if (dr) { vel[3] += dr[0] ?? 0; vel[4] += dr[1] ?? 0; vel[5] += dr[2] ?? 0; }
+  };
+  s.adsKick = (entering) => {
+    s.impulse(
+      [entering ? -0.008 : 0.006, entering ? 0.012 : -0.010, entering ? -0.018 : 0.012],
+      [entering ? 0.04 : -0.03, entering ? -0.03 : 0.02, entering ? -0.10 : 0.08],
+    );
+  };
+  s.lookSway = (dx, dy) => {
+    vel[0] = clamp(vel[0] - dx * 0.00055, -0.35, 0.35);
+    vel[1] = clamp(vel[1] + dy * 0.00055, -0.35, 0.35);
+    vel[4] = clamp(vel[4] - dx * 0.0014, -1.2, 1.2);
+    vel[5] = clamp(vel[5] + dx * 0.0018, -1.6, 1.6);
+    vel[3] = clamp(vel[3] + dy * 0.0010, -1.0, 1.0);
+  };
+  s.update = (dt) => {
+    const h = Math.min(0.05, Math.max(0, dt));
+    if (h <= 0) return pos;
+    const steps = h > 0.02 ? 2 : 1;
+    const sub = h / steps;
+    for (let k = 0; k < steps; k++) {
+      for (let i = 0; i < 6; i++) {
+        const acc = -stiffness[i] * pos[i] - damping[i] * vel[i];
+        vel[i] += acc * sub;
+        pos[i] += vel[i] * sub;
+      }
+    }
+    // Clamp extreme excursions under unusually long frame steps.
+    for (let i = 0; i < 3; i++) pos[i] = clamp(pos[i], -0.08, 0.08);
+    for (let i = 3; i < 6; i++) pos[i] = clamp(pos[i], -0.55, 0.55);
+    return pos;
+  };
+  s.reset = () => { pos.fill(0); vel.fill(0); };
+  return s;
+}
+

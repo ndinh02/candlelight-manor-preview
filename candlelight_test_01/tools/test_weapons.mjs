@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Checks the weapon rules in engine/src/weapons.js against bible 02 §2.2–2.3. No browser needed. */
 import assert from 'node:assert/strict';
-import { WEAPONS, STACKS, createWeapon, createAim, createRecoil, createShove, damageAt, staggerAt, useTonic, SHOVE, TONIC_HP, MAX_HP } from '../engine/src/weapons.js';
+import { WEAPONS, STACKS, createWeapon, createAim, createRecoil, createShove, createWeaponSpring, damageAt, staggerAt, useTonic, SHOVE, TONIC_HP, MAX_HP } from '../engine/src/weapons.js';
+import { createGameState } from '../engine/src/gameState.js';
 
 const DT = 1 / 120;
 const near = (a, b, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b} ± ${e}`);
@@ -142,6 +143,38 @@ const tests = {
     assert.equal(cap.ok, true); assert.equal(cap.hp, MAX_HP); assert.equal(cap.count, 0); assert.equal(cap.healed, 20);
   },
   'every gun has a carry limit for its ammunition'() { for (const d of Object.values(WEAPONS)) assert.ok(STACKS[d.ammo].max > 0); },
+  '6-DOF weapon spring kicks, damps smoothly back to zero, and resets cleanly'() {
+    const sp = createWeaponSpring();
+    sp.impulse([0, 0.02, 0.05], [0.30, -0.08, 0.12]);
+    for (let i = 0; i < 6; i++) sp.update(DT);
+    assert.ok(sp.pos[2] > 0.001 && sp.pos[3] > 0.005, `unexpected spring peak: z=${sp.pos[2]}, rx=${sp.pos[3]}`);
+    sp.adsKick(true);
+    sp.lookSway(20, -10);
+    for (let t = 0; t < 2.0; t += DT) sp.update(DT);
+    for (let i = 0; i < 6; i++) near(sp.pos[i], 0, 0.002);
+    sp.impulse([0.1, 0.1, 0.1], [0.5, 0.5, 0.5]);
+    sp.update(DT);
+    sp.reset();
+    assert.ok(Array.from(sp.pos).every((v) => v === 0));
+  },
+  'xstate gameState transitions activity and camera modes cleanly'() {
+    const gs = createGameState({ mode: 'playing', cameraMode: 'posed' });
+    assert.equal(gs.snapshot().backend, 'xstate');
+    assert.equal(gs.isUiOpen(), false);
+    assert.equal(gs.isPosed(), true);
+    gs.sync({ mode: gs.resolveMode({ examining: true }), cameraMode: gs.resolveCameraMode({ posed: false }) });
+    assert.equal(gs.isExamining(), true);
+    assert.equal(gs.isUiOpen(), false); // examining is distinct from uiOpen panels
+    assert.equal(gs.isEnemiesResting(), true);
+    assert.equal(gs.isLive(), true);
+    gs.sync({ mode: gs.resolveMode({ bag: true }) });
+    assert.equal(gs.isUiOpen(), true);
+    assert.equal(gs.isEnemiesResting(), true);
+    gs.sync({ mode: gs.resolveMode({}) });
+    assert.equal(gs.canMove(), true);
+    assert.equal(gs.isEnemiesResting(), false);
+    gs.stop();
+  },
 };
 let bad = 0;
 for (const [name, fn] of Object.entries(tests)) {

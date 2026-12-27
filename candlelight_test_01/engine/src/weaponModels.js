@@ -262,6 +262,38 @@ export function buildCartridges(m) {
   return g;
 }
 
+/** Single visible ammo prop pinched in the left hand during reload_shell. */
+export function buildReloadRound(m) {
+  const root = new THREE.Group();
+  root.name = 'reload_round_group';
+
+  const rev = new THREE.Group();
+  rev.name = 'reload_revolver_webley';
+  rev.add(mesh(cartridgeGeometry(), m.antiqueBrass, [0, -0.014, 0]));
+  rev.add(mesh(lathe([[0.0055, 0.0185], [0.0055, 0.0215], [0.0046, 0.0265], [0.0026, 0.0295], [0, 0.0300]], 12), m.wroughtIron, [0, -0.014, 0]));
+  rev.rotation.set(Math.PI / 2, 0, 0);
+
+  const shell = new THREE.Group();
+  shell.name = 'reload_coach_gun';
+  shell.add(mesh(lathe([[0.0098, 0.014], [0.0098, 0.056], [0.0084, 0.057], [0, 0.056]], 14), m.oxbloodLeather, [0, -0.028, 0]));
+  shell.add(mesh(lathe([[0, 0], [0.0110, 0], [0.0110, 0.0016], [0.0101, 0.002], [0.0101, 0.015]], 14), m.antiqueBrass, [0, -0.028, 0]));
+  shell.rotation.set(Math.PI / 2, 0, 0);
+
+  const ball = new THREE.Group();
+  ball.name = 'reload_percussion_pistol';
+  ball.add(mesh(new THREE.SphereGeometry(0.0078, 12, 10), m.wroughtIron));
+
+  rev.visible = shell.visible = ball.visible = false;
+  root.add(rev, shell, ball);
+  root.visible = false;
+  root.userData.setWeapon = (id) => {
+    rev.visible = id === 'revolver_webley';
+    shell.visible = id === 'coach_gun';
+    ball.visible = id === 'percussion_pistol';
+  };
+  return root;
+}
+
 export function buildTonic(m) {
   const g = new THREE.Group();
   g.add(mesh(lathe([[0, 0], [0.024, 0], [0.026, 0.003], [0.026, 0.062], [0.022, 0.072], [0.0105, 0.080], [0.0095, 0.096], [0.0125, 0.098], [0.0125, 0.103], [0.0085, 0.104]], 32), m.tonicGlass ?? m.oxbloodLeather));

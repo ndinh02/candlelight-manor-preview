@@ -1285,6 +1285,80 @@ const sections = {
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },
+
+  /** Integrated tech stack: navcat NavMesh, mistreevous BT, xstate gameState, Rapier ragdolls & props, hit flinch, reload cartridge. */
+  async techstack() {
+    const { page, M, click } = await bootWing2(true);
+    const navInfo = await M(() => window.__MANOR__.nav.navMeshInfo());
+    check('navcat solo polygon NavMesh built cleanly', navInfo.backend === 'navcat' && navInfo.polys > 0, navInfo);
+
+    const gsStart = await M(() => window.__MANOR__.gameState());
+    await M(() => window.__MANOR__.teleportToRoom('zone_b'));
+    await page.step(4, 16);
+    const gsLive = await M(() => window.__MANOR__.gameState());
+    await click('Leaning bust', [0.1, 0.05, 1.2]);
+    const gsExam = await M(() => window.__MANOR__.gameState());
+    await page.keyboard.press('Escape'); await page.step(14, 30);
+    const gsAfter = await M(() => window.__MANOR__.gameState());
+    check('xstate gameState tracks posed/live and playing/examine/playing cleanly', gsStart.backend === 'xstate' && gsStart.posed && gsLive.live && gsExam.examining && gsExam.enemiesResting && !gsAfter.examining, { gsStart, gsLive, gsExam, gsAfter });
+
+    const rapierOk = await M(async () => { await window.__MANOR__.rapier.ready; return window.__MANOR__.rapier.stats(); });
+    check('lazy @dimforge/rapier3d-compat initializes with dynamic props', rapierOk.ready && !rapierOk.failed && rapierOk.dynamicProps >= 2, rapierOk);
+
+    // Shoot dynamic debris prop in zone_a and verify it physically moves.
+    const propMoved = await M(() => {
+      const m = window.__MANOR__, p = m.dynProps[0];
+      const before = p.position.toArray();
+      m.rapier.applyShotImpulse(p, p.position, { x: 1, y: 0.25, z: -0.4 }, 3.2);
+      for (let i = 0; i < 18; i++) m.rapier.step(1 / 60);
+      const after = p.position.toArray();
+      return { before, after, dist: Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]) };
+    });
+    check('shooting a dynamic Rapier prop wakes and moves it', propMoved.dist > 0.05, propMoved);
+
+    // Spawn an enemy, verify mistreevous BT + immediate non-stagger hit flinch + visible reload round + Rapier ragdoll on death while clip reaches down_loop.
+    await M(() => {
+      const m = window.__MANOR__;
+      m.enemyManager.clear();
+      m.giveItem('revolver_webley');
+      m.giveItem('ammo_revolver_455');
+      m.setHeld('revolver_webley');
+      m.spawnEnemy('wax_servant', 'zone_d', -5.6, -8.0, { yaw: Math.PI });
+      m.setCamera(-5.6, 1.6, -5.0, -5.6, 1.3, -8.0, 55);
+    });
+    await page.step(4, 16);
+    const hit1 = await M(() => {
+      const m = window.__MANOR__, e = m.enemyManager.raw()[0];
+      m.combat.enemies.onHit({ id: e.id, zone: 'torso', damage: 20, stagger: 10, dir: { x: 0, y: 0, z: -1 }, weapon: 'revolver_webley' });
+      window.__step(2, 16);
+      return m.enemies()[0];
+    });
+    check('mistreevous BT active and non-stagger hit #1 triggers immediate bone flinch', hit1.btBackend === 'mistreevous' && hit1.state !== 'staggered' && hit1.flinch > 0.01, { bt: hit1.btBackend, state: hit1.state, flinch: hit1.flinch });
+
+    const killInfo = await M(() => {
+      const m = window.__MANOR__, e = m.enemyManager.raw()[0];
+      m.combat.enemies.onHit({ id: e.id, zone: 'head', damage: 200, stagger: 120, dir: { x: 0, y: 0.1, z: -1 }, weapon: 'revolver_webley' });
+      for (let i = 0; i < 80; i++) window.__step(1, 33);
+      return { foe: m.enemies()[0], rapier: m.rapier.stats() };
+    });
+    check('killing an enemy activates a Rapier ragdoll and still reaches down_loop', killInfo.foe.state === 'downed' && killInfo.foe.ragdoll && killInfo.foe.clip === 'down_loop' && killInfo.rapier.totalRagdolls >= 1, killInfo);
+
+    // Wait for full fire+cycle (0.58 s) before starting reload so reloadRoundVisible is observable.
+    await M(() => {
+      const m = window.__MANOR__;
+      m.combat.setRandom(() => 0);
+      m.combat.setAiming(true);
+      m.combat.pull();
+    });
+    await page.step(44, 16);
+    await M(() => window.__MANOR__.combat.reload());
+    await page.step(Math.round(0.95 / 0.016), 16);
+    const reloadState = await M(() => window.__MANOR__.combat.state());
+    check('reloading displays pinched cartridge mesh in left hand', reloadState.gun?.phase === 'round' && reloadState.reloadRoundVisible === true, { phase: reloadState.gun?.phase, reloadRoundVisible: reloadState.reloadRoundVisible });
+
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
 };
 
 for (const [name, run] of Object.entries(sections)) {

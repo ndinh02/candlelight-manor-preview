@@ -303,6 +303,10 @@ export function createPhysics({ roots, dynamic = [], exclude = [] }) {
 
   return {
     moveCapsule, raycastWorld, hasLineOfSight, raycastShot, groundHeight, canStand, addSolidMover, bvh,
+    getStaticMeshData: () => ({
+      vertices: geometry.getAttribute('position').array,
+      indices: geometry.index.array,
+    }),
     overlapAt: (x, y, z, radius = 0.22, height = 1.68) => overlap(x, y, z, radius, height),
     addMover: (o) => moving.add(o),
     removeMover: (o) => moving.delete(o),

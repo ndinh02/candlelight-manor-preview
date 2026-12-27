@@ -53,7 +53,7 @@ const BURST_STYLE = {
   glass: { n: 12, col: [0.76, 0.86, 0.88], additive: true, heavy: true, speedMin: 1.6, speedMax: 3.8, sizeMin: 0.006, sizeMax: 0.014, lifeMin: 0.22, lifeMax: 0.45, grav: 7.8, drag: 1.0, spread: 0.88 },
 };
 
-export function createCombatVfx(scene, { onCasingBounce = null, floorY = null } = {}) {
+export function createCombatVfx(scene, { onCasingBounce = null, floorY = null, rapier = null } = {}) {
   const maxSmoke = 64;
   const maxCasings = 24;
   const maxBursts = 160;
@@ -371,6 +371,10 @@ export function createCombatVfx(scene, { onCasingBounce = null, floorY = null } 
     c.len = cfg.len;
     c.bounces = 0;
     c.kind = kind;
+    const rw = typeof rapier === 'function' ? rapier() : rapier;
+    c.rapier = rw?.isReady?.()
+      ? rw.spawnCasing({ pos: _p, vel: { x: c.vx, y: c.vy, z: c.vz }, angVel: { x: c.wx, y: c.wy, z: c.wz }, radius: cfg.r, len: cfg.len, life: c.life })
+      : null;
     _c.setRGB(cfg.col[0], cfg.col[1], cfg.col[2]);
     casingInst.setColorAt(i, _c);
     if (casingInst.instanceColor) casingInst.instanceColor.needsUpdate = true;
@@ -499,44 +503,52 @@ export function createCombatVfx(scene, { onCasingBounce = null, floorY = null } 
         c.age += dt;
         if (c.age >= c.life) continue;
         const gy = (typeof floorY === 'function' ? floorY(c.x, c.z) : 0) + c.r;
-        if (c.y > gy + 0.001 || Math.abs(c.vy) > 0.05 || c.bounces === 0) {
-          c.vy -= 9.8 * dt;
-          c.x += c.vx * dt;
-          c.y += c.vy * dt;
-          c.z += c.vz * dt;
-          c.rx += c.wx * dt;
-          c.ry += c.wy * dt;
-          c.rz += c.wz * dt;
-          if (c.y <= gy) {
-            c.y = gy;
-            const impactSpeed = -c.vy;
-            if (impactSpeed > 0.42 && c.bounces < 3) {
-              c.vy = impactSpeed * 0.42;
-              c.vx *= 0.62;
-              c.vz *= 0.62;
-              c.wx *= 0.55;
-              c.wy *= 0.55;
-              c.wz *= 0.55;
-              c.bounces++;
-              if (onCasingBounce) {
-                _p.set(c.x, c.y, c.z);
-                onCasingBounce(_p, impactSpeed, c.kind);
+        const fade = c.age > c.life - 0.8 ? Math.max(0.01, (c.life - c.age) / 0.8) : 1;
+        if (c.rapier?.body) {
+          const t = c.rapier.body.translation();
+          const r = c.rapier.body.rotation();
+          c.x = t.x; c.y = t.y; c.z = t.z;
+          _p.set(t.x, t.y, t.z);
+          _q.set(r.x, r.y, r.z, r.w);
+        } else {
+          if (c.y > gy + 0.001 || Math.abs(c.vy) > 0.05 || c.bounces === 0) {
+            c.vy -= 9.8 * dt;
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            c.z += c.vz * dt;
+            c.rx += c.wx * dt;
+            c.ry += c.wy * dt;
+            c.rz += c.wz * dt;
+            if (c.y <= gy) {
+              c.y = gy;
+              const impactSpeed = -c.vy;
+              if (impactSpeed > 0.42 && c.bounces < 3) {
+                c.vy = impactSpeed * 0.42;
+                c.vx *= 0.62;
+                c.vz *= 0.62;
+                c.wx *= 0.55;
+                c.wy *= 0.55;
+                c.wz *= 0.55;
+                c.bounces++;
+                if (onCasingBounce) {
+                  _p.set(c.x, c.y, c.z);
+                  onCasingBounce(_p, impactSpeed, c.kind);
+                }
+              } else {
+                c.vy = 0;
+                c.vx *= Math.exp(-dt * 9);
+                c.vz *= Math.exp(-dt * 9);
+                c.wx *= Math.exp(-dt * 12);
+                c.wy *= Math.exp(-dt * 12);
+                c.wz *= Math.exp(-dt * 12);
+                c.rx = Math.PI * 0.5;
+                c.bounces = 3;
               }
-            } else {
-              c.vy = 0;
-              c.vx *= Math.exp(-dt * 9);
-              c.vz *= Math.exp(-dt * 9);
-              c.wx *= Math.exp(-dt * 12);
-              c.wy *= Math.exp(-dt * 12);
-              c.wz *= Math.exp(-dt * 12);
-              c.rx = Math.PI * 0.5;
-              c.bounces = 3;
             }
           }
+          _p.set(c.x, c.y, c.z);
+          _q.setFromEuler(_e.set(c.rx, c.ry, c.rz));
         }
-        const fade = c.age > c.life - 0.8 ? Math.max(0.01, (c.life - c.age) / 0.8) : 1;
-        _p.set(c.x, c.y, c.z);
-        _q.setFromEuler(_e.set(c.rx, c.ry, c.rz));
         _s.set(c.r * fade, c.len * fade, c.r * fade);
         _m.compose(_p, _q, _s);
         casingInst.setMatrixAt(alive++, _m);

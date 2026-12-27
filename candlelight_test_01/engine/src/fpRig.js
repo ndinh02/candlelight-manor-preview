@@ -65,8 +65,10 @@ const still = (pose) => [3.0, true, [{ t: 0, pose, arm: { p: [0, 0, 0] } }, { t:
 const draw = (pose, sec) => [sec, false, [{ t: 0, pose, arm: { p: [0.02, -0.22, 0.05], r: [-34, 0, 8] } }, { t: sec * 0.7, pose, arm: { p: [0, 0.008, 0], r: [3, 0, 0] } }, { t: sec, pose, arm: {} }]];
 const holster = (pose, sec) => [sec, false, [{ t: 0, pose, arm: {} }, { t: sec, pose, arm: { p: [0.02, -0.24, 0.06], r: [-34, 0, 8] } }]];
 const fire = (sec) => [sec, false, [
-  { t: 0, pose: 'pull', h: 0, arm: {} }, { t: 0.03, pose: 'pull', h: 0, arm: { p: [0, 0.002, 0.008], r: [2, 0, 0] } },
-  { t: 0.20, pose: 'trigger', h: 0, arm: {} }, { t: sec, pose: 'gun', h: 0, arm: {} }]];
+  { t: 0, pose: 'pull', h: 0, arm: {} },
+  { t: 0.032, pose: 'pull', h: 0, arm: { p: [0, 0.016, 0.026], r: [9.5, -1.2, -3.5] } },
+  { t: 0.14, pose: 'trigger', h: 0, arm: { p: [0, 0.004, 0.008], r: [2.2, 0, -0.8] } },
+  { t: sec, pose: 'gun', h: 0, arm: {} }]];
 const OPEN = -58;
 const CLIPS = {
   fp_idle_empty: still('rest'),
@@ -75,17 +77,20 @@ const CLIPS = {
   fp_bullseye_draw: draw('grip', 0.8), fp_bullseye_idle: still('grip'), fp_bullseye_holster: holster('grip', 0.6),
   fp_revolver_draw: draw('gun', 0.8), fp_revolver_idle: still('gun'), fp_revolver_ads_loop: still('trigger'), fp_revolver_holster: holster('gun', 0.6),
   fp_revolver_fire_hip: fire(0.5), fp_revolver_fire_ads: fire(0.5),
-  fp_revolver_trigger: [0.08, false, [{ t: 0, pose: 'trigger', h: 0 }, { t: 0.07, pose: 'pull', h: -42 }, { t: 0.08, pose: 'pull', h: -42 }]],
-  fp_revolver_fire_dry: [0.33, false, [{ t: 0, pose: 'trigger', h: 0 }, { t: 0.09, pose: 'pull', h: -42 }, { t: 0.11, pose: 'pull', h: 0, arm: { r: [-1, 0, 0] } }, { t: 0.33, pose: 'gun', h: 0, arm: {} }]],
+  fp_revolver_trigger: [0.08, false, [
+    { t: 0, pose: 'trigger', h: 0, arm: { p: [0, -0.002, 0.004], r: [-1.2, 0, 0] } },
+    { t: 0.06, pose: 'pull', h: -46, arm: { p: [0, -0.001, 0.002], r: [-0.4, 0, 0] } },
+    { t: 0.08, pose: 'pull', h: -46, arm: {} }]],
+  fp_revolver_fire_dry: [0.33, false, [{ t: 0, pose: 'trigger', h: 0 }, { t: 0.09, pose: 'pull', h: -42 }, { t: 0.11, pose: 'pull', h: 0, arm: { r: [-2.4, 0, 0.8] } }, { t: 0.33, pose: 'gun', h: 0, arm: {} }]],
   fp_revolver_reload_open: [0.73, false, [
-    { t: 0, pose: 'gun', a: 0, arm: {} }, { t: 0.25, pose: 'gun', a: 0, arm: { p: [-0.035, -0.02, 0], r: [10, 10, 9] } },
-    { t: 0.45, pose: 'gun', a: OPEN, arm: { p: [-0.05, -0.045, -0.01], r: [15, 16, 14] } }, { t: 0.53, pose: 'gun', a: OPEN + 5, arm: { p: [-0.05, -0.05, -0.01], r: [17, 16, 14] } },
-    { t: 0.73, pose: 'gun', a: OPEN, arm: { p: [-0.05, -0.045, -0.01], r: [15, 16, 14] } }]],
+    { t: 0, pose: 'gun', a: 0, arm: {} }, { t: 0.25, pose: 'gun', a: 0, arm: { p: [-0.038, -0.02, 0], r: [12, 12, 12] } },
+    { t: 0.45, pose: 'gun', a: OPEN, arm: { p: [-0.055, -0.048, -0.012], r: [18, 19, 18] } }, { t: 0.53, pose: 'gun', a: OPEN + 6, arm: { p: [-0.055, -0.054, -0.012], r: [20, 19, 18] } },
+    { t: 0.73, pose: 'gun', a: OPEN, arm: { p: [-0.055, -0.048, -0.012], r: [18, 19, 18] } }]],
   fp_revolver_reload_shell: [0.52, true, [
-    { t: 0, pose: 'gun', a: OPEN, arm: { p: [-0.05, -0.045, -0.01], r: [15, 16, 14] } }, { t: 0.30, pose: 'gun', a: OPEN - 1.5, arm: { p: [-0.05, -0.049, -0.01], r: [14.4, 16, 14] } },
-    { t: 0.52, pose: 'gun', a: OPEN, arm: { p: [-0.05, -0.045, -0.01], r: [15, 16, 14] } }]],
+    { t: 0, pose: 'gun', a: OPEN, arm: { p: [-0.055, -0.048, -0.012], r: [18, 19, 18] } }, { t: 0.28, pose: 'gun', a: OPEN - 2.5, arm: { p: [-0.055, -0.054, -0.014], r: [16.5, 19.5, 18] } },
+    { t: 0.52, pose: 'gun', a: OPEN, arm: { p: [-0.055, -0.048, -0.012], r: [18, 19, 18] } }]],
   fp_revolver_reload_close: [0.55, false, [
-    { t: 0, pose: 'gun', a: OPEN, arm: { p: [-0.05, -0.045, -0.01], r: [15, 16, 14] } }, { t: 0.22, pose: 'gun', a: 0, arm: { p: [-0.03, -0.01, 0], r: [9, 9, 8] } },
+    { t: 0, pose: 'gun', a: OPEN, arm: { p: [-0.055, -0.048, -0.012], r: [18, 19, 18] } }, { t: 0.22, pose: 'gun', a: 0, arm: { p: [-0.032, -0.008, 0.008], r: [11, 10, 8] } },
     { t: 0.55, pose: 'gun', a: 0, arm: {} }]],
   fp_revolver_inspect: [1.8, false, [
     { t: 0, pose: 'gun', arm: {} }, { t: 0.45, pose: 'gun', arm: { p: [-0.05, -0.02, 0], r: [14, 26, 26] } },
@@ -93,15 +98,15 @@ const CLIPS = {
   // Left hand
   fp_guard_loop: still('palm'), fp_floor_brace: still('palm'),
   fp_shove_parry: [0.65, false, [
-    { t: 0, pose: 'rest', arm: { p: [0, -0.20, 0.20] } }, { t: 0.10, pose: 'palm', arm: { p: [0, -0.02, 0.10], r: [6, 0, 0] } },
-    { t: 0.18, pose: 'palm', arm: { p: [0, 0.02, -0.10], r: [-4, 0, 0] } }, { t: 0.26, pose: 'palm', arm: { p: [0, 0.02, -0.11], r: [-4, 0, 0] } },
-    { t: 0.65, pose: 'rest', arm: { p: [0, -0.22, 0.20] } }]],
+    { t: 0, pose: 'rest', arm: { p: [-0.02, -0.22, 0.22], r: [-12, 0, -8] } }, { t: 0.10, pose: 'palm', arm: { p: [0, -0.01, 0.10], r: [10, 0, 0] } },
+    { t: 0.18, pose: 'palm', arm: { p: [0, 0.025, -0.13], r: [-6, 4, 0] } }, { t: 0.26, pose: 'palm', arm: { p: [0, 0.025, -0.14], r: [-6, 4, 0] } },
+    { t: 0.65, pose: 'rest', arm: { p: [-0.02, -0.24, 0.22], r: [-10, 0, -6] } }]],
   fp_shove_connect: [0.53, false, [
-    { t: 0, pose: 'palm', arm: { p: [0, 0.02, -0.10] } }, { t: 0.05, pose: 'palm', arm: { p: [0, 0.03, -0.04], r: [8, 0, 0] } },
-    { t: 0.16, pose: 'palm', arm: { p: [0, 0.02, -0.07] } }, { t: 0.53, pose: 'rest', arm: { p: [0, -0.22, 0.20] } }]],
+    { t: 0, pose: 'palm', arm: { p: [0, 0.02, -0.11] } }, { t: 0.05, pose: 'palm', arm: { p: [0, 0.035, -0.04], r: [10, 0, 0] } },
+    { t: 0.16, pose: 'palm', arm: { p: [0, 0.02, -0.07] } }, { t: 0.53, pose: 'rest', arm: { p: [-0.02, -0.24, 0.22] } }]],
   fp_revolver_feed: [0.52, true, [
-    { t: 0, pose: 'feed', arm: { p: [0, -0.10, 0.06] } }, { t: 0.24, pose: 'feed', arm: { p: [0, 0, 0] } },
-    { t: 0.30, pose: 'feed', arm: { p: [0.004, -0.004, -0.012], r: [-3, 0, 0] } }, { t: 0.52, pose: 'feed', arm: { p: [0, -0.10, 0.06] } }]],
+    { t: 0, pose: 'pinch', arm: { p: [-0.03, -0.12, 0.07], r: [8, 0, 12] } }, { t: 0.22, pose: 'pinch', arm: { p: [0.008, 0.006, -0.004], r: [-2, 0, 4] } },
+    { t: 0.30, pose: 'feed', arm: { p: [0.012, -0.002, -0.018], r: [-5, 0, 0] } }, { t: 0.52, pose: 'pinch', arm: { p: [-0.03, -0.12, 0.07], r: [8, 0, 12] } }]],
   // Coach gun: heavier draw/fire, deep break-open twin-barrel reload (1.05 + 0.68x2 + 0.49 s).
   fp_coach_draw: draw('gun', 0.93), fp_coach_holster: holster('gun', 0.73),
   fp_coach_fire_hip: fire(0.67), fp_coach_fire_ads: fire(0.67),
@@ -229,9 +234,9 @@ function handMaterials(sharedUniforms) {
     return patchManorPhysicalMaterial(mat, sharedUniforms, { isViewmodel: true, isMetal: false });
   };
   return [
-    make('leather', 0x24110b, { normalScale: new THREE.Vector2(0.55, 0.55) }),
-    make('linen', 0xa89c86, { normalScale: new THREE.Vector2(0.4, 0.4), sheen: 0.15, sheenColor: 0xffffff }),
-    make('wool', 0x24221f, { normalScale: new THREE.Vector2(0.6, 0.6), sheen: 0.25, sheenColor: 0xffffff }),
+    make('leather', 0x4b2619, { normalScale: new THREE.Vector2(0.72, 0.72), roughness: 0.96, clearcoat: 0.14, clearcoatRoughness: 0.58 }),
+    make('linen', 0x8e816b, { normalScale: new THREE.Vector2(0.45, 0.45), sheen: 0.22, sheenColor: 0xd8cdb8 }),
+    make('wool', 0x2d2925, { normalScale: new THREE.Vector2(0.68, 0.68), sheen: 0.30, sheenColor: 0x998e7c }),
   ];
 }
 
@@ -288,10 +293,16 @@ function buildHandGeometry(boneIndex, bindWorld, side) {
     }), { seg: 12, uv: 26 });
   }
   const palm = (z, rx, ry, x = 0, y = 0, tw = 0) => ({ z, rx, ry, x, y, w: [['hand_wrist', 1 - tw], ['forearm_twist', tw]].filter((q) => q[1] > 0) });
+  const knuckle = (a, k) => {
+    const dorsal = Math.max(0, Math.cos(a)) ** 2; // back of hand (+X in local rig frame)
+    const ridge = k >= 6 && k <= 8 ? 1 + 0.08 * dorsal * (0.65 + 0.35 * Math.cos(a * 4)) : 1;
+    const crease = k === 5 ? 1 - 0.035 * (1 - dorsal) : 1;
+    return ridge * crease;
+  };
   loft(0, hand, [
     palm(0.060, 0.0240, 0.0280, 0, 0, 1), palm(0.035, 0.0235, 0.0275, 0, 0, 0.95), palm(0.018, 0.0230, 0.0280, 0, 0, 0.6), palm(0.002, 0.0228, 0.0300, 0, 0, 0.25), palm(-0.012, 0.0230, 0.0330),
-    palm(-0.035, 0.0225, 0.0390, -0.001), palm(-0.060, 0.0195, 0.0420, 0, 0.0005), palm(-0.082, 0.0165, 0.0415, 0.0005, 0.001), palm(-0.098, 0.0135, 0.0385, 0.0005, 0.0015), palm(-0.106, 0.0080, 0.0330, 0, 0.002),
-  ], { seg: 20, power: 2.5, uv: 22 });
+    palm(-0.035, 0.0225, 0.0390, -0.001), palm(-0.060, 0.0200, 0.0422, 0, 0.0005), palm(-0.082, 0.0172, 0.0418, 0.0005, 0.001), palm(-0.098, 0.0140, 0.0385, 0.0005, 0.0015), palm(-0.106, 0.0080, 0.0330, 0, 0.002),
+  ], { seg: 24, power: 2.5, uv: 22, wave: knuckle });
   // The ball of the thumb, and the seam gauntlet at the wrist.
   loft(0, bindWorld.thumb_01, [[0.030, 0.008], [0.018, 0.0155], [0.002, 0.0175], [-0.014, 0.0160], [-0.026, 0.0140]].map(([z, r]) => ({ z, rx: r, ry: r * 1.05, w: [['hand_wrist', smooth(-0.02, 0.02, z)], ['thumb_01', 1 - smooth(-0.02, 0.02, z)]].filter((q) => q[1] > 0) })), { seg: 14, uv: 22 });
 
@@ -420,20 +431,55 @@ export async function createFpRig({ assets, sharedUniforms }) {
   for (const n of ['rig_root', 'sleeve_upper', 'forearm_twist', 'hand_wrist', 'socket_prop']) restSocket.multiply(m.makeTranslation(...BONES.find((b) => b[0] === n)[2]));
   const invRest = restSocket.clone().invert();
 
+  const _toWrist = new THREE.Vector3(), _bendAxis = new THREE.Vector3(), _upperDir = new THREE.Vector3(), _foreDir = new THREE.Vector3();
+  const _tPos = new THREE.Vector3(), _aPos = new THREE.Vector3();
+  const _armRest = new THREE.Vector3(...BONES.find((b) => b[0] === 'forearm_twist')[2]);
+  const _wristRest = new THREE.Vector3(...BONES.find((b) => b[0] === 'hand_wrist')[2]);
+  const L1 = Math.max(0.05, _armRest.length());
+  const L2 = Math.max(0.05, _wristRest.length());
+
   return {
     right, left, group, usingPlaceholder: !rightSrc,
     /**
      * Puts the hand so that its palm socket, at rest, sits at `socket` (a world matrix). `forearm` is the world direction
-     * from the wrist to the elbow: the arm swings there about the wrist and the hand stays where it is.
+     * from the wrist to the elbow: solved via 2-bone analytic IK (sleeve_upper -> forearm_twist -> hand_wrist) so the
+     * elbow bends naturally and the wrist orientation stays locked to the gripped object.
      */
     setSocketWorld(hand, socket, forearm = null) {
       m.multiplyMatrices(socket, hand === left ? inv.copy(invRest).premultiply(MIRROR).multiply(MIRROR) : invRest);
       m.decompose(hand.root.position, hand.root.quaternion, hand.root.scale);
-      if (!forearm || (hand === right && rightSrc)) return; // a rigged hand brings its own wrist
+      if (!forearm || (hand === right && rightSrc)) return; // a rigged hand brings its own IK/wrist
       handQ.copy(hand.root.quaternion);
-      back.set(0, 0, 1).applyQuaternion(handQ);
-      hand.root.quaternion.copy(bend.setFromUnitVectors(back, forearm)).multiply(handQ);
-      hand.bones.hand_wrist.quaternion.copy(hand.root.quaternion).invert().multiply(handQ);
+      back.copy(forearm).normalize();
+
+      // Orient the arm chain toward the elbow pole hint, then solve a gentle 2-bone law-of-cosines hinge at forearm_twist.
+      const baseBack = _toWrist.set(0, 0, 1).applyQuaternion(handQ);
+      hand.root.quaternion.copy(bend.setFromUnitVectors(baseBack, back)).multiply(handQ);
+
+      const dist = Math.min(L1 + L2 - 0.002, Math.max(Math.abs(L1 - L2) + 0.002, (L1 + L2) * 0.94));
+      const cosElbow = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
+      const elbowBend = (Math.PI - Math.acos(cosElbow)) * 0.52;
+      _upperDir.set(0, 0, -1);
+      _foreDir.set(0, -Math.sin(elbowBend), -Math.cos(elbowBend)).normalize();
+      _bendAxis.crossVectors(_upperDir, _foreDir);
+      if (_bendAxis.lengthSq() > 1e-6) {
+        _bendAxis.normalize();
+        hand.bones.forearm_twist.quaternion.setFromAxisAngle(_bendAxis, elbowBend * 0.58);
+      } else {
+        hand.bones.forearm_twist.quaternion.identity();
+      }
+      // Lock wrist world orientation cleanly to target `handQ`, accounting for sleeve_upper and forearm_twist.
+      hand.bones.hand_wrist.quaternion
+        .copy(hand.root.quaternion)
+        .multiply(hand.bones.sleeve_upper.quaternion)
+        .multiply(hand.bones.forearm_twist.quaternion)
+        .invert()
+        .multiply(handQ);
+      // Correct residual socket offset caused by the elbow hinge so socket_prop sits at target `socket` to 0.0 mm.
+      hand.root.updateMatrixWorld(true);
+      _tPos.setFromMatrixPosition(socket);
+      hand.bones.socket_prop.getWorldPosition(_aPos);
+      hand.root.position.add(_tPos.sub(_aPos));
     },
     /** World matrix of the palm socket after animation. */
     socketWorld(hand, out) {

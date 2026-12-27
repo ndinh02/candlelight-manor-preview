@@ -268,8 +268,69 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
     },
   };
 
+  // ---- procedural secondary animation: hit flinch springs, head look-at, door reach, ragdoll drive ----
+  const flinchBones = ['hips', 'spine', 'chest', 'neck', 'head', 'upper_arm_l', 'upper_arm_r', 'thigh_l', 'thigh_r'];
+  const flinch = Object.fromEntries(flinchBones.map((n) => [n, { rx: 0, ry: 0, rz: 0, vx: 0, vy: 0, vz: 0 }]));
+  let lookTarget = null, lookBlend = 0, lookYaw = 0, lookPitch = 0;
+  let doorReach = 0, doorTarget = null;
+  let ragdollFn = null, ragdollBlend = 0;
+  const _invRootQ = new THREE.Quaternion(), _localDir = new THREE.Vector3(), _deltaQ = new THREE.Quaternion();
+  const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _headPos = new THREE.Vector3(), _to = new THREE.Vector3();
+  const _boneMap = new Map();
+  const getBone = (n) => {
+    let b = _boneMap.get(n);
+    if (b === undefined) { b = bone(n) ?? null; _boneMap.set(n, b); }
+    return b;
+  };
+  let lastFlinchMag = 0;
+
+  function applyHitImpulse(zone = 'torso', worldDir = null, strength = 1.0) {
+    _invRootQ.copy(root.quaternion).invert();
+    if (worldDir) {
+      if (typeof worldDir.x === 'number') _localDir.set(worldDir.x, worldDir.y, worldDir.z);
+      else _localDir.set(worldDir[0] ?? 0, worldDir[1] ?? 0, worldDir[2] ?? 1);
+      if (_localDir.lengthSq() > 1e-6) _localDir.normalize().applyQuaternion(_invRootQ);
+      else _localDir.set(0, 0, -1);
+    } else {
+      _localDir.set(0, 0, -1);
+    }
+    // Kick backward along local bullet direction (pitch around X, twist around Y, roll around Z).
+    const s = Math.min(2.2, Math.max(0.35, strength));
+    const pushX = -_localDir.z; // positive when bullet travels -Z (front hit pitches torso back)
+    const pushZ = _localDir.x;
+    const kick = (bn, dx, dy, dz) => {
+      const st = flinch[bn];
+      if (!st) return;
+      st.vx += dx * s; st.vy += dy * s; st.vz += dz * s;
+    };
+    if (zone === 'head' || zone === 'visor') {
+      kick('head', pushX * 8.2, pushZ * 3.8, -pushZ * 2.8);
+      kick('neck', pushX * 5.0, pushZ * 2.0, -pushZ * 1.4);
+      kick('chest', pushX * 2.6, pushZ * 1.2, 0);
+    } else if (zone === 'arm' || zone === 'arm_l' || zone === 'arm_r') {
+      const side = zone === 'arm_l' ? 1 : -1;
+      kick(zone === 'arm_l' ? 'upper_arm_l' : 'upper_arm_r', pushX * 6.5, side * 3.5, -pushZ * 3.2);
+      kick('chest', pushX * 2.4, side * 3.2, -pushZ * 1.2);
+      kick('spine', pushX * 1.2, side * 1.5, 0);
+    } else if (zone === 'leg' || zone === 'leg_l' || zone === 'leg_r') {
+      const side = zone === 'leg_l' ? 'thigh_l' : 'thigh_r';
+      kick(side, pushX * 5.5, 0, -pushZ * 1.8);
+      kick('hips', pushX * 2.2, (zone === 'leg_l' ? 1 : -1) * 1.8, -pushZ * 1.0);
+    } else {
+      kick('chest', pushX * 5.8, pushZ * 2.4, -pushZ * 2.0);
+      kick('spine', pushX * 3.4, pushZ * 1.2, -pushZ * 1.0);
+      kick('head', pushX * 2.8, 0, 0);
+    }
+  }
+
   return {
     root, shadow, play, clip: () => name, glow: lit ? 1 : 0,
+    applyHitImpulse,
+    setLookTarget(target) { lookTarget = target; },
+    setDoorReach(active, target = null) { doorTarget = active ? (target ?? doorTarget) : null; doorReach = active ? Math.min(1, doorReach + 0.16) : Math.max(0, doorReach - 0.12); },
+    setRagdollDrive(fn) { ragdollFn = fn; if (!fn) ragdollBlend = 0; },
+    hasRagdoll: () => !!ragdollFn,
+    flinchMagnitude: () => lastFlinchMag,
     update(dt, time) {
       mixer.update(dt);
       const lying = name === 'down_loop' || name === 'death';
@@ -278,6 +339,74 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
         const f = this.glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
         tapers.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
       }
+
+      // Apply damped procedural hit-flinch springs on top of animated clip.
+      let mag = 0;
+      const h = Math.min(0.05, Math.max(0, dt));
+      for (const bn of flinchBones) {
+        const st = flinch[bn];
+        if (h > 0) {
+          const k = bn === 'head' || bn === 'neck' ? 120 : 95;
+          const damp = 14.5;
+          st.vx += (-k * st.rx - damp * st.vx) * h;
+          st.vy += (-k * st.ry - damp * st.vy) * h;
+          st.vz += (-k * st.rz - damp * st.vz) * h;
+          st.rx = Math.max(-0.55, Math.min(0.55, st.rx + st.vx * h));
+          st.ry = Math.max(-0.55, Math.min(0.55, st.ry + st.vy * h));
+          st.rz = Math.max(-0.45, Math.min(0.45, st.rz + st.vz * h));
+        }
+        const m = Math.abs(st.rx) + Math.abs(st.ry) + Math.abs(st.rz);
+        if (m > 0.002) {
+          mag += m;
+          const b = getBone(bn);
+          if (b) {
+            _deltaQ.setFromEuler(_e.set(st.rx, st.ry, st.rz, 'YXZ'));
+            b.quaternion.multiply(_deltaQ);
+          }
+        }
+      }
+      lastFlinchMag = mag;
+
+      // Head & neck look-at tracking toward player/noise (fades out when staggered or downed).
+      const wantLook = lookTarget && !lying && !name?.startsWith('stagger') && name !== 'blind_recoil' && name !== 'kneel_loop';
+      lookBlend += ((wantLook ? 1 : 0) - lookBlend) * (1 - Math.exp(-h * 7));
+      if (lookBlend > 0.01 && lookTarget) {
+        const headB = getBone('head');
+        const neckB = getBone('neck');
+        if (headB) {
+          root.updateMatrixWorld(false);
+          headB.getWorldPosition(_headPos);
+          _invRootQ.copy(root.quaternion).invert();
+          _to.set((lookTarget.x ?? lookTarget[0]) - _headPos.x, (lookTarget.y ?? lookTarget[1] ?? _headPos.y) - _headPos.y, (lookTarget.z ?? lookTarget[2]) - _headPos.z);
+          if (_to.lengthSq() > 0.04) {
+            _to.applyQuaternion(_invRootQ).normalize();
+            const ty = Math.max(-0.96, Math.min(0.96, Math.atan2(_to.x, _to.z))); // ±55° yaw
+            const tp = Math.max(-0.44, Math.min(0.44, -Math.asin(Math.max(-0.95, Math.min(0.95, _to.y))))); // ±25° pitch
+            lookYaw += (ty - lookYaw) * (1 - Math.exp(-h * 8));
+            lookPitch += (tp - lookPitch) * (1 - Math.exp(-h * 8));
+            if (neckB) {
+              _deltaQ.setFromEuler(_e.set(lookPitch * 0.4 * lookBlend, lookYaw * 0.4 * lookBlend, 0, 'YXZ'));
+              neckB.quaternion.multiply(_deltaQ);
+            }
+            _deltaQ.setFromEuler(_e.set(lookPitch * 0.6 * lookBlend, lookYaw * 0.6 * lookBlend, 0, 'YXZ'));
+            headB.quaternion.multiply(_deltaQ);
+          }
+        }
+      }
+
+      // Subtle door-reach arm pose while opening a closed door.
+      if (doorReach > 0.01 && !lying) {
+        const ua = getBone('upper_arm_r'), fa = getBone('forearm_r');
+        if (ua) { _deltaQ.setFromEuler(_e.set(-0.95 * doorReach, 0.12 * doorReach, -0.15 * doorReach, 'YXZ')); ua.quaternion.multiply(_deltaQ); }
+        if (fa) { _deltaQ.setFromEuler(_e.set(-0.45 * doorReach, 0, 0, 'YXZ')); fa.quaternion.multiply(_deltaQ); }
+      }
+
+      // Blend smoothly into Rapier physics ragdoll once killed.
+      if (ragdollFn) {
+        ragdollBlend = Math.min(1, ragdollBlend + h / 0.12);
+        ragdollFn(ragdollBlend, getBone);
+      }
+
       onUpdate?.(this.glow, time);
     },
     lightAt(out) { (bone('chest') ?? bone('hips') ?? root).getWorldPosition(out); out.y += 0.36; return out; },
@@ -292,6 +421,7 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
       ];
     },
     dispose() {
+      ragdollFn = null;
       mixer.stopAllAction();
       root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton?.dispose(); });
       dispose?.();

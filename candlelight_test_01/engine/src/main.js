@@ -6,6 +6,8 @@ import { buildContactShadows } from './contactShadows.js';
 import { buildWalkMap, FLOOR_STEP, BODY_RADIUS } from './walk.js';
 import { createRoomPMREMBaker } from './pmremBaker.js';
 import { createPhysics, matterOf } from './physics.js';
+import { createGameState } from './gameState.js';
+import { createRapierPhysics } from './rapierPhysics.js';
 import * as feel from './feel.js';
 import { createPanel } from './panel.js';
 import { createResolutionGovernor } from './resolution.js';
@@ -862,7 +864,18 @@ async function init() {
     zone_g: [-5.4, -12.6, 0.5], zone_h: [-8.2, -14.9, 1.4], zone_i: [4.8, -15.5, -1.57],
   };
   let enemies = null, defeat = null, hitStun = 0;
-  const uiOpen = () => !!bag?.isOpen() || !!puzzle?.isModal() || !!intro?.active() || !!defeat?.active();
+  const gameState = createGameState({ mode: 'playing', cameraMode: 'posed' });
+  const syncGameState = () => gameState.sync({
+    mode: gameState.resolveMode({
+      intro: !!intro?.active(),
+      defeat: !!defeat?.active(),
+      examining: !!interact?.isExamining(),
+      modal: !!puzzle?.isModal(),
+      bag: !!bag?.isOpen(),
+    }),
+    cameraMode: gameState.resolveCameraMode({ freeCam, posed }),
+  });
+  const uiOpen = () => syncGameState().uiOpen;
   const sound = createSound();
   let giEnabled = true;
   let re4Mood = true;
@@ -1053,6 +1066,7 @@ async function init() {
     yaw -= dx * k;
     const dPitch = combat ? combat.recoil.counter(-dy * k) : -dy * k; // pulling down takes the muzzle climb out first
     pitch = Math.max(-1.35, Math.min(1.35, pitch + dPitch));
+    combat?.lookSway?.(dx, dy);
   }
   window.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
@@ -1609,6 +1623,23 @@ async function init() {
   for (const d of doors.values()) opaqueScene.add(d.group);
   const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...wing3Movers, ...[...doors.values()].flatMap((d) => (d.bar ? [...d.leaves, d.bar] : d.leaves))] });
   physics.addSolidMover(hallDoor.leaf);
+  const rapier = createRapierPhysics({ staticMeshData: physics.getStaticMeshData(), portals, groundHeight: physics.groundHeight });
+  // Two small decorative sleeping debris props near the collapsed chandelier (+2 draw calls, 0 ms idle cost).
+  const dynProps = [];
+  for (const [name, geo, mat, pos, rot, opts] of [
+    ['physics_finial_a', new THREE.CylinderGeometry(0.032, 0.052, 0.14, 10), materials.antiqueBrass, [0.95, 0.072, -4.45], [0, 0.4, 0.02], { mass: 1.4, radius: 0.052, height: 0.14 }],
+    ['physics_timber_b', new THREE.BoxGeometry(0.18, 0.08, 0.10), materials.darkWood, [-1.05, 0.042, -4.35], [0, -0.5, 0], { mass: 1.1, halfExtents: [0.09, 0.04, 0.05] }],
+  ]) {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name;
+    m.position.set(...pos);
+    m.rotation.set(...rot);
+    m.userData.rooms = ['zone_a'];
+    opaqueScene.add(m);
+    physics.addMover(m);
+    rapier.registerProp(m, opts);
+    dynProps.push(m);
+  }
   bakeStaticShadows();
   const handShadowScene = buildHandShadowScene();
 
@@ -1684,7 +1715,7 @@ async function init() {
   for (const o of puzzle.movers) physics.addMover(o);
   const syncHurtEdge = (hp) => document.querySelector('.hurt-edge')?.classList.toggle('low', hp > 0 && hp < 30);
   combat = createCombat({
-    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, portals, materials, sharedUniforms, rig, sound, bag,
+    hud: hudRoot, camera, scene: opaqueScene, viewmodelScene, physics, portals, materials, sharedUniforms, rig, sound, bag, rapier,
     revolverModel: gunModels.revolver_webley, gunModels,
     progress, save: puzzle.save, onHealth: (hp) => { hpNorm = hp; pushTension(); defeat?.healed(hp * MAX_HP); syncHurtEdge(hp * MAX_HP); },
   });
@@ -1722,7 +1753,7 @@ async function init() {
   handShadowScene.add(proxyInst);
   const _proxyMat = new THREE.Matrix4();
   enemies = createEnemies({
-    scene: opaqueScene, materials, sharedUniforms, full: fullCampaign,
+    scene: opaqueScene, materials, sharedUniforms, full: fullCampaign, rapier,
     assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms }) : null]))),
     physics, nav, portals, sound, combat, progress, save: puzzle.save,
     openDoor: (id) => wing2.openBy(id), rattleDoor: (id) => wing2.rattle(id),
@@ -1897,6 +1928,9 @@ async function init() {
   interact.setClickBlocked(() => aimHeld && combat.isGun());
   window.__MANOR__.walkMap = walkMap;
   window.__MANOR__.physics = physics;
+  window.__MANOR__.rapier = rapier;
+  window.__MANOR__.dynProps = dynProps;
+  window.__MANOR__.gameState = () => syncGameState();
   window.__MANOR__.interact = () => ({ ...interact.state(), bag: bag.ids(), bagOpen: bag.isOpen(), held, sound: sound.state() });
   window.__MANOR__.project = (x, y, z) => {
     const p = new THREE.Vector3(x, y, z).project(camera);
@@ -2444,8 +2478,9 @@ async function init() {
 
     wing3?.update(dt);
 
+    const gs = syncGameState();
+    const resting = gs.enemiesResting; // time stands still for AI & physics while examining or in a panel
     if (enemies.count()) {
-      const resting = interact.isExamining() || uiOpen(); // time stands still for them while a panel is open
       enemies.update(resting ? 0 : dt, {
         x: live ? player.x : camera.position.x, y: live ? player.y : 0, z: live ? player.z : camera.position.z, eye: live ? player.eye : camera.position.y,
         crouching: player.crouching, held: lampLit(), room: portals.room(), out: live && !intro?.active(),
@@ -2455,6 +2490,7 @@ async function init() {
       if (Math.abs(dread - tension) > 0.008 || (dread === 0 && tension !== 0)) { tension = dread; pushTension(); }
       enemies.blobs(contactBlobs.userData.setGuest);
     }
+    rapier.step(resting ? 0 : dt);
 
     sharedUniforms.uTime.value = t;
     sharedUniforms.uCameraPos.value.copy(camera.position);

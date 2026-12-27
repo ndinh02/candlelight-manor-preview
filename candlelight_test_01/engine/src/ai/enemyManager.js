@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ARCHETYPES, HOUSEHOLD, ZONES } from './archetypes.js';
 import { createSoundBus } from './soundBus.js';
 import { createFlameBatchGeometry, TAPERS } from './waxPlaceholder.js';
+import { createEnemyBT } from './enemyBT.js';
 
 /**
  * The household: who is where, what they have noticed, and what they do about it (bible 02 §3).
@@ -26,7 +27,7 @@ export function visibilityOf({ ambient, held, hood, crouching, toEnemy }) {
   return clamp(ambient + light, 0.06, 1.25) * (crouching ? 0.58 : 1);
 }
 
-export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, full = false, addShadow, removeShadow, onKill }) {
+export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, full = false, addShadow, removeShadow, onKill, rapier = null }) {
   const list = [];
   let time = 0, turn = 0, lastSting = -99, tension = 0, darkFor = 0, nextId = 1;
   const player = { x: 0, y: 0, z: 0, eye: 1.6, crouching: false, held: null, room: 'zone_a', out: true };
@@ -41,6 +42,26 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   const flamePos = flameBatch.geo.attributes.position.array, flameNrm = flameBatch.geo.attributes.normal.array;
   const dead = () => (progress.household ??= {});
 
+  function flankOffsetOf(e) {
+    const chasers = list.filter((x) => x.model && x.state === 'chase');
+    if (chasers.length < 2) return null;
+    const idx = chasers.indexOf(e);
+    if (idx <= 0) return null;
+    const side = idx % 2 === 1 ? 1 : -1;
+    const px = player.x - e.x, pz = player.z - e.z, d = Math.hypot(px, pz) || 1;
+    if (d < 2.2) return null;
+    const off = 0.85 * Math.min(1, (d - 1.8) / 2.5);
+    return [(-pz / d) * side * off, (px / d) * side * off];
+  }
+  const btHooks = {
+    player, nav, SCAN, LOSE, IMMUNE, LISTEN, rattleDoor,
+    enter: (e, s, extra) => enter(e, s, extra),
+    spot: (e) => spot(e),
+    say: (e, w, o) => say(e, w, o),
+    strike: (e) => strike(e),
+    flankOffsetOf,
+  };
+
   // --------------------------------------------------------------------------------------------- coming and going
   function spawn(archId, room, x, z, extra = {}) {
     const arch = ARCHETYPES[archId];
@@ -50,10 +71,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       id: extra.id ?? `${archId}-${nextId++}`, arch, archId, room, x, z, yaw, home: [x, z], homeRoom: room, homeYaw: yaw,
       route: extra.route ?? [[x, z]], retreat: extra.retreat ?? [x, z], leg: 0,
       hp: arch.hp, stagger: 0, state: 'patrol', t: 0, wait: 1.5, S: 0, V: 0, los: false, lost: 0,
-      known: null, goal: null, path: null, pathAge: 9, speed: 0, limp: 0, immune: 0, glare: 0, blinded: false,
+      known: null, goal: null, path: null, pathAge: 9, speed: 0, vx: 0, vz: 0, limp: 0, immune: 0, glare: 0, blinded: false,
       strike: 0, struck: false, hold: 0, rattled: false, stuck: 0, stuckAt: [x, z], tries: 0, voice: 3 + Math.random() * 4, stride: 0, model: null,
-      hearing: arch.hearing,
+      hearing: arch.hearing, weaveSide: 0, flankOffset: null,
     };
+    e.bt = createEnemyBT(e, btHooks);
     e.hear = (ev, d) => heard(e, ev, d);
     if (extra.id && dead()[extra.id]) { Object.assign(e, dead()[extra.id], { state: 'downed', t: 99, hp: 0 }); e.settled = true; }
     list.push(e);
@@ -63,13 +85,16 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   function reset() {
     for (const e of list) {
       if (e.state === 'downed') continue;
+      rapier?.removeRagdoll(e.id);
       Object.assign(e, {
         x: e.home[0], z: e.home[1], room: e.homeRoom, yaw: e.homeYaw, S: 0, V: 0, hp: e.arch.hp, stagger: 0, leg: 0,
-        known: null, goal: null, path: null, leg_: null, pathFor: null, hold: 0, speed: 0, want: 0, limp: 0,
+        known: null, goal: null, path: null, leg_: null, pathFor: null, hold: 0, speed: 0, vx: 0, vz: 0, want: 0, limp: 0,
         opening: 0, openId: null, rattled: false, waiting: false, tried: false, struck: false, push: null,
         rage: false, blinded: false, glare: 0, immune: 0, lost: 0, wait: 1.5, stuck: 0, stuckAt: [e.home[0], e.home[1]],
         tries: 0, detour: 0, scan: 0, base: undefined, arrived: false, atKnown: false, face: undefined, lastBell: -99,
+        weaveSide: 0, flankOffset: null,
       });
+      e.bt?.reset();
       enter(e, 'patrol');
     }
     tension = 0;
@@ -88,7 +113,13 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   let away = null; // everyone, while the control panel keeps them out of the house
   function setAway(on) {
     if (on === !!away) return;
-    if (on) { away = list.splice(0); for (const e of away) sleep(e); nobody(); changed = true; return; }
+    if (on) {
+      away = list.splice(0);
+      for (const e of away) { rapier?.removeRagdoll(e.id); sleep(e); }
+      nobody();
+      changed = true;
+      return;
+    }
     list.push(...away);
     away = null;
     reset();
@@ -125,6 +156,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   }
   function sleep(e) {
     if (!e.model) return;
+    rapier?.removeRagdoll(e.id);
     removeShadow(e.model.shadow);
     scene.remove(e.model.root);
     e.model.dispose();
@@ -136,6 +168,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     if (e.state === 'downed') return;
     e.state = state; e.t = 0; e.path = null; e.pathAge = 9;
     Object.assign(e, extra);
+    e.bt?.reset();
   }
   /** `what`: what kind of sound it is; each archetype has its own word for it. */
   const say = (e, what, opts) => sound.play(`${e.arch.sounds}-${e.arch.voice[what]}`, { pos: [e.x, 1.2, e.z], ...opts });
@@ -197,34 +230,10 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   function think(e, dt) {
     if (e.state === 'staggered' || e.state === 'downed' || e.state === 'attack') return;
     if (player.room === 'zone_e' && (e.state === 'chase' || e.state === 'suspicious' || e.state === 'investigate') && e.hold <= 0 && !e.rattled) {
-      // It loses them at the steward's door: it may stand and listen, no more.
-      e.S = Math.min(e.S, 0.2);
-      e.hold = LISTEN; e.rattled = false;
-      enter(e, 'suspicious', { atKnown: false });
-      return;
+      return; // handled once per frame by live() -> e.bt.step(dt)
     }
     if (e.V >= 0.20) { e.S = Math.min(1, e.S + dt * (0.45 + 1.85 * e.V) * e.arch.sightGain); e.known = [player.x, player.z]; } else if (e.state !== 'chase') {
       e.S = Math.max(0, e.S - dt * (e.state === 'suspicious' ? (e.atKnown ? 1 / CALM : 0) : 0.18));
-    }
-    switch (e.state) {
-      case 'patrol':
-      case 'investigate':
-        if (e.V >= 0.25) { enter(e, 'suspicious', { atKnown: false }); say(e, 'alert', { gain: 0.8 }); }
-        break;
-      case 'suspicious':
-        if (e.hold > 0) break;
-        if (e.S >= 1) spot(e);
-        else if (e.S <= 0) enter(e, 'patrol', { wait: 1 });
-        break;
-      case 'chase':
-        if (e.los) { e.lost = 0; e.known = [player.x, player.z]; } else {
-          e.lost += dt;
-          if (e.lost > LOSE) { e.S = 0.8; enter(e, 'suspicious', { atKnown: false }); break; }
-          if (e.lost < 0.7) e.known = [player.x, player.z]; // it saw which way they went
-        }
-        if (e.los && e.dist <= e.arch.attack.range && e.facing > 0.82 && player.out) { enter(e, 'attack', { struck: false }); say(e, 'attack', { gain: 0.95, priority: 2 }); }
-        break;
-      default:
     }
   }
 
@@ -236,7 +245,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       if (e.hold > 0) return null;
       return e.waiting ? null : e.retreat;
     }
-    if (e.state === 'chase') return e.known;
+    if (e.state === 'chase') {
+      if (!e.known) return null;
+      if (e.flankOffset) return [e.known[0] + e.flankOffset[0], e.known[1] + e.flankOffset[1]];
+      return e.known;
+    }
     if (e.state === 'suspicious' || e.state === 'investigate') return e.known;
     if (e.state === 'patrol') return e.wait > 0 ? null : e.route[e.leg % e.route.length];
     return null;
@@ -280,12 +293,12 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         const chase = e.state === 'chase';
         want = chase ? e.arch.chase : e.arch.patrol * (e.state === 'patrol' ? 1 : 1.15);
         if (e.limp > 0) want *= 0.65;
-        nav.steer(e.x, e.z, e.path[0][0], e.path[0][1], e.arch.radius, dir);
-        // Keep apart.
-        for (const o of list) {
-          if (o === e || o.state === 'downed' || !o.model) continue;
-          const ox = e.x - o.x, oz = e.z - o.z, d = Math.hypot(ox, oz);
-          if (d > 1e-3 && d < 1.0) { dir[0] += ox / d * (1 - d); dir[1] += oz / d * (1 - d); }
+        nav.steerCrowd(e, list, e.path[0][0], e.path[0][1], dir);
+        // Subtle lateral weave for Vesper Stalker when brushed by bull's-eye beam.
+        if (e.weaveSide) {
+          const wx = dir[0];
+          dir[0] += -dir[1] * 0.42 * e.weaveSide;
+          dir[1] += wx * 0.42 * e.weaveSide;
         }
         if (e.detour > 0) { e.detour -= dt; const s = e.tries % 2 ? 1 : -1, x = dir[0]; dir[0] += -dir[1] * 0.9 * s; dir[1] += x * 0.9 * s; }
         const l = Math.hypot(dir[0], dir[1]) || 1;
@@ -293,11 +306,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         if (chase && e.dist < 0.95) want = 0; // near enough: it does not walk through anyone
       }
     }
-    // Turning on the spot comes first; the feet follow the shoulders.
+    // Smooth arc locomotion: turns smoothly while keeping stride momentum instead of tank-turning at 15%.
     if (e.face !== undefined) {
       const da = angle(e.face - e.yaw), rate = e.state === 'chase' ? TURN.chase : TURN.patrol;
       e.yaw += clamp(da, -rate * dt, rate * dt);
-      if (Math.abs(da) > 0.9) want *= 0.15;
+      want *= clamp(0.45 + 0.55 * Math.cos(da * 0.8), 0.35, 1.0);
     }
     e.want = want;
 
@@ -328,53 +341,11 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     e.stagger = Math.max(0, e.stagger - dt * (e.arch.decay ?? 14));
     e.limp = Math.max(0, e.limp - dt);
     e.immune = Math.max(0, e.immune - dt);
-    const { attack } = e.arch;
     if (e.opening > 0) {
       e.opening -= dt;
       if (e.opening <= 0) { openDoor(e.openId); e.path = null; e.wait = Math.max(e.wait, 0); }
     }
-    switch (e.state) {
-      case 'patrol':
-        if (e.wait > 0) e.wait -= dt;
-        break;
-      case 'investigate':
-        if (e.arrived) {
-          e.scan = (e.scan ?? 0) + dt;
-          e.face = (e.base ??= e.yaw) + Math.sin(e.scan * 0.72) * 1.15 + Math.sin(e.scan * 1.44) * 0.12;
-          if (e.scan > SCAN) { e.scan = 0; e.base = undefined; enter(e, 'patrol', { wait: 0 }); }
-        } else { e.scan = 0; e.base = undefined; }
-        break;
-      case 'suspicious':
-        if (e.hold > 0) {
-          // The clock runs once it stands outside the door, or cannot get there.
-          if (e.atKnown || e.room !== 'zone_d' || e.t > 14) e.hold -= dt;
-          if (e.atKnown) { const [wx, wz] = nav.midOf(nav.portal('portal_de')); e.face = Math.atan2(wx - e.x, wz - e.z); }
-          if (e.hold < LISTEN - 1.6 && !e.rattled && !e.tried && e.room === 'zone_d') { e.tried = true; rattleDoor('portal_de'); }
-          if (e.hold <= 0) { e.S = 0; e.tried = false; e.rattled = true; enter(e, 'patrol', { wait: 0 }); }
-        } else if (e.V >= 0.2) e.face = Math.atan2(player.x - e.x, player.z - e.z);
-        break;
-      case 'attack':
-        if (e.t < attack.windup) e.face = Math.atan2(player.x - e.x, player.z - e.z);
-        if (!e.struck && e.t >= attack.windup) {
-          e.struck = true;
-          strike(e);
-        }
-        if (e.state === 'attack' && e.t > attack.windup + attack.active + attack.recovery) enter(e, 'chase', { lost: 0 });
-        break;
-      case 'staggered':
-        if (e.rage) { // the report told it exactly where to go
-          e.rage = false; e.S = 1; e.immune = IMMUNE;
-          e.known = [player.x, player.z];
-          e.yaw = Math.atan2(player.x - e.x, player.z - e.z);
-          if (e.los && e.dist < e.arch.attack.range * 1.7) enter(e, 'attack', { struck: false }); else enter(e, 'chase', { lost: 0 });
-          say(e, 'attack', { gain: 0.95, priority: 2 });
-        } else if (e.t > e.down) {
-          e.immune = IMMUNE;
-          if (e.los) spot(e); else enter(e, 'suspicious', { atKnown: false, S: Math.max(e.S, 0.6) });
-        }
-        break;
-      default:
-    }
+    e.bt.step(dt);
     // Out of the safe room again: it goes back to its round.
     if (player.room !== 'zone_e' && (e.rattled || e.hold > 0)) { e.rattled = false; e.hold = 0; e.waiting = false; e.tried = false; }
 
@@ -399,24 +370,27 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     say(e, clip === 'blind_recoil' && e.arch.voice.blind ? 'blind' : 'stagger', { priority: 2 });
   }
 
-  function kill(e) {
+  function kill(e, hitInfo = null) {
     enter(e, 'downed');
-    e.hp = 0; e.speed = 0;
+    e.hp = 0; e.speed = 0; e.vx = 0; e.vz = 0;
     e.model?.play('death', { once: true, fade: 0.08, then: 'down_loop' });
+    rapier?.spawnRagdoll(e, hitInfo);
     say(e, 'down');
     if (HOUSEHOLD.some((h) => h.id === e.id)) { dead()[e.id] = { x: e.x, z: e.z, yaw: e.yaw, room: e.room }; save(); }
     onKill?.(e);
   }
 
   // ------------------------------------------------------------------------------------------------ being hit
-  function onHit({ id, zone, damage, stagger: s }) {
+  function onHit({ id, zone, damage, stagger: s, dir: hitDir = null, weapon = null, point = null }) {
     const e = list.find((x) => x.id === id);
     if (!e || e.state === 'downed') return;
     const part = zone.startsWith('arm') ? 'arm' : zone.startsWith('leg') ? 'leg' : zone;
     const [dm, sm] = (e.arch.zones ?? ZONES)[part] ?? ZONES[part];
     e.hp -= damage * dm * (e.state === 'staggered' && e.clip === 'blind_recoil' ? e.arch.blindDamage ?? 1 : 1);
+    const flinchStrength = e.arch.kneel && part !== 'visor' && part !== 'arm' ? 0.55 : weapon === 'coach_gun' ? 1.7 : weapon === 'percussion_pistol' ? 1.9 : 1.25;
+    e.model?.applyHitImpulse?.(zone, hitDir ?? [e.x - player.x, 0.05, e.z - player.z], flinchStrength);
     if (e.arch.kneel && part !== 'arm') sound.play('bullet-impact-metal', { pos: [e.x, 1.5, e.z] });
-    if (e.hp <= 0) { kill(e); return; }
+    if (e.hp <= 0) { kill(e, { zone, dir: hitDir, weapon, point }); return; }
     if (part === 'leg') e.limp = 10;
     if (e.immune <= 0 && e.state !== 'staggered') {
       e.stagger += s * sm;
@@ -536,9 +510,13 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         else { e.want = 0; if (e.face !== undefined && e.state === 'attack') e.yaw += clamp(angle(e.face - e.yaw), -2.4 * e.steerIn, 2.4 * e.steerIn); }
         e.steerIn = 0;
       }
-      // The body, every frame.
+      // Smooth velocity inertia toward desired facing instead of instant linear velocity snap.
       e.speed += ((e.want ?? 0) - e.speed) * (1 - Math.exp(-dt * 6));
-      let vx = Math.sin(e.yaw) * e.speed, vz = Math.cos(e.yaw) * e.speed;
+      const tvx = Math.sin(e.yaw) * e.speed, tvz = Math.cos(e.yaw) * e.speed;
+      const vBlend = 1 - Math.exp(-dt * 10);
+      e.vx = (e.vx ?? 0) + (tvx - (e.vx ?? 0)) * vBlend;
+      e.vz = (e.vz ?? 0) + (tvz - (e.vz ?? 0)) * vBlend;
+      let vx = e.vx, vz = e.vz;
       const a = e.arch.attack;
       if (e.state === 'attack' && e.t > (a.lungeFor ? a.windup + a.active - a.lungeFor : a.windup * 0.75) && e.t < a.windup + a.active && Math.hypot(e.x - player.x, e.z - player.z) > 0.95) { vx += Math.sin(e.yaw) * a.lunge; vz += Math.cos(e.yaw) * a.lunge; }
       if (e.push) {
@@ -567,6 +545,10 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       const before = Math.floor(e.stride);
       e.stride += walked / (e.state === 'chase' ? 0.62 : e.arch.stepFor ?? 0.48);
       if (Math.floor(e.stride) > before && Math.floor(e.stride) % (e.arch.voice.stepEvery ?? 1) === 0) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });
+      // Procedural head/neck look-at toward player when aware or hearing noise, plus door-reach arm blend.
+      const trackPlayer = (e.los || e.state === 'chase' || e.state === 'attack' || e.state === 'suspicious') && player.out;
+      e.model.setLookTarget?.(trackPlayer ? [player.x, player.y + player.eye - 0.12, player.z] : (e.state === 'investigate' && e.known ? [e.known[0], 1.4, e.known[1]] : null));
+      e.model.setDoorReach?.(e.opening > 0, e.opening > 0 && e.openId ? nav.midOf(nav.portal(e.openId)) : null);
       motionClip(e);
       e.model.update(dt, time);
       place(e);
@@ -621,6 +603,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     },
     spawn, reset, staff, setAway, away: () => !!away, update, keepApart, zones, bus,
     clear() {
+      rapier?.clearRagdolls?.();
       for (const e of list.splice(0)) sleep(e);
       nobody();
       closed = true;
@@ -630,6 +613,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     state: () => list.map((e) => ({
       id: e.id, arch: e.archId, state: e.state, room: e.room, x: e.x, z: e.z, yaw: e.yaw, hp: e.hp, S: e.S, V: e.V, los: e.los, stagger: e.stagger,
       active: !!e.model, speed: e.speed, clip: e.model?.clip() ?? null, known: e.known, hold: e.hold, goal: e.goal, limp: e.limp,
+      btBackend: 'mistreevous', flinch: e.model?.flinchMagnitude?.() ?? 0, ragdoll: e.model?.hasRagdoll?.() ?? false,
     })),
   };
 }
