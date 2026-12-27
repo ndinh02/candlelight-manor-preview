@@ -24,7 +24,7 @@ Goal: open the new locked door in the hall.
 | 7 | Study | Enters the code | The box opens: the key |
 | 8 | Hall | Uses the key on the door | Door opens, light floods in, end card (Play again) |
 The pick used on the door says: "The pick is too slight for this lock." The key on the drawer or box: "It does not fit."
-The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
+The torch (the bull's-eye lantern) is in the bag from the start. The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
 canvas at a glancing angle (raking light).
 
 ## The opening and what the house does by itself
@@ -48,8 +48,8 @@ The rooms west of the hall. In the demo (the default) the west door stays locked
 `?mode=full` is the whole house: the brass key opens the west door instead, and the front door is sealed until the end. The two keep separate
 saves (`manor-progress`, `manor-progress-full`), and the demo's end card leads into the full house. `?wing2=1` opens the west door of the demo for a look round.
 
-1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). With the wing
-   open, the revolver and its cartridges are in the walnut cabinet instead of the study.
+1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). In the whole house
+   the revolver lies in the study and its spare cartridges are in the walnut cabinet here; with `?wing2=1` both are in the cabinet.
 2. **Steward's hearth** (`zone_e`). The safe room. Its door draws itself shut behind the player. Clicking the ledger saves, and the
    next visit starts at the desk. The door in its north wall is bolted from the other side.
 3. **Mason's atelier** (`zone_f`). The sooted slate on the trestle shows a drawing when a torch or lantern skims it

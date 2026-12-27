@@ -294,7 +294,7 @@ function buildCloister(g, fg, room, doors, spec, m) {
     lathe(c, [[0, 0], [0.03, 0.002], [0.048, 0.012], [0.052, 0.020], [0.046, 0.016], [0.016, 0.010], [0.016, 0.022], [0, 0.022]], [x, y - 0.088, z], m.antiqueBrass);
     cyl(c, 0.0125, 0.015, 0.055, [x, y - 0.045, z], m.meltedBeeswax, null, 14);
     cyl(c, 0.0012, 0.0012, 0.012, [x, y - 0.013, z], m.charredWick, null, 6);
-    flame(fg, [x, y + 0.012, z], m, 0.85);
+    if (s.power > 0) flame(fg, [x, y + 0.012, z], m, 0.85);
   });
 
   // The portraits, all of them turned to the wall.

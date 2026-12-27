@@ -52,9 +52,13 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
     // How much of the doorway the leaf leaves free, which is also how much light gets by.
     portals.setOpen(id, t <= 0 ? 0 : Math.min(1, 1 - Math.cos(Math.min(Math.PI / 2, angleOf(t)))));
   }
-  function setDoor(id, state, { instant = false } = {}) {
+  const picked = new Map(); // doors the control panel unlocked, and the state each goes back to: never saved
+  function setDoor(id, state, { instant = false, looking = false } = {}) {
     if (!portals.setState(id, state)) return false;
-    progress.portals[id] = state === 'open' && portals.portals.get(id).safe_seal ? 'closed' : state;
+    if (!looking) {
+      picked.delete(id); // the story has opened it for real
+      progress.portals[id] = state === 'open' && portals.portals.get(id).safe_seal ? 'closed' : state;
+    }
     doors.get(id)?.setBolt(state === 'bolted' ? 0 : 1);
     if (instant && doors.has(id)) { swing.set(id, state === 'open' ? 1 : 0); pose(id); retarget(id); }
     puzzle.save();
@@ -62,14 +66,27 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   }
   const retarget = (id) => { doors.get(id).group.updateWorldMatrix(true, true); interact.addTarget(doors.get(id).leaf); };
 
-  function open(id) { sound.play('door-open', { pos: at(id), pitch: 0.92 }); emitSound('door', NOISE.door, at(id)); byHand.add(id); setDoor(id, 'open'); }
-  function close(id, softly = false) { sound.play('door-bolt', { pos: at(id), gain: softly ? 0.5 : 0.9, pitch: 1.25 }); emitSound('door', softly ? NOISE.door * 0.4 : NOISE.door, at(id)); byHand.delete(id); setDoor(id, 'closed'); }
+  function open(id) { sound.play('door-open', { pos: at(id), pitch: 0.92 }); emitSound('door', NOISE.door, at(id)); byHand.add(id); setDoor(id, 'open', { looking: picked.has(id) }); }
+  function close(id, softly = false) { sound.play('door-bolt', { pos: at(id), gain: softly ? 0.5 : 0.9, pitch: 1.25 }); emitSound('door', softly ? NOISE.door * 0.4 : NOISE.door, at(id)); byHand.delete(id); setDoor(id, 'closed', { looking: picked.has(id) }); }
   const locked = (id, line) => { sound.play('door-locked', { pos: at(id) }); emitSound('rattle', NOISE.rattle, at(id)); say(line); };
   /** Somebody else's hand on it. */
-  function openBy(id) { if (portals.portals.get(id).state !== 'closed') return; sound.play('door-open', { pos: at(id), pitch: 0.80 }); setDoor(id, 'open'); }
+  function openBy(id) { if (portals.portals.get(id).state !== 'closed') return; sound.play('door-open', { pos: at(id), pitch: 0.80 }); setDoor(id, 'open', { looking: picked.has(id) }); }
   function rattle(id) {
     sound.play('door-locked', { pos: at(id), pitch: 0.9 });
     puzzle.tween(0.9, (t) => doors.get(id).setRattle(0.003 * Math.sin(t * 40) * (1 - t), 0.6 * Math.sin(t * Math.PI) * Math.abs(Math.sin(t * 14))), () => doors.get(id).setRattle(0, 0));
+  }
+
+  /** For looking around: every lock, bolt and bar in the house gives way, and `false` puts them back. */
+  let unlocked = false;
+  function unlockAll(on) {
+    if (on === unlocked) return;
+    unlocked = on;
+    if (on) for (const id of doors.keys()) {
+      const { state, rooms: [, beyond] } = portals.portals.get(id);
+      if (state === 'open' || state === 'closed' || (!full && beyond > 'zone_f')) continue; // the demo has no Wing 3 behind its doors
+      picked.set(id, state);
+      setDoor(id, 'closed', { looking: true });
+    } else for (const [id, state] of [...picked]) { byHand.delete(id); setDoor(id, state, { looking: true }); picked.delete(id); }
   }
 
   function use(id) {
@@ -282,7 +299,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   }
 
   return {
-    update, setDoor, openBy, rattle, doors, slateClue, wing3,
+    update, setDoor, unlockAll, unlocked: () => unlocked, openBy, rattle, doors, slateClue, wing3,
     state: () => ({ ...JSON.parse(JSON.stringify(mine)), ledger: progress.ledger, slate: slateClue.state(), swing: Object.fromEntries(swing) }),
   };
 }
