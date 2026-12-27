@@ -844,7 +844,10 @@ async function init() {
   let pitch = 0;
   let activeViewpoint = 0;
   let held = null;         // null | 'candle' | 'flashlight' | 'lantern' | a gun's id
-  let lastHeld = 'candle'; // what F and 1 bring back: always a light
+  let lastHeld = 'flashlight'; // what F and 1 bring back: always a light
+  let beltLamp = false;        // the bull's-eye goes on the belt, still burning, while a gun is in the hand
+  /** The light that burns just now, wherever it is carried. */
+  const lampLit = () => (!WEAPONS[held] ? held : beltLamp ? 'flashlight' : null);
   let combat = null;
   let aimHeld = false;     // right mouse button
   let heldTorch = null;
@@ -871,7 +874,18 @@ async function init() {
   let exposure = 0.94;
   let paused = false;
   let lastFrameMs = 16.6;
-  let flameScale = 1.0;
+  let flameScale = 1.0, giIntensity = 0.68;
+  // How strongly the house's own fires, lamps and their bounce light the rooms. Low, so that the player's lamp leads the way.
+  const HOUSE_LIGHT = 0.5;
+  let houseLight = HOUSE_LIGHT;
+  function setHouseLight(v) {
+    houseLight = v;
+    bankerCol.copy(bankerBaseCol).multiplyScalar(v * flameScale);
+    sharedUniforms.uGiIntensity.value = giIntensity * v;
+    roomCubesStale?.();
+  }
+  let roomCubesStale = null; // the rooms' reflections were drawn under the old light
+  setHouseLight(houseLight);
   let handScale = 1.0;
   compositeMat.uniforms.uExposure.value = exposure;
 
@@ -1018,7 +1032,7 @@ async function init() {
 
   canvas.addEventListener('mousedown', (e) => {
     if (interact?.isExamining() || uiOpen()) return;
-    if (e.button === 1 && held === 'flashlight') { e.preventDefault(); combat.toggleShutter(); return; }
+    if (e.button === 1 && lampLit() === 'flashlight') { e.preventDefault(); combat.toggleShutter(); return; }
     if (e.button === 2 && combat?.isAimable()) aimHeld = true;
     else if (e.button !== 0) return;
     // With the mouse locked, or while aiming, the left button is the trigger. Otherwise it still drags the view.
@@ -1061,18 +1075,33 @@ async function init() {
   function setHeld(kind) {
     const isGun = !!WEAPONS[kind];
     if (kind && kind !== held) sound.play(isGun ? WEAPONS[kind].sounds.equip : `equip-${kind}`);
+    if (isGun && !WEAPONS[held]) beltLamp = !!held; // drawn in the dark, it stays dark
     held = kind;
     vm.reset = true;
     aimHeld = false;
     if (kind && !isGun) lastHeld = kind;
     combat?.setHeld(kind);
-    sharedUniforms.uHandEnabled.value = held && !isGun ? 1.0 : 0.0;
-    sharedUniforms.uHandSpot.value = held === 'flashlight' ? 1.0 : 0.0;
+    showLamp();
     handheld.root.visible = held === 'candle';
     handheld.flameHolder.visible = held === 'candle';
-    if (heldTorch) heldTorch.visible = held === 'flashlight';
     if (heldLantern) heldLantern.visible = held === 'lantern';
     bag?.refresh();
+    updateHUD();
+  }
+
+  function showLamp() {
+    const lamp = lampLit();
+    combat?.setLamp(lamp);
+    sharedUniforms.uHandEnabled.value = lamp ? 1.0 : 0.0;
+    sharedUniforms.uHandSpot.value = lamp === 'flashlight' ? 1.0 : 0.0;
+    if (heldTorch) heldTorch.visible = lamp === 'flashlight';
+  }
+  /** F: the light on or off. With a gun drawn that is the lamp on the belt. */
+  function toggleLight() {
+    if (!WEAPONS[held]) { setHeld(held ? null : lastHeld); return; }
+    beltLamp = !beltLamp;
+    sound.play('equip-flashlight');
+    showLamp();
     updateHUD();
   }
 
@@ -1103,7 +1132,7 @@ async function init() {
   function quickSlot(n) {
     const kind = n === 1 ? lastHeld : Object.keys(WEAPONS)[n - 2];
     if (!kind || interact?.isExamining() || uiOpen() || (n > 1 && !bag.ids().includes(kind))) return;
-    setHeld(held === kind ? null : kind);
+    setHeld(held !== kind ? kind : n > 1 && beltLamp ? lastHeld : null); // a gun put away leaves the light in the hand
   }
 
   const isCtrlKey = (e) => e.code === 'ControlLeft' || e.code === 'ControlRight';
@@ -1166,7 +1195,7 @@ async function init() {
     else if (k === 'p') { if (dev) setPostEnabled(!postEnabled); }
     else if (k === 'o') { if (dev) setAO(!aoEnabled); }
     else if (k === 'k') { if (dev) setShadows(!shadowsEnabled); }
-    else if (k === 'f') setHeld(held ? null : lastHeld);
+    else if (k === 'f') toggleLight();
     else if (k === 'x') combat.toggleShutter();
     else if (k === ']') setExposure(Math.min(3.0, exposure + 0.12));
     else if (k === '[') setExposure(Math.max(0.3, exposure - 0.12));
@@ -1490,23 +1519,24 @@ async function init() {
   }
 
   // The dust glows round the nearest pools of light in sight: [room, x, y, z, strength].
+  const burns = (l) => l.power > 0;
   const LIGHT_POOLS = [
     ['zone_a', -0.82, 2.45, -5.80, 0.60], ['zone_a', -0.50, 1.55, -5.60, 1.00], ['zone_a', -0.12, 0.88, -5.35, 1.48],
     ['zone_a', 0.42, 0.48, -5.12, 1.00], ['zone_a', -0.78, 0.22, -4.75, 0.70],
     ['zone_b', 5.98, 0.55, -10.85, 1.35], ['zone_b', 7.72, 1.05, -8.40, 0.55], ['zone_c', 8.25, 2.18, -2.35, 0.90],
-    ...spec.zone_d_lights.sconces.map((l) => ['zone_d', ...l.pos, 0.20 * l.power]),
+    ...spec.zone_d_lights.sconces.filter(burns).map((l) => ['zone_d', ...l.pos, 0.20 * l.power]),
     ['zone_e', -11.31, 0.78, -3.30, 0.95], ['zone_e', ...spec.zone_e_lights.desk_lamp.pos, 0.30],
     ['zone_f', ...spec.zone_f_lights.bench_lantern.pos, 0.60],
-    ...spec.zone_g_lights.braziers.map((l) => ['zone_g', ...l.pos, 0.80]), ['zone_g', ...spec.zone_g_lights.winch_lantern.pos, 0.40],
-    ...spec.zone_h_lights.sconces.map((l) => ['zone_h', ...l.pos, 0.14]),
-    ...spec.zone_i_lights.votives.map((l) => ['zone_i', ...l.pos, 0.42]), ['zone_i', ...spec.zone_i_lights.ledger_lamp.pos, 0.35],
+    ...spec.zone_g_lights.braziers.filter(burns).map((l) => ['zone_g', ...l.pos, 0.80]), ['zone_g', ...spec.zone_g_lights.winch_lantern.pos, 0.40],
+    ...spec.zone_h_lights.sconces.filter(burns).map((l) => ['zone_h', ...l.pos, 0.14]),
+    ...spec.zone_i_lights.votives.filter(burns).map((l) => ['zone_i', ...l.pos, 0.42]), ['zone_i', ...spec.zone_i_lights.ledger_lamp.pos, 0.35],
   ];
   /** Lamps that no pixel in sight can receive are switched off for the shaders, which then skip them at once. */
   const lampRegion = studyLightDefs.map((d) => regionAt(d.pos[0], d.pos[2])), lampOn = studyLightDefs.map(() => true);
   function pickLamps() {
     const near = new Set([...portals.visible].map((id) => REGION[id]));
     for (const p of portals.portals.values()) if (p.open >= 0.004 && p.rooms.some((id) => portals.visible.has(id))) for (const id of p.rooms) near.add(REGION[id]);
-    lampRegion.forEach((r, i) => { lampOn[i] = near.has(r); });
+    lampRegion.forEach((r, i) => { lampOn[i] = near.has(r) && studyLightDefs[i].power > 0; });
     sharedUniforms.uCandlesNear.value = near.has(0) ? 1 : 0;
   }
   function placeLightPools() {
@@ -1733,6 +1763,7 @@ async function init() {
   let cullStale = 2, cullAge = 0;
   // What the room's polished things reflect. Bodies and bullet holes are left out: it is drawn once and kept.
   const roomCubes = createRoomPMREMBaker(renderer, { sharedUniforms, spec });
+  roomCubesStale = () => roomCubes.invalidateRoom();
   const notReflected = () => [...enemies.bodies(), ...opaqueScene.children.filter((o) => o.name === 'bullet_marks' || o.name === 'impact_motes')];
   const reflections = query.get('reflections') !== '0';
   // Only what changes a room's light for good: once when it begins, and again when it has settled.
@@ -1743,15 +1774,16 @@ async function init() {
   actionHandlers.shove_parry = () => combat.shove();
 
   const DEFAULTS = {
-    exposure: 0.94, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
+    exposure: 0.94, houseLight: HOUSE_LIGHT, flames: 1, gi: true, giIntensity: 0.68, handheld: false, handBrightness: 1,
     re4: true, post: true, ao: true, shadows: true, contact: true, debugPass: 0,
     fov: 55, eyeHeight: 1.6, headBob: reduceMotion ? 0 : HEAD_MOTION, autoSharp: true, noEnemies: calm, unlockDoors: false, freeCam: false, hints: true, inspector: false,
   };
   const setters = {
     exposure: setExposure,
-    flames: (v) => { flameScale = v; bankerCol.copy(bankerBaseCol).multiplyScalar(v); },
+    houseLight: setHouseLight,
+    flames: (v) => { flameScale = v; setHouseLight(houseLight); },
     gi: setGI,
-    giIntensity: (v) => { sharedUniforms.uGiIntensity.value = v; },
+    giIntensity: (v) => { giIntensity = v; setHouseLight(houseLight); },
     handheld: setHandheld,
     handBrightness: (v) => { handScale = v; },
     re4: setRE4Mood,
@@ -1778,7 +1810,7 @@ async function init() {
     passes: PASS_NAMES,
     sound,
     get: () => ({
-      exposure, flames: flameScale, gi: giEnabled, giIntensity: sharedUniforms.uGiIntensity.value,
+      exposure, flames: flameScale, gi: giEnabled, giIntensity, houseLight,
       handheld: held === 'candle', handBrightness: handScale,
       hints: interact.getHints(), soundOn: sound.getEnabled(), volume: sound.getVolume(), re4: re4Mood, post: postEnabled, ao: aoEnabled,
       shadows: shadowsEnabled, contact: contactEnabled, debugPass, fov: Math.round(camera.fov),
@@ -1810,7 +1842,7 @@ async function init() {
     fatigue: player.fatigue, jogSeconds: player.jogSeconds,
     bob: { amp: bob.amp, y: bob.y, x: bob.x, roll: bob.roll, pitch: bob.pitch, heel: heel.pos, breathY: bob.breathY, strafeRoll: player.strafeRoll },
     quickTurn: { active: quickTurn.active, t: quickTurn.t, dur: quickTurn.dur, roll: quickTurn.roll, cooldown: quickTurn.cooldown, dir: quickTurn.dir },
-    viewmodel: { held, pos: Array.from(vm.s.subarray(0, 3)), rot: Array.from(vm.s.subarray(3, 6)), tip: sharedUniforms.uHandPos.value.toArray(), aim: sharedUniforms.uHandDir.value.toArray() },
+    viewmodel: { held, lamp: lampLit(), pos: Array.from(vm.s.subarray(0, 3)), rot: Array.from(vm.s.subarray(3, 6)), tip: sharedUniforms.uHandPos.value.toArray(), aim: sharedUniforms.uHandDir.value.toArray() },
     surface: surfaceNow, room: roomNow, tension, hpNorm, gameplayMode, lastAction,
   });
   // Test hooks for tools/verify_engine.mjs.
@@ -1926,7 +1958,7 @@ async function init() {
     camera.updateProjectionMatrix();
     updateHUD();
   }
-  /** Stands the player up where the opening leaves them, looking down the hall, candle in hand. */
+  /** Stands the player up where the opening leaves them, looking down the hall, lamp in hand. */
   function endIntro() {
     const [x, z] = walkMap.nearestStand(...INTRO.at);
     Object.assign(player, { x, y: physics.groundHeight(x, 0, z) ?? 0, z, eye: eyeHeight, vx: 0, vz: 0, offX: INTRO.at[0] - x, offZ: INTRO.at[1] - z, strafeRoll: 0 });
@@ -1934,7 +1966,7 @@ async function init() {
     vm.reset = true;
     progress.introSeen = true;
     puzzle.save();
-    if (bag.ids().includes('candle')) setHeld('candle');
+    setHeld('flashlight');
   }
   if (!progress.introSeen && !captureMode && !query.has('skipIntro')) {
     posed = false;
@@ -1949,8 +1981,8 @@ async function init() {
   else if (progress.ledger && !captureMode) {
     // The last sealed page: the player wakes at the ledger desk, whatever happened after it.
     standAt(-9.7, -2.8, Math.PI);
-    if (bag.ids().includes('candle')) setHeld('candle');
-  }
+    setHeld('flashlight');
+  } else if (!captureMode) setHeld('flashlight'); // the house is dark: the lamp is lit from the first step
   // Everything is drawn once, very small, behind the loading screen. Otherwise each room stops the game when it first comes
   // into view, while the browser compiles its shaders and sends its textures and shapes to the graphics card.
   if (query.has('warm') || !captureMode) {
@@ -2284,13 +2316,16 @@ async function init() {
     const swayX = Math.sin(player.stridePhi) * 0.012 * bob.amp * on + Math.sin(t * 1.4) * 0.004 * idle;
     // 0.010 is the old standstill lift of the held light (|cos| of a stopped walk cycle); it keeps the rest framing as it was.
     const swayY = 0.010 - bobShape.y * 0.006 * bob.amp * on + Math.cos(t * 1.9) * 0.003 * idle;
-    if (combat.isGun()) { combat.poseGun(S, swayX, swayY); return; }
+    const lamp = lampLit(), belt = lamp !== held;
+    if (combat.isGun()) combat.poseGun(S, swayX, swayY);
+    if (!lamp) return;
     _base.copy(camera.position)
       .addScaledVector(_camDir, handDist - S[2])
       .addScaledVector(_camRight, handRight + swayX + S[0])
       .addScaledVector(_camUp, -handDown + swayY + S[1]);
 
-    if (held === 'flashlight') {
+    if (belt) _base.addScaledVector(_camRight, -2 * handRight - 0.02).addScaledVector(_camUp, -0.13); // at the left hip, clear of the gun
+    if (lamp === 'flashlight') {
       // The beam converges on a point 4 m ahead, then the wrist's lag rotates it (in camera space).
       _aim.copy(camera.position).addScaledVector(_camDir, 4.0).sub(_base).normalize();
       _q0.setFromEuler(_e.set(S[3], S[4], 0, 'YXZ'));
@@ -2299,14 +2334,14 @@ async function init() {
       _side.crossVectors(_aim, _camUp).normalize();
       heldTorch.quaternion.setFromRotationMatrix(_basis.makeBasis(_aim, _up.crossVectors(_side, _aim), _side));
       heldTorch.position.copy(_base);
-      combat.carry(held, heldTorch);
+      if (!belt) combat.carry(held, heldTorch); else heldTorch.updateMatrixWorld(true);
       const hood = combat.hood();
       heldTorch.userData.shutterPivot.rotation.y = hood.angle;
       _tip.copy(BULLSEYE_LENS).applyQuaternion(heldTorch.quaternion).add(heldTorch.position);
       _aim.set(1, 0, 0).applyQuaternion(heldTorch.quaternion);
       sharedUniforms.uHandDir.value.copy(_aim);
       // Oil light through a thick lens. Aiming brings the lens to focus: a third more light on the same spot.
-      _flux.set(1.0, 0.72, 0.38).multiplyScalar(26.0 * handScale * hood.amount * (1 + 0.35 * combat.adsBlend()));
+      _flux.set(1.0, 0.72, 0.38).multiplyScalar(64.0 * handScale * hood.amount * (1 + 0.35 * combat.adsBlend()));
     } else if (held === 'lantern') {
       // Swings from the bail, which stays put in space while the body of the lantern moves under it.
       const tiltX = S[3] + (1 - tune.upright) * pitch + Math.sin(t * 1.3) * 0.012 + swayY * 1.5;
@@ -2331,7 +2366,7 @@ async function init() {
       const hFlicker = 1.0 + 0.09 * Math.sin(t * 7.9 + 1.7) + 0.05 * Math.sin(t * 17.5);
       _flux.set(1.0, 0.38, 0.085).multiplyScalar(3.4 * handScale * hFlicker);
     }
-    rig.setFx(_tip, held === 'flashlight' ? _aim : _camDir);
+    if (!belt) rig.setFx(_tip, lamp === 'flashlight' ? _aim : _camDir);
     handFlamePos.copy(_tip);
     handCamDir.copy(_camDir);
     sharedUniforms.uHandPos.value.copy(_tip);
@@ -2339,7 +2374,7 @@ async function init() {
 
     // A beam puts far less light into the room as a whole than a bare flame of the same peak brightness.
     _bounce.copy(_flux);
-    if (held === 'flashlight') _bounce.multiplyScalar(0.28);
+    if (lamp === 'flashlight') _bounce.multiplyScalar(0.12);
     const vpl = computeDynamicHandheldVPL(portals, _tip, _camDir, _bounce);
     sharedUniforms.uVplPos.value.copy(vpl.pos);
     sharedUniforms.uVplNormal.value.copy(vpl.normal);
@@ -2404,7 +2439,7 @@ async function init() {
     wing2.update(dt, {
       x: live ? player.x : camera.position.x, z: live ? player.z : camera.position.z, walking: live && !intro?.active(),
       moonBusy: 'EVT_MOONLIGHT_THRESHOLD' in events.state().running && !events.state().behindGlass, moonLevel: mood.moon,
-      torch: { held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
+      torch: { held: lampLit(), torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
     });
 
     wing3?.update(dt);
@@ -2413,7 +2448,7 @@ async function init() {
       const resting = interact.isExamining() || uiOpen(); // time stands still for them while a panel is open
       enemies.update(resting ? 0 : dt, {
         x: live ? player.x : camera.position.x, y: live ? player.y : 0, z: live ? player.z : camera.position.z, eye: live ? player.eye : camera.position.y,
-        crouching: player.crouching, held, room: portals.room(), out: live && !intro?.active(),
+        crouching: player.crouching, held: lampLit(), room: portals.room(), out: live && !intro?.active(),
       });
       if (enemies.moved()) cullStale = Math.max(cullStale, 1);
       const dread = enemies.tension();
@@ -2430,7 +2465,7 @@ async function init() {
     for (let i = 0; i < NUM_SPEC_CANDLES; i++) {
       const ph = repCandles[i].phase;
       const fl = 1.0 + 0.065 * Math.sin(t * 6.2 + ph) + 0.038 * Math.sin(t * 14.8 + ph * 2.1);
-      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl * flameScale * events.levels.flames);
+      candleColArr[i].copy(candleBaseColArr[i]).multiplyScalar(fl * flameScale * houseLight * events.levels.flames);
     }
 
     // Animate Zone B & Zone C lights + live 4-bounce dynamic hearth fire GI channel!
@@ -2452,7 +2487,7 @@ async function init() {
       } else if (def.kind === 'study_ch' || def.kind === 'parlor_candle') {
         fl = 1.0 + 0.045 * Math.sin(t * 5.8 + def.phase) + 0.025 * Math.sin(t * 13.4 + def.phase * 2.3);
       }
-      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale * events.levels.flames);
+      studyColArr[i].copy(studyBaseColArr[i]).multiplyScalar(fl * flameScale * houseLight * events.levels.flames);
     }
 
     // Held light: spring-solved pose, then the light, shadow and bounce origin read from it.
@@ -2460,7 +2495,7 @@ async function init() {
     combat.late();
     intro?.poseHand();
     testMixer?.update(dt);
-    updatePortraitClue({ held, torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt, shutterClosed: combat.hood().amount < 0.5 });
+    updatePortraitClue({ held: lampLit(), torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, dt, shutterClosed: combat.hood().amount < 0.5 });
 
     // =========================================================================
     // MULTI-PASS CUSTOM LINEAR HDR + TWO-PASS REFRACTION RENDER GRAPH

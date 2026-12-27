@@ -301,7 +301,7 @@ def build_zone_b_lights():
             "id": i,
             "flame_pos": [round(fx, 4), round(ch_center[1], 4), round(fz, 4)],
             "kelvin": 2320.0,
-            "power": 1.35,
+            "power": 0.0,  # burnt out, like every lamp whose power is 0: it stands there, unlit
             "phase": round(i * 1.13 + 0.7, 3),
         })
 
@@ -345,7 +345,7 @@ def build_zone_c_lights():
         "accent_lamp": {
             "pos": [5.25, 0.92, -1.85],
             "kelvin": 2050.0,
-            "power": 1.65,
+            "power": 0.0,
             "phase": 4.4,
         },
     }
@@ -429,8 +429,8 @@ def build_wing2_lights():
         "zone_d_lights": {
             "sconces": [
                 {"pos": [-4.30, 1.94, -6.90], "kelvin": 2080.0, "power": 1.15, "phase": 0.9},
-                {"pos": [-6.98, 1.94, -8.25], "kelvin": 2020.0, "power": 0.80, "phase": 2.6},
-                {"pos": [-4.30, 1.94, -2.70], "kelvin": 2120.0, "power": 1.05, "phase": 4.8},
+                {"pos": [-6.98, 1.94, -8.25], "kelvin": 2020.0, "power": 0.0, "phase": 2.6},
+                {"pos": [-4.30, 1.94, -2.70], "kelvin": 2120.0, "power": 0.0, "phase": 4.8},
             ],
         },
         "zone_e_lights": {
@@ -456,14 +456,14 @@ def build_wing3_lights():
         "zone_g_lights": {
             "braziers": [
                 {"pos": [2.45, 0.98, -13.00], "kelvin": 2080.0, "power": 3.6, "phase": 0.7},
-                {"pos": [-5.75, 0.98, -17.05], "kelvin": 2050.0, "power": 3.2, "phase": 2.3},
+                {"pos": [-5.75, 0.98, -17.05], "kelvin": 2050.0, "power": 0.0, "phase": 2.3},
             ],
             "winch_lantern": {"pos": [-3.35, 2.05, -17.55], "kelvin": 2250.0, "power": 1.7, "phase": 4.1},
         },
         "zone_h_lights": {
             "sconces": [
-                {"pos": [-12.30, 1.78, -11.92], "kelvin": 2150.0, "power": 0.85, "phase": 1.9},
-                {"pos": [-7.76, 1.94, -17.35], "kelvin": 2150.0, "power": 0.75, "phase": 3.7},
+                {"pos": [-12.30, 1.78, -11.92], "kelvin": 2150.0, "power": 0.0, "phase": 1.9},
+                {"pos": [-7.76, 1.94, -17.35], "kelvin": 2150.0, "power": 0.0, "phase": 3.7},
             ],
             # Everything above `sill` on the west wall, and the whole roof, is glass. `dir` is the way the light travels.
             "moon_glass": {"dir": [0.74, -0.655, 0.15], "sill": 1.05, "kelvin": 7000.0, "rgb": [0.62, 0.76, 1.0], "power": 0.42,
@@ -472,8 +472,8 @@ def build_wing3_lights():
         "zone_i_lights": {
             "votives": [
                 {"pos": [7.05, 0.34, -16.09], "kelvin": 2050.0, "power": 1.25, "phase": 0.2},
-                {"pos": [7.96, 0.34, -14.51], "kelvin": 2100.0, "power": 1.25, "phase": 2.0},
-                {"pos": [6.14, 0.34, -14.51], "kelvin": 2020.0, "power": 1.25, "phase": 3.9},
+                {"pos": [7.96, 0.34, -14.51], "kelvin": 2100.0, "power": 0.0, "phase": 2.0},
+                {"pos": [6.14, 0.34, -14.51], "kelvin": 2020.0, "power": 0.0, "phase": 3.9},
             ],
             "ledger_lamp": {"pos": [9.02, 1.62, -17.35], "kelvin": 2300.0, "power": 1.7, "phase": 5.1},
         },

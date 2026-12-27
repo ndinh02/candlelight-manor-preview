@@ -314,14 +314,14 @@ export function buildSignetKey(m) {
 // =====================================================================================================================
 export const WINCH = { x: -1.80, y: 1.10, z: -17.40, weightTop: 3.35, weightDown: 0.72, weightX: -0.62, weightZ: -17.32 };
 
-function brazier(g, fg, [x, y, z], m) {
+function brazier(g, fg, { pos: [x, y, z], power }, m) {
   const b = group(g, 'Brazier', [x, 0, z]);
   lathe(b, [[0.10, 0.62], [0.24, 0.66], [0.31, 0.76], [0.33, 0.86], [0.345, 0.87], [0.345, 0.89], [0.31, 0.885], [0.28, 0.79], [0.18, 0.72], [0, 0.71]], [0, 0, 0], m.wroughtIron, 28);
   for (let i = 0; i < 3; i++) { const a = i * 2 * PI / 3 + 0.4; tube(b, [[Math.cos(a) * 0.20, 0.66, Math.sin(a) * 0.20], [Math.cos(a) * 0.13, 0.36, Math.sin(a) * 0.13], [Math.cos(a) * 0.30, 0.03, Math.sin(a) * 0.30], [Math.cos(a) * 0.36, 0.02, Math.sin(a) * 0.36]], 0.016, m.wroughtIron, 14, 7); }
   torus(b, 0.15, 0.010, [0, 0.36, 0], m.wroughtIron, [PI / 2, 0, 0], 28, 6);
   const coals = group(b, 'Coals');
-  for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.26 * Math.sqrt(i / 26); ball(coals, 0.045 + (i % 4) * 0.007, [1, 0.72, 0.9], [Math.cos(a) * r, 0.80 + 0.04 * (1 - r / 0.26), Math.sin(a) * r], i % 3 ? m.emberBed : m.darkVoid, [i, i * 2, 0], 8); }
-  for (const [dx, dz, s] of [[0, 0, 5.2], [0.10, 0.05, 3.6], [-0.09, 0.06, 4.0], [0.02, -0.11, 3.2]]) flame(fg, [x + dx, y - 0.02 + s * 0.012, z + dz], m, s);
+  for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.26 * Math.sqrt(i / 26); ball(coals, 0.045 + (i % 4) * 0.007, [1, 0.72, 0.9], [Math.cos(a) * r, 0.80 + 0.04 * (1 - r / 0.26), Math.sin(a) * r], power > 0 && i % 3 ? m.emberBed : m.darkVoid, [i, i * 2, 0], 8); }
+  if (power > 0) for (const [dx, dz, s] of [[0, 0, 5.2], [0.10, 0.05, 3.6], [-0.09, 0.06, 4.0], [0.02, -0.11, 3.2]]) flame(fg, [x + dx, y - 0.02 + s * 0.012, z + dz], m, s);
 }
 
 function buildRotunda(g, fg, room, doors, spec, m) {
@@ -468,7 +468,7 @@ function buildRotunda(g, fg, room, doors, spec, m) {
   box(hatch, 0.19, 0.24, 0.018, [0, 0, 0.006], m.darkBronze); for (const [x, y] of [[-0.07, 0.095], [0.07, 0.095], [-0.07, -0.095], [0.07, -0.095]]) ball(hatch, 0.007, [1, 1, 0.6], [x, y, 0.017], m.antiqueBrass, undefined, 8);
   const niche = group(weight, 'Niche', [0, 0, 0.150]); box(niche, 0.17, 0.21, 0.012, [0, 0, 0.010], m.darkVoid);
 
-  for (const b of spec.zone_g_lights.braziers) brazier(g, fg, b.pos, m);
+  for (const b of spec.zone_g_lights.braziers) brazier(g, fg, b, m);
   const [lx, ly, lz] = spec.zone_g_lights.winch_lantern.pos; // an open lantern on a bracket
   const lan = group(g, 'WinchLantern', [lx, ly, lz]);
   tube(lan, [[0, 0.21, z0 + 0.02 - lz], [0, 0.42, z0 + 0.35 - lz], [0, 0.34, 0], [0, 0.22, 0]], 0.012, m.wroughtIron, 20, 7);
@@ -605,7 +605,7 @@ function buildConservatory(g, fg, room, doors, spec, m, make) {
     const [x, y, z] = s.pos, c = group(g, 'Sconce'), onSouth = i === 0, wx = onSouth ? x : x1, wz = onSouth ? z1 : z;
     cyl(c, 0.055, 0.055, 0.012, [onSouth ? x : x1 - 0.008, y - 0.12, onSouth ? z1 - 0.008 : z], m.wroughtIron, onSouth ? [PI / 2, 0, 0] : [0, 0, PI / 2], 20);
     tube(c, [[wx, y - 0.12, wz], [(x + wx) / 2, y - 0.20, (z + wz) / 2], [x, y - 0.085, z]], 0.007, m.wroughtIron, 14, 7);
-    lathe(c, [[0, 0], [0.03, 0.002], [0.048, 0.012], [0.052, 0.020], [0.016, 0.010], [0, 0.010]], [x, y - 0.088, z], m.wroughtIron); cyl(c, 0.0125, 0.015, 0.055, [x, y - 0.045, z], m.meltedBeeswax, null, 14); flame(fg, [x, y + 0.012, z], m, 0.9);
+    lathe(c, [[0, 0], [0.03, 0.002], [0.048, 0.012], [0.052, 0.020], [0.016, 0.010], [0, 0.010]], [x, y - 0.088, z], m.wroughtIron); cyl(c, 0.0125, 0.015, 0.055, [x, y - 0.045, z], m.meltedBeeswax, null, 14); if (s.power > 0) flame(fg, [x, y + 0.012, z], m, 0.9);
   }
   return { water, step, arm, prism, heliostat: hs, bells, bench, rack };
 }
@@ -678,14 +678,14 @@ function buildReliquary(g, fg, room, doors, spec, m) {
 
   // Votives in a ring on turned flared brass saucer holders with drip rims & candle cups.
   const votiveProfile = [[0, 0], [0.046, 0], [0.052, 0.007], [0.062, 0.018], [0.066, 0.026], [0.060, 0.030], [0.048, 0.021], [0.040, 0.021], [0.038, 0.038], [0.034, 0.038], [0.033, 0.020], [0, 0.020]];
-  const vs = spec.zone_i_lights.votives.map((l) => l.pos);
-  vs.forEach(([x, , z], i) => {
+  const vs = spec.zone_i_lights.votives;
+  vs.forEach(({ pos: [x, , z], power }, i) => {
     const a0 = Math.atan2(z - cz, x - cx), R = Math.hypot(x - cx, z - cz);
     for (let k = -3; k <= 3; k++) {
       const a = a0 + k * 0.155, X = cx + Math.cos(a) * (R + (k % 2) * 0.05), Z = cz + Math.sin(a) * (R + (k % 2) * 0.05), hh = 0.09 + ((k * 7 + i * 5 + 30) % 5) * 0.028;
       cyl(g, 0.030, 0.033, hh, [X, 0.02 + hh / 2, Z], m.meltedBeeswax, null, 14);
       lathe(g, votiveProfile, [X, 0, Z], m.antiqueBrass, 20);
-      flame(fg, [X, hh + 0.052, Z], m, 1.05);
+      if (power > 0) flame(fg, [X, hh + 0.052, Z], m, 1.05);
     }
   });
 

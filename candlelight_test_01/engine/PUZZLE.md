@@ -24,7 +24,7 @@ Goal: open the new locked door in the hall.
 | 7 | Study | Enters the code | The box opens: the key |
 | 8 | Hall | Uses the key on the door | Door opens, light floods in, end card (Play again) |
 The pick used on the door says: "The pick is too slight for this lock." The key on the drawer or box: "It does not fit."
-The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
+The torch (the bull's-eye lantern) is in the bag from the start. The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
 canvas at a glancing angle (raking light).
 
 ## The opening and what the house does by itself

@@ -427,9 +427,9 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
       object: candleSource, view: { yaw: 0.4, pitch: 0.25 },
     },
     {
-      id: 'flashlight', name: 'Bull\'s-eye lantern', equip: 'flashlight',
+      id: 'flashlight', name: 'Bull\'s-eye lantern', equip: 'flashlight', startInBag: true,
       text: 'A squat brass lamp with one thick eye of glass and a hood that slides over it. It throws a narrow beam, much further than a candle.',
-      object: buildFlashlight(materials, sharedUniforms), place: { pos: [7.20, 0.787, -7.93], rotY: 0.55 },
+      object: buildFlashlight(materials, sharedUniforms),
       view: { yaw: -0.7, pitch: 0.35 },
     },
     {

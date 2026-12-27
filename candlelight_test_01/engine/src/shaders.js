@@ -138,8 +138,11 @@ uniform vec3 uHandDir;
 // 1 for the candle (lights all directions); a soft-edged beam for the torch.
 float handCone(vec3 p) {
   if (uHandSpot < 0.5) return 1.0;
-  float c = dot(normalize(p - uHandPos), uHandDir);
-  return smoothstep(0.885, 0.975, c) + 0.012;
+  vec3 d = p - uHandPos;
+  float d2 = dot(d, d), c = dot(d, uHandDir) * inversesqrt(d2 + 1e-6);
+  // The lens gathers the light: it fades far more slowly than a bare flame's, and does not burn out what is close by.
+  float carry = (d2 + 0.02) / (0.30 * d2 + 1.2);
+  return (smoothstep(0.885, 0.975, c) + 0.055 * smoothstep(0.35, 0.93, c) + 0.012) * carry;
 }
 uniform vec3 uVplPos;
 uniform vec3 uVplNormal;
@@ -1686,7 +1689,7 @@ ${MOON_GLSL}
             if (d2h > 0.015) {
               vec3 Lh = toH * inversesqrt(d2h);
               float beam = uHandSpot < 0.5 ? 1.0 : smoothstep(0.885, 0.975, dot(-Lh, uHandDir));
-              scatter += uHandCol * (beam * 0.24 * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
+              scatter += uHandCol * (beam * (uHandSpot < 0.5 ? 0.24 : 0.08) * phaseHG(dot(rayDir, Lh), 0.58) / (d2h + 0.14));
             }
           }
 

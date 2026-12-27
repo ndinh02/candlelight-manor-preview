@@ -431,7 +431,7 @@ function buildVictorianBrassChandelier(opaqueParent, flameParent, spec, material
 
     const flame = new THREE.Mesh(bulbGeo, materials.warmEmitter);
     flame.position.set(fx, fy, fz);
-    fg.add(flame);
+    if (c.power > 0) fg.add(flame);
   }
 
   opaqueParent.add(g);
@@ -869,7 +869,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const cFlame = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), materials.warmEmitter);
   cFlame.scale.set(0.65, 1.6, 0.65);
   cFlame.position.set(...spec.zone_c_lights.accent_lamp.pos);
-  flameParent.add(cFlame);
+  if (spec.zone_c_lights.accent_lamp.power > 0) flameParent.add(cFlame);
 
   // OBJ_13: Botanical Kentia Parlor Palm
   buildKentiaPalm(g, [8.16, 0, -1.08], materials);

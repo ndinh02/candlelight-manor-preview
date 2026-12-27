@@ -349,7 +349,7 @@ const sections = {
     const path = [];
     for (let i = 0; i < 14 && (await cam(page)).active; i++) { await page.step(30); const c = await cam(page); path.push(c); await page.shot(`intro-${String(i).padStart(2, '0')}`); }
     const up = await cam(page), braced = path.filter((c) => c.left).length;
-    check('it stands the player up at 1.60 m in 6 to 7.5 s, candle in hand', !up.active && up.time >= 6 && up.time <= 7.5 && Math.abs(up.y - 1.6) < 0.03 && !up.posed && up.held === 'candle', up);
+    check('it stands the player up at 1.60 m in 6 to 7.5 s, lamp in hand', !up.active && up.time >= 6 && up.time <= 7.5 && Math.abs(up.y - 1.6) < 0.03 && !up.posed && up.held === 'flashlight', up);
     check('the left glove braces on the way', braced >= 4 && !up.left, braced);
     await page.keyboard.down('KeyW'); await page.step(60); await page.keyboard.up('KeyW');
     const walked = await cam(page);
@@ -706,6 +706,49 @@ const sections = {
     await click('Steward\'s ledger', [0, 0.6, -0.5]);
     check('the ledger seals the page', (await state()).puzzle && !!(await state()).wing2.ledger, (await state()).wing2.ledger);
 
+    check('no errors', !page.problems.length, page.problems);
+    await page.context().close();
+  },
+
+  /** The lamp burns from the start, stays lit beside a gun, and lights the way. */
+  async lamp() {
+    const page = await boot('?capture=1&skipIntro=1&mode=full&calm=1', { size: [640, 360] });
+    const M = (fn, arg) => page.evaluate(fn, arg);
+    const now = () => M(() => { const m = window.__MANOR__; return { held: m.interact().held, light: m.combat.state().light, vis: m.combat.lightVisibility() }; });
+    /** Mean brightness of the middle of the picture. */
+    const bright = () => M(() => {
+      window.__step(1, 0);
+      const c = Object.assign(document.createElement('canvas'), { width: 200, height: 160 }), g = c.getContext('2d');
+      g.drawImage(document.getElementById('viewport'), 220, 80, 200, 160, 0, 0, 200, 160);
+      return g.getImageData(0, 0, 200, 160).data.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (200 * 160 * 3);
+    });
+    await M(() => { const m = window.__MANOR__; m.teleportToRoom('zone_d'); m.setCamera(-5.6, 1.6, -2.6, -5.6, 1.4, -9, 60); });
+    await page.step(6, 16);
+    const dark = await bright();
+    await page.keyboard.press('KeyF'); await page.step(70, 16);
+    const inHand = await now(), lit = await bright();
+    check('F lights the lamp, which is in the bag from the start', inHand.held === 'flashlight' && inHand.light === 1, inHand);
+    check('it lights a dark passage', lit > dark * 2.5 && lit > dark + 25, { dark, lit });
+
+    await M(() => window.__MANOR__.giveItem('revolver_webley'));
+    await page.keyboard.press('Digit2'); await page.step(70, 16);
+    const drawn = await now(), withGun = await bright();
+    check('with the gun drawn the lamp still burns, just as brightly', drawn.held === 'revolver_webley' && drawn.light === 1 && Math.abs(withGun - lit) < lit * 0.35, { drawn, lit, withGun });
+    await M(() => window.__MANOR__.setRenderEnabled(false)); // nothing more to look at
+    await page.keyboard.press('KeyF'); await page.step(30, 16);
+    const off = await now();
+    await page.keyboard.press('KeyF'); await page.step(30, 16);
+    const on = await now();
+    check('F puts it out and lights it again without lowering the gun', off.held === 'revolver_webley' && off.light === null && off.vis === 0 && on.held === 'revolver_webley' && on.light === 1, { off, on });
+    await page.keyboard.press('Digit2'); await page.step(30, 16);
+    check('the gun put away, the lamp is back in the hand', (await now()).held === 'flashlight', await now());
+
+    const lamps = await M(async () => {
+      const spec = await (await fetch('./data/scene_spec.json')).json(), out = {};
+      for (const z of 'bcdefghi') out[z] = Object.entries(spec[`zone_${z}_lights`]).filter(([k]) => !/moon|center|hearth/.test(k)).flatMap(([, v]) => v).filter((l) => l.power > 0).length;
+      return out;
+    });
+    check('few lamps burn: one or two in a room, beside its fire', Object.values(lamps).every((n) => n <= 2), lamps);
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },

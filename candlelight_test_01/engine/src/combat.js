@@ -230,9 +230,10 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   }
 
   // ------------------------------------------------------------------------------------------------- lantern hood
+  let lamp = null; // the light that burns just now: in the hand, or on the belt beside a gun
   const hood = { open: true, k: 1 };
   function toggleShutter(on = !hood.open) {
-    if (held !== 'flashlight' || on === hood.open) return false;
+    if (lamp !== 'flashlight' || on === hood.open) return false;
     hood.open = on;
     play(on ? 'shutter-open' : 'shutter-close');
     noise('shutter', NOISE.shutter, camera.position);
@@ -410,6 +411,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   }
 
   return {
+    setLamp(kind) { lamp = kind; },
     update, late, setHeld, carry, poseGun, toggleShutter, checkParry, enemies, recoil, aim, drinkTonic, vfx,
     get gunObject() { return gunModel().root; },
     isGun: (kind = held) => !!WEAPONS[kind],
@@ -442,7 +444,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       active: held === 'flashlight' && hood.k > 0.5 && ads > 0.5,
       pos: sharedUniforms.uHandPos.value, dir: sharedUniforms.uHandDir.value, cosOuter: Math.cos(18 * D * 0.5 * 1.5), cosInner: Math.cos(18 * D * 0.5), range: 14,
     }),
-    lightVisibility: () => (held === 'flashlight' ? HOODED + (LIGHT_SEEN.flashlight - HOODED) * hoodEase() : LIGHT_SEEN[held] ?? 0),
+    lightVisibility: () => (lamp === 'flashlight' ? HOODED + (LIGHT_SEEN.flashlight - HOODED) * hoodEase() : LIGHT_SEEN[lamp] ?? 0),
     decals,
     hp: () => player.hp, setHp,
     hurt(n) { setHp(player.hp - n); play('player-hurt'); shake = 1; return player.hp; },
@@ -452,7 +454,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       shove: { t: shove.t, cooldown: shove.cooldown }, cases: vfx.getStats().casings, vfx: vfx.getStats(),
       gun: gun() && { phase: gun().phase, loaded: gun().loaded, spent: gun().spent, reserve: reserve.get(gun().def.ammo) },
       recoil: { pitch: recoil.pitch, climb: recoil.climb, kick: recoil.kick }, muzzle: sharedUniforms.uMuzzleCol.value.toArray(),
-      clip: rig.right.playing(), leftClip: rig.left.root.visible ? rig.left.playing() : null, light: held === 'flashlight' ? hoodEase() : null,
+      clip: rig.right.playing(), leftClip: rig.left.root.visible ? rig.left.playing() : null, light: lamp === 'flashlight' ? hoodEase() : null,
     }),
   };
 }

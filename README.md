@@ -33,7 +33,7 @@ Dual-Kelvin lighting rule: **Wing 1** is 100% firelight (`1820K–2400K`); **Win
 | `Shift` / `Ctrl` or `C` | Jog / crouch |
 | `Q` / `S+Space` | 180° quick-turn |
 | Mouse / Click / Double-Click | Look around (Pointer Lock) / interact / examine |
-| `F` | Toggle handheld light (chamberstick candle / bull's-eye lantern) |
+| `F` | Your lamp on or off. It burns from the start, and stays lit at your side while a gun is drawn |
 | `X` / `MMB` | Open or shut bull's-eye lantern shutter (ADS glare stuns servants / blinds stalker) |
 | `1` – `4` / `Tab` or `I` | Equip light & arsenal (`revolver_webley`, `coach_gun`, `percussion_pistol`) / open bag |
 | `R` | Staged interruptible reload |
@@ -77,7 +77,9 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 
 On a slow graphics card the game automatically lowers render sharpness (down to half resolution) before dropping frames; the FPS line in the control panel shows the current sharpness, and **Speed** sets it manually (`autoSharp` / `sharpness`). **Camera > Head movement** scales walking/breathing camera motion from `0` (off) to `1` (full stride), defaulting to `0.25`.
 
-For looking round, **Inspect** in the panel has *No enemies* and *Unlock every door*. Neither is saved.
+For looking round, **Inspect** in the panel has *No enemies* and *Unlock every door*. Neither is saved. **Lighting > Lights in the house** sets how strongly the house's own lamps burn (0.5 to begin with), **Your own light** how strong yours is.
+
+Lamps with `"power": 0` in `scene_spec.json` are burnt out. Change them in `tools/generate_scene_spec.py`, then run the generator and the light baker again (below).
 
 The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 

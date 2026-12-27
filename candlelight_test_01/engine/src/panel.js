@@ -10,7 +10,8 @@ const SECTIONS = [
     { key: 'gi', label: 'Bounce light', hotkey: 'G' },
     { key: 'giIntensity', label: 'Bounce strength', min: 0, max: 2, step: 0.02 },
     { key: 'handheld', label: 'Candle in hand', hotkey: 'F' },
-    { key: 'handBrightness', label: 'Candle strength', min: 0, max: 2.5, step: 0.05 },
+    { key: 'houseLight', label: 'Lights in the house', min: 0, max: 1.5, step: 0.05 },
+    { key: 'handBrightness', label: 'Your own light', min: 0, max: 2.5, step: 0.05 },
   ]],
   ['Camera', [
     { key: 'fov', label: 'Angle (field of view)', min: 25, max: 90, step: 1, unit: '°' },
@@ -45,7 +46,7 @@ const KEYS_COMMON_TOP = [
 const KEYS_COMMON_BOTTOM = [
   ['Drag', 'Look around'], ['Double-click', 'Mouse look (Esc to leave)'],
   ['Click or E', 'Examine'], ['Scroll / pinch', 'Zoom'], ['Z, or right mouse', 'Hold to zoom'],
-  ['Tab or I', 'Bag'], ['F', 'Hold or put away light'], ['H', 'Hide or show this panel'],
+  ['Tab or I', 'Bag'], ['F', 'Your light on or off'], ['H', 'Hide or show this panel'],
 ];
 const KEYS_GAMEPLAY = [
   ...KEYS_COMMON_TOP,
