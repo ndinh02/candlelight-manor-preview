@@ -78,6 +78,7 @@ Repository ndinh02/candlelight-manor-preview, folder candlelight_test_01. Read b
 1. KTX2 / Meshopt compression: WebP/JPEG optimization (tools/optimize_dist_textures.py) already brought engine/dist from 88.73 MB down
    to 29.96 MB (< 35 MB cap). Installing KTX-Software (toktx) + @gltf-transform/cli to run tools/compress_assets.sh (ETC1S albedo,
    UASTC normal and ORM + Meshopt geometry) will clear the remaining validate_assets.mjs WARNs and shrink dist/ further below ~20 MB.
+   patchManorPhysicalMaterial (including ormolu and beeswax) already distinguishes raw NoColorSpace maps from sRGB KTX2 textures.
 
 2. audio/starter/ (6.69 MB, 124 files / 91 events) is synthesised. Replace it with recorded foley/ambience event by event under
    the same names (audio/README.md lists them). Most wanted: revolver-fire, coach-fire, percussion-fire, the three enemies' voices,

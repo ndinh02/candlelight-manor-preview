@@ -15,11 +15,15 @@ const SECTIONS = [
   ['Camera', [
     { key: 'fov', label: 'Angle (field of view)', min: 25, max: 90, step: 1, unit: '°' },
     { key: 'eyeHeight', label: 'Eye height', min: 1.2, max: 1.9, step: 0.01, unit: ' m' },
-    { key: 'headBob', label: 'Head bob' },
+    { key: 'headBob', label: 'Head movement (0 = none)', min: 0, max: 1, step: 0.05 },
     { key: 'freeCam', label: 'Free camera (fly, no collision)' },
   ]],
   ['Interaction', [
     { key: 'hints', label: 'Glint on things you can examine' },
+  ]],
+  ['Speed', [
+    { key: 'autoSharp', label: 'Lower sharpness when slow' },
+    { key: 'sharpness', label: 'Sharpness', min: 0.5, max: 1, step: 0.05 },
   ]],
   ['Effects', [
     { key: 're4', label: 'Film grade', hotkey: 'R' },

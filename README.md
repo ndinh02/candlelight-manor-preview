@@ -72,8 +72,10 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 | `?wing2=1` | Opens the west hall door from the start to explore Wing 2 |
 | `?capture=1` | Keeps `preserveDrawingBuffer` on for automated screenshot capture |
 | `?reflections=0` | Disables room-local PMREM reflections for comparison |
+| `?depthfirst=0` | Skips the depth-only pre-pass before room lighting, to compare speed |
 | `?testSkin=1` | Shows the 2-bone skinned-hand fixture in the viewmodel pass |
 
-The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
+On a slow graphics card the game automatically lowers render sharpness (down to half resolution) before dropping frames; the FPS line in the control panel shows the current sharpness, and **Speed** sets it manually (`autoSharp` / `sharpness`). **Camera > Head movement** scales walking/breathing camera motion from `0` (off) to `1` (full stride), defaulting to `0.25`.
 
+The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 
