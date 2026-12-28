@@ -7,7 +7,7 @@ import { createExamineGlowMaterial } from './shaders.js';
  * Only the lighting changes. The room's materials are lit by fire lights at fixed world positions, so
  * while this view draws, `uStudio` switches those same shaders to a fixed studio light rig.
  */
-export function createExaminer(renderer, sharedUniforms) {
+export function createExaminer(renderer, sharedUniforms, { camera: worldCam = null, physics = null } = {}) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 30);
   const pivot = new THREE.Group();
@@ -92,6 +92,7 @@ export function createExaminer(renderer, sharedUniforms) {
   }
 
   let open = false;
+  let mode = 'isolate'; // 'isolate' | 'closeup'
   let fade = 0;
   let dist = 5, distTarget = 5;
   // Free trackball orientation: drags turn the object about the screen's own axes, so it can be turned over.
@@ -104,36 +105,114 @@ export function createExaminer(renderer, sharedUniforms) {
   const undersideDir = new THREE.Vector3(0, -1, 0);
   let undersideCb = null, undersideHeld = 0, undersideArmed = true;
 
-  function show(source, view = {}) {
+  // In-world Lock Close-Look camera state (for statues, furniture, wall-mounted frames, ledgers).
+  let savedCam = null;
+  let focusSource = null;
+  const focusTarget = new THREE.Vector3();
+  const focusBaseDir = new THREE.Vector3(0, 0, 1);
+  let focusBaseDist = 1.1;
+  let focusBaseElev = 0.08;
+  let orbitYaw = 0, orbitPitch = 0, zoomScale = 1.0;
+  const _dir = new THREE.Vector3(), _wantPos = new THREE.Vector3(), _right = new THREE.Vector3(), _up = new THREE.Vector3();
+  const _qYaw = new THREE.Quaternion(), _qPitch = new THREE.Quaternion(), _lookMat = new THREE.Matrix4(), _wantQ = new THREE.Quaternion();
+
+  function show(source, defOrView = {}) {
+    const isDef = defOrView && (defOrView.mode !== undefined || defOrView.view !== undefined || defOrView.name !== undefined);
+    const def = isDef ? defOrView : { view: defOrView };
+    const view = def.view ?? {};
+    turning = null;
+    undersideCb = null;
+    undersideHeld = 0;
+    undersideArmed = true;
+
+    if (def.mode === 'closeup' && worldCam) {
+      mode = 'closeup';
+      pivot.clear();
+      disposeGlows();
+      focusSource = source;
+      if (!savedCam) {
+        savedCam = {
+          pos: worldCam.position.clone(),
+          quat: worldCam.quaternion.clone(),
+          fov: worldCam.fov,
+          zoom: worldCam.zoom,
+        };
+      }
+      source.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(source, true);
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      focusTarget.copy(sphere.center);
+      if (def.focusTargetOffset) {
+        focusTarget.x += def.focusTargetOffset[0] ?? 0;
+        focusTarget.y += def.focusTargetOffset[1] ?? 0;
+        focusTarget.z += def.focusTargetOffset[2] ?? 0;
+      }
+      if (def.focusDir) {
+        focusBaseDir.set(def.focusDir[0], 0, def.focusDir[2]);
+      } else {
+        focusBaseDir.subVectors(worldCam.position, focusTarget).setY(0);
+      }
+      if (focusBaseDir.lengthSq() < 1e-5) focusBaseDir.set(0, 0, 1);
+      focusBaseDir.normalize();
+      focusBaseDist = def.focusDist ?? Math.max(0.62, Math.min(1.85, sphere.radius * 2.4));
+      focusBaseElev = Math.max(-0.12, Math.min(0.28, (worldCam.position.y - focusTarget.y) * 0.35));
+      orbitYaw = 0;
+      orbitPitch = 0;
+      zoomScale = 1.0;
+
+      // Record live object's own meshes for audit().
+      const livePairs = [];
+      source.traverse((o) => { if (o.isMesh) livePairs.push([o, o]); });
+      pairs = livePairs;
+      rootCopy = source;
+      fade = 0;
+      open = true;
+      return;
+    }
+
+    mode = 'isolate';
+    focusSource = null;
     pivot.clear();
     disposeGlows();
     const wrap = prepare(source, true);
     pivot.add(wrap);
     rootCopy = wrap.children[0].children[0];
     // Same starting pose as the old yaw/pitch (Euler XYZ) view.
-    turning = null;
     orient.setFromEuler(euler.set(view.pitch ?? 0.28, view.yaw ?? 0.5, 0, 'XYZ'));
-    undersideCb = null;
-    undersideHeld = 0;
-    undersideArmed = true;
     distTarget = 4.6;
     dist = 5.6;
     open = true;
   }
 
   function hide() {
+    if (mode === 'closeup' && savedCam && worldCam) {
+      worldCam.position.copy(savedCam.pos);
+      worldCam.quaternion.copy(savedCam.quat);
+      worldCam.fov = savedCam.fov;
+      worldCam.zoom = savedCam.zoom;
+      worldCam.updateProjectionMatrix();
+      savedCam = null;
+      focusSource = null;
+    }
     open = false;
+    mode = 'isolate';
     undersideCb = null;
   }
 
   let turning = null;
   /** Turns the object by itself to a view, over about a second. The player's own hand takes over at once. */
   function turnTo({ yaw = 0, pitch = 0 }) {
+    if (mode === 'closeup') return;
     turning = new THREE.Quaternion().setFromEuler(euler.set(pitch, yaw, 0, 'XYZ'));
   }
 
   function rotate(dx, dy) {
     turning = null;
+    if (mode === 'closeup') {
+      orbitYaw = Math.max(-0.62, Math.min(0.62, orbitYaw - dx * 0.0045));
+      orbitPitch = Math.max(-0.34, Math.min(0.38, orbitPitch + dy * 0.0038));
+      return;
+    }
     qStep.setFromAxisAngle(AXIS_Y, dx * 0.008);
     orient.premultiply(qStep);
     qStep.setFromAxisAngle(AXIS_X, dy * 0.008);
@@ -150,6 +229,7 @@ export function createExaminer(renderer, sharedUniforms) {
 
   /** Hide the live close-up copy of an object (the room's original is untouched). */
   function hideLive(obj) {
+    if (mode === 'closeup') return;
     const meshes = new Set();
     obj.traverse((o) => { if (o.isMesh) meshes.add(o); });
     for (const [src, copy] of pairs) if (meshes.has(src)) copy.visible = false;
@@ -177,7 +257,50 @@ export function createExaminer(renderer, sharedUniforms) {
   }
 
   function zoom(deltaY) {
+    if (mode === 'closeup') {
+      zoomScale = Math.max(0.68, Math.min(1.45, zoomScale * Math.exp(deltaY * 0.0012)));
+      return;
+    }
     distTarget = Math.max(2.3, Math.min(8, distTarget * Math.exp(deltaY * 0.0012)));
+  }
+
+  /** Smoothly orbits the live world camera around the locked statue/object with wall collision pullback. */
+  function updateCamera(dt) {
+    if (!open || mode !== 'closeup' || !worldCam) return;
+    _qYaw.setFromAxisAngle(AXIS_Y, orbitYaw);
+    _dir.copy(focusBaseDir).applyQuaternion(_qYaw).normalize();
+    _right.crossVectors(AXIS_Y, _dir).normalize();
+    _qPitch.setFromAxisAngle(_right, orbitPitch);
+    _dir.applyQuaternion(_qPitch).normalize();
+
+    let d = focusBaseDist * zoomScale;
+    _wantPos.copy(focusTarget).addScaledVector(_dir, d);
+    _wantPos.y += focusBaseElev * zoomScale;
+    // Clamp slightly above floor so low statues never send camera underground.
+    _wantPos.y = Math.max(0.32, _wantPos.y);
+
+    // Pull camera inside if a wall sits between target and desired orbit point.
+    if (physics?.raycastWorld && focusSource) {
+      const toCam = _up.subVectors(_wantPos, focusTarget);
+      const len = toCam.length();
+      if (len > 0.05) {
+        toCam.divideScalar(len);
+        const hit = physics.raycastWorld(focusTarget, toCam, len, { ignore: [focusSource] });
+        if (hit && hit.distance < len) {
+          d = Math.max(0.38, hit.distance - 0.14);
+          _wantPos.copy(focusTarget).addScaledVector(toCam, d);
+        }
+      }
+    }
+
+    const k = 1 - Math.exp(-Math.min(0.1, Math.max(0.016, dt)) * 9);
+    worldCam.position.lerp(_wantPos, k);
+    _lookMat.lookAt(worldCam.position, focusTarget, AXIS_Y);
+    _wantQ.setFromRotationMatrix(_lookMat);
+    worldCam.quaternion.slerp(_wantQ, k);
+    worldCam.fov += (40 - worldCam.fov) * k;
+    worldCam.zoom += (1 - worldCam.zoom) * k;
+    worldCam.updateProjectionMatrix();
   }
 
   /** Draw `sceneToDraw` with the room materials in studio-light mode, then restore the room's state. */
@@ -193,6 +316,7 @@ export function createExaminer(renderer, sharedUniforms) {
   }
 
   function render(dt) {
+    if (mode === 'closeup') return;
     fade += ((open ? 1 : 0) - fade) * (1 - Math.exp(-dt * 14));
     if (fade < 0.005) {
       if (!open && pivot.children.length) pivot.clear();
@@ -259,7 +383,7 @@ export function createExaminer(renderer, sharedUniforms) {
 
   /** For tests: does the open close-up use the room object's own geometry and materials? */
   function audit() {
-    const stats = { meshes: pairs.length, sameGeometry: 0, sameMaterial: 0, triangles: 0, materials: [] };
+    const stats = { mode: open ? mode : null, meshes: pairs.length, sameGeometry: 0, sameMaterial: 0, triangles: 0, materials: [] };
     for (const [src, copy] of pairs) {
       if (src && src.geometry === copy.geometry) stats.sameGeometry++;
       if (src && src.material === copy.material) stats.sameMaterial++;
@@ -272,5 +396,10 @@ export function createExaminer(renderer, sharedUniforms) {
     return stats;
   }
 
-  return { show, hide, rotate, zoom, render, icon, audit, watchUnderside, turnTo, hideLive, isOpen: () => open };
+  return {
+    show, hide, rotate, zoom, render, updateCamera, icon, audit, watchUnderside, turnTo, hideLive,
+    isOpen: () => open,
+    isCloseup: () => open && mode === 'closeup',
+    mode: () => (open ? mode : null),
+  };
 }

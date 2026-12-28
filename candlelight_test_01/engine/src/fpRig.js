@@ -11,6 +11,7 @@ import { hasModel } from './loaders.js';
  */
 
 const RIG_URL = './assets/models/viewmodel/fp_hand_rig.glb';
+const LEFT_RIG_URL = './assets/models/viewmodel/fp_hand_left.glb';
 export const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 const LENGTHS = { index: [0.044, 0.027, 0.024], middle: [0.048, 0.030, 0.025], ring: [0.044, 0.028, 0.024], pinky: [0.034, 0.021, 0.020], thumb: [0.040, 0.034, 0.029] };
 const RADII = { index: 0.0107, middle: 0.0111, ring: 0.0106, pinky: 0.0093, thumb: 0.0125 };
@@ -406,21 +407,34 @@ export async function createFpRig({ assets, sharedUniforms }) {
   const group = new THREE.Group();
   group.name = 'fp_rig';
   const materials = handMaterials(sharedUniforms);
-  let rightSrc = null;
-  if (hasModel(RIG_URL)) {
-    const glb = await assets.loadGLB(RIG_URL, { sharedUniforms, materialOpts: { isViewmodel: true } });
+  const sharedRigMats = new Map();
+  async function loadRigHand(url, side) {
+    if (!hasModel(url)) return null;
+    const glb = await assets.loadGLB(url, { sharedUniforms, materialOpts: { isViewmodel: true } });
+    if (!glb) return null;
     const bones = {};
-    glb?.scene.traverse((o) => { if (o.isBone || BONES.some(([n]) => n === o.name)) bones[o.name] = o; });
+    glb.scene.traverse((o) => { if (o.isBone || BONES.some(([n]) => n === o.name)) bones[o.name] = o; });
     const missing = BONES.map(([n]) => n).filter((n) => !bones[n]);
-    if (glb && !missing.length) {
-      glb.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-      // Clips the file does not have yet are filled in from the placeholder set; both use the same bone names.
-      const names = new Set(glb.animations.map((c) => c.name));
-      rightSrc = { root: glb.scene, bones, clips: [...glb.animations, ...buildClips(1).filter((c) => !names.has(c.name))] };
-    } else if (glb) console.warn(`[fpRig] ${RIG_URL} lacks bones: ${missing.join(', ')}. Using the built-in hand.`);
+    if (missing.length) {
+      console.warn(`[fpRig] ${url} lacks bones: ${missing.join(', ')}. Using the built-in hand.`);
+      return null;
+    }
+    glb.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      const m = o.material;
+      if (m && m.name) {
+        if (side > 0 && (m.map || m.normalMap)) sharedRigMats.set(m.name, m);
+        else if (side < 0 && sharedRigMats.has(m.name)) o.material = sharedRigMats.get(m.name);
+      }
+    });
+    const names = new Set(glb.animations.map((c) => c.name));
+    return { root: glb.scene, bones, clips: [...glb.animations, ...buildClips(side).filter((c) => !names.has(c.name))] };
   }
+  const rightSrc = await loadRigHand(RIG_URL, 1);
+  const leftSrc = await loadRigHand(LEFT_RIG_URL, -1);
   const right = createHand(rightSrc ?? buildPlaceholder(1, materials));
-  const left = createHand(buildPlaceholder(-1, materials));
+  const left = createHand(leftSrc ?? buildPlaceholder(-1, materials));
   group.add(right.root, left.root);
   right.root.visible = left.root.visible = false;
 
@@ -448,7 +462,7 @@ export async function createFpRig({ assets, sharedUniforms }) {
     setSocketWorld(hand, socket, forearm = null) {
       m.multiplyMatrices(socket, hand === left ? inv.copy(invRest).premultiply(MIRROR).multiply(MIRROR) : invRest);
       m.decompose(hand.root.position, hand.root.quaternion, hand.root.scale);
-      if (!forearm || (hand === right && rightSrc)) return; // a rigged hand brings its own IK/wrist
+      if (!forearm) return;
       handQ.copy(hand.root.quaternion);
       back.copy(forearm).normalize();
 

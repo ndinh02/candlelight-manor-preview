@@ -154,9 +154,9 @@ export function createWing3({ rooms, portals, wing2, progress, puzzle, interact,
       return true;
     },
   });
-  tag(g.weight, { name: 'Clock weight', view: { yaw: 0.2, pitch: 0.1 }, get text() { return mine.winch < 3 ? TEXT.weight : 'Lead, with a bronze hatch in its side. Somebody made a hiding place of it.'; } });
+  tag(g.weight, { name: 'Clock weight', mode: 'closeup', focusDist: 1.15, view: { yaw: 0.2, pitch: 0.1 }, get text() { return mine.winch < 3 ? TEXT.weight : 'Lead, with a bronze hatch in its side. Somebody made a hiding place of it.'; } });
   tag(g.log, {
-    name: 'Horologist\'s log', view: { yaw: 0, pitch: 1.0 }, text: 'A leather working book, left open at the last page inked before the silence fell.',
+    name: 'Horologist\'s log', mode: 'closeup', focusDist: 0.72, view: { yaw: 0, pitch: 1.0 }, text: 'A leather working book, left open at the last page inked before the silence fell.',
     read: 'Gave the great wheel back its lead weight. Eleven teeth turned, then it held where it always holds.\n\nMy lord asks at vespers whether it is mended. I answer that it rests.\n\nLifted out the scape wheel and sealed it in the weight, that he may leave it be.\n\nThe three bronze bells in the glasshouse keep a rule of their own. The stair under the cistern holds it: the lowest stone speaks first, the middle second, and the highest last\u2014as a man climbs from the dark. Their names appear only to the cold moon-glass.',
     onRead: () => announceClue(CLUE.chime_order, 'The horologist\'s last page', 'He lifted out the scape wheel and hid it inside the clock\'s own weight. The three bronze bells in the glasshouse speak in the order of the stair under the cistern: the lowest stone first, the highest last. Their names appear only to the cold moon-glass.'),
   });
@@ -289,7 +289,7 @@ export function createWing3({ rooms, portals, wing2, progress, puzzle, interact,
     },
   });
   tag(i.book, {
-    name: 'Confession', view: { yaw: 0, pitch: 1.0 }, text: 'A calfskin ledger, ruled for sums, though its pages hold none.',
+    name: 'Confession', mode: 'closeup', focusDist: 0.72, view: { yaw: 0, pitch: 1.0 }, text: 'A calfskin ledger, ruled for sums, though its pages hold none.',
     read: 'Elena went at midnight. I ordered every escapement stilled thirteen minutes before, that the hour might never find its stroke again.\n\nIt has not. Neither has the morning. The beeswax will not spend itself. Those in livery will not lie down.\n\nI have shut the last key in the collar of the wheel, beyond the courage of my own cold hands. Give the honest time back to its brass cradle, and the jaws will unfasten.\n\nLet midnight come round. Forgive what it asked of you to come.',
     onRead: () => announceClue(CLUE.midnight_truth, 'What the Count stopped', 'He stilled every escapement before midnight so that Elena\'s last hour might never come round again, and the house has stood in it ever since. Give the honest time back to the brass cradle at the wheel, and the jaws will unfasten.'),
   });

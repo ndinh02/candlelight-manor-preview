@@ -3,6 +3,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ball, beveledBox, box, chamferedFrameGeo, cyl, flame, flat, group, lathe, wall } from './wing2Builder.js';
 import { batchStatic } from './batch.js';
 import { buildKentiaPalm } from './studyParlorBuilder.js';
+import {
+  buildAntiqueUrn, buildArmillarySphere, buildTerracottaPot,
+  buildConsoleTable, buildCandelabra, buildBookStack,
+} from './antiqueDressing.js';
 
 /**
  * Wing 3 (bible 01 §2): the Clockwork Rotunda (zone_g), the Conservatory with its cistern (zone_h) and the Horologist's
@@ -486,6 +490,15 @@ function buildRotunda(g, fg, room, doors, spec, m) {
   for (const [r, n, x, z, ry, mat] of [[0.52, 44, -4.55, z0 + 0.20, 0.10, m.darkBronze], [0.33, 28, -3.92, z0 + 0.24, -0.15, m.antiqueBrass], [0.40, 34, 3.52, -12.75, -1.45, m.darkBronze]]) { const q = group(g, 'SpareWheel', [x, r - 0.01, z], ry); const t = group(q, 'Lean'); t.rotation.x = -0.20; gear(t, r, n, 0.05, [0, 0, 0], mat); }
   const lad = group(g, 'Ladder', [1.10, 0, z0 + 0.42]); lad.rotation.x = -0.13; for (const x of [-0.22, 0.22]) box(lad, 0.05, 3.5, 0.035, [x, 1.75, 0], m.agedOak); for (let i = 0; i < 10; i++) cyl(lad, 0.014, 0.014, 0.44, [0, 0.3 + i * 0.33, 0], m.agedOak, [0, 0, PI / 2], 8);
   for (const [x, z, w, r] of [[-6.62, -12.35, 0.62, 0.15], [-6.55, -12.95, 0.46, -0.3], [3.15, -18.0, 0.55, 0.2]]) { box(g, w, w * 0.72, w * 0.85, [x, w * 0.36, z], m.agedOak, [0, r, 0], 0.8); for (const y of [0.12, 0.58]) box(g, w + 0.02, 0.05, w * 0.85 + 0.02, [x, w * y, z], m.darkWood, [0, r, 0]); }
+  // Antique urns & horologist's armillary sphere (reuses shared materials -> +0 draw calls)
+  for (const [ux, uz] of [[-6.45, -17.55], [3.15, -12.35]]) {
+    const u = buildAntiqueUrn(m, m.darkBronze, 1.05, true);
+    u.position.set(ux, 0, uz);
+    g.add(u);
+  }
+  const rotArmil = buildArmillarySphere(m, 0.85);
+  rotArmil.position.set(3.15, 0.396, -18.0);
+  g.add(rotArmil);
   return { winch, crank, drum, wheels: spin, weight, chain, hatch, log, great, dial };
 }
 
@@ -607,6 +620,12 @@ function buildConservatory(g, fg, room, doors, spec, m, make) {
     tube(c, [[wx, y - 0.12, wz], [(x + wx) / 2, y - 0.20, (z + wz) / 2], [x, y - 0.085, z]], 0.007, m.wroughtIron, 14, 7);
     lathe(c, [[0, 0], [0.03, 0.002], [0.048, 0.012], [0.052, 0.020], [0.016, 0.010], [0, 0.010]], [x, y - 0.088, z], m.wroughtIron); cyl(c, 0.0125, 0.015, 0.055, [x, y - 0.045, z], m.meltedBeeswax, null, 14); if (s.power > 0) flame(fg, [x, y + 0.012, z], m, 0.9);
   }
+  // Clusters of aged terracotta pots along the west sill & south-east corner
+  for (const [px, pz, r, hh] of [[-12.85, -16.40, 0.20, 0.38], [-12.75, -13.95, 0.17, 0.30], [-12.48, -14.22, 0.13, 0.24], [-8.25, -17.75, 0.22, 0.42]]) {
+    const pot = buildTerracottaPot(m, r, hh);
+    pot.position.set(px, 0, pz);
+    g.add(pot);
+  }
   return { water, step, arm, prism, heliostat: hs, bells, bench, rack };
 }
 
@@ -723,6 +742,19 @@ function buildReliquary(g, fg, room, doors, spec, m) {
   // The lever by the hidden door.
   const lever = group(g, 'BookcaseLever', [7.88, 1.28, -11.655]); beveledBox(lever, 0.11, 0.26, 0.018, [0, 0, 0], m.antiqueBrass, null, 0.004); box(lever, 0.022, 0.17, 0.010, [0, 0, -0.008], m.darkVoid);
   const stick = group(lever, 'Stick', [0, 0, 0.005]); stick.rotation.x = -0.55; cyl(stick, 0.008, 0.008, 0.17, [0, 0, -0.09], m.antiqueBrass, [PI / 2, 0, 0], 10); ball(stick, 0.018, [1, 1, 1], [0, 0, -0.18], m.antiqueBrass, undefined, 14);
+  const relConsole = buildConsoleTable(m, { w: 0.96, d: 0.40, h: 0.80 });
+  relConsole.position.set(4.55, 0, -17.55);
+  g.add(relConsole);
+  const relArmil = buildArmillarySphere(m, 0.90);
+  relArmil.position.set(4.32, 0.80, -17.55);
+  g.add(relArmil);
+  const relCand = buildCandelabra(m, 3, 0.85);
+  relCand.position.set(4.80, 0.80, -17.55);
+  g.add(relCand);
+  const relBooks = buildBookStack(m, 4);
+  relBooks.position.set(4.56, 0.80, -17.56);
+  relBooks.rotation.y = 0.22;
+  g.add(relBooks);
   return { pedestal: ped, collar, jaws, key, cradle, book, lever, stick };
 }
 

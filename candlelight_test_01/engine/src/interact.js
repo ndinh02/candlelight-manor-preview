@@ -286,7 +286,10 @@ export function createInteraction({
     def.onExamine?.(def);
     hovered = null;
     holdZoom = false;
-    examiner.show(root, def.view);
+    examiner.show(root, def);
+    cardHint.textContent = def.mode === 'closeup'
+      ? 'Drag to look around · Scroll to zoom · Esc to close'
+      : 'Drag to rotate · Scroll to zoom · Esc to close';
     cardName.textContent = def.name;
     cardText.textContent = def.text;
     cardRead.textContent = '';
@@ -450,6 +453,8 @@ export function createInteraction({
     setClickBlocked: (fn) => { clickBlocked = fn; },
     getHovered: () => hovered, update, render, examine, close,
     isExamining: examiner.isOpen,
+    isCloseup: examiner.isCloseup,
+    updateCamera: examiner.updateCamera,
     audit: () => examiner.audit(),
     renderMask, isHovering: () => !!hovered?.inReach,
     resetZoom: () => { zoomTarget = 1; },
@@ -457,7 +462,9 @@ export function createInteraction({
     getHints: () => hints,
     state: () => ({
       hovered: hovered ? { name: hovered.def.name, inReach: hovered.inReach } : null,
-      examining: examiner.isOpen(), zoom: camera.zoom, glints: glints.map((t) => t.def.name),
+      examining: examiner.isOpen(),
+      examineMode: examiner.mode(),
+      zoom: camera.zoom, glints: glints.map((t) => t.def.name),
       targets: targets.map((t) => ({ name: t.def.name, center: t.sphere.center.toArray(), radius: t.sphere.radius })),
     }),
   };

@@ -85,6 +85,7 @@ const PASS_NAMES = [
 // Blender exports that replace a built-in placeholder when the file is there. The key is the placeholder's object name.
 const PROP_GLB_OVERRIDES = {
   OBJ_09: { url: './assets/models/props/obj_09_leaping_hare.glb', examineMaterial: 'patinated_dark_bronze' },
+  SheetedStatue: { url: './assets/models/props/cloister_sheeted_statue.glb' },
 };
 
 const VIEWPOINTS = [
@@ -949,6 +950,8 @@ async function init() {
   };
   // Scratch objects, so the frame loop allocates nothing.
   const _camDir = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camUp = new THREE.Vector3();
+  const _closeupFillPos = new THREE.Vector3(), _savedHandPos = new THREE.Vector3(), _savedHandCol = new THREE.Vector3(), _savedVplCol = new THREE.Vector3();
+  const _savedHandFlame = new THREE.Vector3(), _savedHandCamDir = new THREE.Vector3();
   const _base = new THREE.Vector3(), _tip = new THREE.Vector3(), _aim = new THREE.Vector3(), _pivot = new THREE.Vector3();
   const _flux = new THREE.Vector3(), _bounce = new THREE.Vector3(), _tmp = new THREE.Vector3();
   const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -1563,8 +1566,10 @@ async function init() {
   opaqueScene.add(hallDoor.group);
 
   // Swapped in before the collision map and the baked shadows are made from the scene.
-  await Promise.all(Object.entries(PROP_GLB_OVERRIDES).map(([name, { url, examineMaterial }]) => (
-    assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial }))));
+  await Promise.all(Object.entries(PROP_GLB_OVERRIDES).map(async ([name, { url, examineMaterial }]) => {
+    const swapped = await assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial });
+    if (swapped && name === 'SheetedStatue') wing2Rooms.d.statue = swapped;
+  }));
 
   // Everything that never moves and is never looked at on its own becomes one mesh per room and material.
   const { cabinetDoors } = wing2Rooms.d, { ledger, trunk, keys: keyBoard } = wing2Rooms.e, { mold, slate, block } = wing2Rooms.f;
@@ -1679,7 +1684,7 @@ async function init() {
   heldLantern.visible = false;
   viewmodelScene.add(heldLantern);
 
-  const examiner = createExaminer(renderer, sharedUniforms);
+  const examiner = createExaminer(renderer, sharedUniforms, { camera, physics });
   const hudRoot = document.getElementById('hud');
   interact = createInteraction({
     renderer, camera, canvas, scene: opaqueScene, opaqueHDR, hud: hudRoot, examiner, sound,
@@ -2457,6 +2462,7 @@ async function init() {
     const stance = updateLocomotion(dt, locoInput);
     updatePose(dt, stance, locoInput.ix);
     if (intro?.active()) intro.update(clockDt);
+    if (interact.isCloseup()) interact.updateCamera(dt);
     camera.updateMatrixWorld();
     if (portals.update(camera)) cullStale = 2;
     pickLamps();
@@ -2550,13 +2556,35 @@ async function init() {
       passCalls += renderer.info.render.calls;
       passTris += renderer.info.render.triangles;
     };
-    const skipRoomForExamine = isExamining && examineBackdropReady && debugPass === lastBackdropPass;
+    const skipRoomForExamine = isExamining && !interact.isCloseup() && examineBackdropReady && debugPass === lastBackdropPass;
     if (!skipRoomForExamine) {
       // Only what can be seen from here is drawn. Things picked up or put down are looked at again now and then.
       if (cullStale > 0 || ++cullAge > 20) { culler.apply(); placeLightPools(); cullStale--; cullAge = 0; }
       bakeKeyLight(REGION[portals.room()]);
       if (relightAt.length && simTime > Math.min(...relightAt)) { relightAt.splice(relightAt.indexOf(Math.min(...relightAt)), 1); roomCubes.invalidateRoom(); }
       if (reflections) roomCubes.update(dt, portals.room(), opaqueScene, notReflected);
+
+      const closeupFill = interact.isCloseup() && sharedUniforms.uHandEnabled.value < 0.5;
+      const prevHandOn = sharedUniforms.uHandEnabled.value;
+      const prevHandSpot = sharedUniforms.uHandSpot.value;
+      if (closeupFill) {
+        _savedHandPos.copy(sharedUniforms.uHandPos.value);
+        _savedHandCol.copy(sharedUniforms.uHandCol.value);
+        _savedVplCol.copy(sharedUniforms.uVplCol.value);
+        _savedHandFlame.copy(handFlamePos);
+        _savedHandCamDir.copy(handCamDir);
+        _camDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        _camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        _camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        _closeupFillPos.copy(camera.position).addScaledVector(_camRight, 0.24).addScaledVector(_camUp, 0.26).addScaledVector(_camDir, 0.10);
+        sharedUniforms.uHandEnabled.value = 1.0;
+        sharedUniforms.uHandSpot.value = 0.0;
+        sharedUniforms.uHandPos.value.copy(_closeupFillPos);
+        sharedUniforms.uHandCol.value.set(2.6, 1.85, 1.08);
+        sharedUniforms.uVplCol.value.set(0, 0, 0);
+        handFlamePos.copy(_closeupFillPos);
+        handCamDir.copy(_camDir);
+      }
 
       if (sharedUniforms.uHandEnabled.value > 0.5 && shadowsEnabled) {
         handShadowCam.position.copy(handFlamePos);
@@ -2629,6 +2657,15 @@ async function init() {
       if (debugPass === 0) {
         renderer.render(motesScene, camera); accumInfo();
       }
+      if (closeupFill) {
+        sharedUniforms.uHandEnabled.value = prevHandOn;
+        sharedUniforms.uHandSpot.value = prevHandSpot;
+        sharedUniforms.uHandPos.value.copy(_savedHandPos);
+        sharedUniforms.uHandCol.value.copy(_savedHandCol);
+        sharedUniforms.uVplCol.value.copy(_savedVplCol);
+        handFlamePos.copy(_savedHandFlame);
+        handCamDir.copy(_savedHandCamDir);
+      }
 
       // PASS 4A-post: Half-Res Screen-Space GTAO + 2-Pass Depth-Aware Bilateral Blur
       if ((aoEnabled && debugPass === 0) || debugPass === 9) {
@@ -2662,7 +2699,7 @@ async function init() {
 
       // PASS 4C: Hands and weapon. The depth buffer has served the room (AO, dust) by now, so it can be cleared, and
       // nothing in the room can cut into the hand. One depth-tested quad pass per target masks AO, dust, and outlines.
-      if (held || rig.left.root.visible || testMixer) {
+      if ((held || rig.left.root.visible || testMixer) && !interact.isCloseup()) {
         poseViewmodelCam();
         renderer.setRenderTarget(opaqueHDR);
         renderer.clearDepth();

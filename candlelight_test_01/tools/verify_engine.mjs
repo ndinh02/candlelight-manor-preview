@@ -1063,7 +1063,7 @@ const sections = {
     const st = await openAt(bust, [bust[0] + 0.1, bust[1] + 0.05, bust[2] + 1.2]);
     check('bust opens in the examine view', st.examining, st.hovered);
     const audit = await page.evaluate(() => window.__MANOR__.examineAudit());
-    check('examine uses studio-aware materials only', audit.materials.join() === 'studio-aware', audit);
+    check('examine uses studio-aware materials only', audit.materials.join() === 'studio-aware' && audit.mode === 'isolate', audit);
     await flip();
     await page.evaluate(() => { window.__MANOR__.setRenderEnabled(true); window.__step(16, 40); });
     await page.shot('examine-bust-underside');
@@ -1074,14 +1074,18 @@ const sections = {
     check('underside gives the inscription and the pick', has === 1 && after.bag.includes('pick') && after.notes.some((n) => n.id === 'bust-underside'), { notes: after.notes.map((n) => n.id), bag: after.bag });
     await page.keyboard.press('Escape');
     await page.step(20, 30, true);
-    for (const [name, off] of [['Pocket watch', [0.25, 0.55, 0.45]], ['Leaping hare', [0.9, 0.2, -0.9]]]) {
+    for (const [name, off, wantMode] of [['Pocket watch', [0.25, 0.55, 0.45], 'isolate'], ['Leaping hare', [0.9, 0.2, -0.9], 'closeup']]) {
       const all = await page.evaluate(() => window.__MANOR__.interact().targets.map((t) => t.name));
       const real = all.find((n) => n.toLowerCase().includes(name.split(' ')[1].toLowerCase()));
       const c = real && await centre(real);
-      const s = c && await openAt(c, c.map((x, i) => x + off[i]));
+      const beforeCam = c && c.map((x, i) => x + off[i]);
+      const s = c && await openAt(c, beforeCam);
+      await page.evaluate(() => window.__step(22, 40));
+      const afterCam = await page.evaluate(() => window.__MANOR__.sharedUniforms.uCameraPos.value.toArray());
       const a = await page.evaluate(() => window.__MANOR__.examineAudit());
-      check(`${real ?? name} examines`, !!s?.examining && a.materials.join() === 'studio-aware', a);
-      await page.evaluate(() => window.__step(14, 40));
+      const camMoved = beforeCam ? Math.hypot(afterCam[0] - beforeCam[0], afterCam[1] - beforeCam[1], afterCam[2] - beforeCam[2]) : 0;
+      const modeOk = a.mode === wantMode && (wantMode !== 'closeup' || camMoved > 0.15);
+      check(`${real ?? name} examines`, !!s?.examining && a.materials.join() === 'studio-aware' && modeOk, { ...a, camMoved: +camMoved.toFixed(3) });
       await page.shot(`examine-${name.split(' ')[1]}`);
       await page.keyboard.press('Escape');
       await page.step(10, 30, true);

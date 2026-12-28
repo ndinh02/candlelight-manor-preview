@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { buildLeaningBust } from './bustClue.js';
+import {
+  buildConsoleTable, buildMantelClock, buildCandelabra, buildCarvedFrame,
+  buildAntiqueUrn, buildBookStack, buildDecanterTray, buildHearthTools,
+  buildHighBackChair, buildBrassTelescope, buildArmillarySphere,
+} from './antiqueDressing.js';
 
 /**
  * Phase 3 (Polished) Procedural 3D Builder for:
@@ -340,6 +345,25 @@ function buildTudorFireplace(opaqueParent, flameParent, pos, materials) {
   log3.rotation.set(-0.1, 0.35, -0.18);
   g.add(log3);
 
+  // Antique dressing on Tudor mantel (y = 1.525 m) + hearth flanks (kept clear of piers at x = ±0.72) + gilt overmantel mirror
+  const mClock = buildMantelClock(materials);
+  mClock.position.set(0, 1.525, 0.25);
+  g.add(mClock);
+  for (const sx of [-0.66, 0.66]) {
+    const mc = buildCandelabra(materials, 3, 0.88);
+    mc.position.set(sx, 1.525, 0.26);
+    g.add(mc);
+    const pv = buildAntiqueUrn(materials, materials.porcelain, 0.72, true);
+    pv.position.set(sx * 0.58, 1.525, 0.25);
+    g.add(pv);
+  }
+  const overmantel = buildCarvedFrame(materials, 1.48, 1.38, { mirror: true });
+  overmantel.position.set(0, 2.52, 0.055);
+  g.add(overmantel);
+  const hTools = buildHearthTools(materials, { withLogs: false });
+  hTools.position.set(-1.08, 0, 0.40);
+  g.add(hTools);
+
   opaqueParent.add(g);
 
   // Rising sculpted flame tongues ONLY (no box under fire!)
@@ -536,6 +560,14 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   }
   g.add(ch);
 
+  const armil = buildArmillarySphere(materials, 0.82);
+  armil.position.set(-0.74, 0.78, -0.26);
+  g.add(armil);
+  const deskBooks = buildBookStack(materials, 4);
+  deskBooks.position.set(-0.44, 0.78, -0.28);
+  deskBooks.rotation.y = 0.26;
+  g.add(deskBooks);
+
   opaqueParent.add(g);
 }
 
@@ -562,7 +594,7 @@ function buildBronzeHareStatue(parent, pos, materials) {
 
   const hare = new THREE.Group();
   hare.userData.examine = {
-    name: 'Bronze hare', view: { yaw: 1.2, pitch: 0.2 },
+    name: 'Bronze hare', mode: 'closeup', focusDist: 1.04, focusTargetOffset: [0, 0.08, 0], view: { yaw: 1.2, pitch: 0.2 },
     text: 'A leaping hare in dark bronze. The ears have been rubbed smooth, as if people touched them for luck on the way past.',
   };
   hare.position.set(0, 1.155, 0);
@@ -719,7 +751,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const pf = new THREE.Group();
   pf.position.set(6.65, 2.18, -0.07);
   pf.userData.examine = {
-    name: 'Oil portrait', view: { yaw: Math.PI, pitch: 0 },
+    name: 'Oil portrait', mode: 'closeup', focusDist: 1.25, view: { yaw: Math.PI, pitch: 0 },
     text: 'Oil on canvas in a gilded frame. There is no nameplate, and no screw holes where one would have been.',
   };
   const canvasMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 1.26), materials.oilPortrait);
@@ -1113,6 +1145,50 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
   }
 
   const curtain = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
+
+  // Study alcove & Parlor antique dressing (reuses shared materials -> +0 draw calls)
+  const studySideChair = buildHighBackChair(materials, materials.damaskFabric);
+  studySideChair.position.set(4.56, 0, -10.52);
+  studySideChair.rotation.y = 0.85;
+  opaqueGroup.add(studySideChair);
+
+  const studySideTable = buildConsoleTable(materials, { w: 0.76, d: 0.42, h: 0.74 });
+  studySideTable.position.set(4.52, 0, -5.65);
+  studySideTable.rotation.y = Math.PI / 2;
+  opaqueGroup.add(studySideTable);
+  const decanter = buildDecanterTray(materials);
+  decanter.position.set(4.52, 0.74, -5.65);
+  opaqueGroup.add(decanter);
+
+  // Parlor west-wall console sideboard + 5-arm candelabra + porcelain urn + gilt mirror
+  const pConsole = buildConsoleTable(materials, { w: 1.38, d: 0.44, h: 0.82 });
+  pConsole.position.set(4.32, 0, -2.55);
+  pConsole.rotation.y = Math.PI / 2;
+  opaqueGroup.add(pConsole);
+  const pCand = buildCandelabra(materials, 5, 0.92);
+  pCand.position.set(4.32, 0.82, -2.95);
+  opaqueGroup.add(pCand);
+  const pUrn = buildAntiqueUrn(materials, materials.porcelain, 0.88, true);
+  pUrn.position.set(4.32, 0.82, -2.14);
+  opaqueGroup.add(pUrn);
+  const pBooks = buildBookStack(materials, 3);
+  pBooks.position.set(4.32, 0.82, -2.55);
+  pBooks.rotation.y = 1.42;
+  opaqueGroup.add(pBooks);
+  const pMirror = buildCarvedFrame(materials, 1.18, 1.56, { mirror: true });
+  pMirror.position.set(4.09, 2.38, -2.55);
+  pMirror.rotation.y = Math.PI / 2;
+  opaqueGroup.add(pMirror);
+
+  // Parlor brass refractor telescope & high-back velvet chair (clear of archway X=4.70..8.10, hare at [5.42,-1.08], palm at [8.16,-1.08])
+  const scope = buildBrassTelescope(materials);
+  scope.position.set(8.55, 0, -3.72);
+  scope.rotation.y = -2.35;
+  opaqueGroup.add(scope);
+  const pChair = buildHighBackChair(materials, materials.velvetDrape);
+  pChair.position.set(8.48, 0, -4.55);
+  pChair.rotation.y = -0.65;
+  opaqueGroup.add(pChair);
 
   return { opaqueGroup, flameGroup, secretBay, ...curtain };
 }

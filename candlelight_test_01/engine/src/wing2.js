@@ -130,9 +130,9 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
 
   // ------------------------------------------------------------------------------------------------------ cloister
   const { d, e, f } = rooms;
-  tag(d.statue, { name: 'Sheeted figure', view: { yaw: 0.4, pitch: 0.15 }, text: 'Something tall under Holland cloth, corded hard at the throat so the drape will not slip. The hemp is pale and fresher than the linen it binds.' });
+  tag(d.statue, { name: 'Sheeted figure', mode: 'closeup', focusDist: 1.65, focusTargetOffset: [0, 0.14, 0], view: { yaw: 0.4, pitch: 0.15 }, text: 'Something tall under Holland cloth, corded hard at the throat so the drape will not slip. The hemp is pale and fresher than the linen it binds.' });
   tag(d.portraits[1], {
-    name: 'Portrait, turned', view: { yaw: 0.35, pitch: 0.1 },
+    name: 'Portrait, turned', mode: 'closeup', focusDist: 1.15, view: { yaw: 0.35, pitch: 0.1 },
     text: 'Hung face to the plaster, like every frame down this gallery. Pencilled softly across the pine stretcher: "Not until the chapel hour has passed."',
   });
   tag(d.requisition, {
@@ -165,7 +165,7 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   };
   const clockMark = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   tag(e.ledger, {
-    name: 'Steward\'s ledger', targetId: 'ledger', verb: 'Seal the page', view: { yaw: 0, pitch: 1.0 },
+    name: 'Steward\'s ledger', targetId: 'ledger', mode: 'closeup', focusDist: 0.72, verb: 'Seal the page', view: { yaw: 0, pitch: 1.0 },
     get text() {
       const l = progress.ledger;
       if (!l) return 'Heavy rag paper bound in oxblood calfskin, ruled for tallow, wax, and wages. A stick of crimson wax lies waiting beside the blotter.';
@@ -184,15 +184,15 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
     },
   });
   e.seal.visible = !!progress.ledger;
-  tag(e.trunk, { name: 'Travelling trunk', view: { yaw: -1.2, pitch: 0.35 }, text: 'Deep, cedar-dry, and empty, lined with yellowed broadsheets. The steward\'s cipher is branded inside the arched lid. Whatever is laid here keeps safe from the damp.' });
-  tag(e.keys, { name: 'Key board', view: { yaw: 0.15, pitch: 0.05 }, text: 'Seven brass hooks, five heavy keys, and not one fits a door still upright in its frame. The two empty hooks are rubbed brightest at the bend.' });
+  tag(e.trunk, { name: 'Travelling trunk', mode: 'closeup', focusDist: 1.25, view: { yaw: -1.2, pitch: 0.35 }, text: 'Deep, cedar-dry, and empty, lined with yellowed broadsheets. The steward\'s cipher is branded inside the arched lid. Whatever is laid here keeps safe from the damp.' });
+  tag(e.keys, { name: 'Key board', mode: 'closeup', focusDist: 0.82, view: { yaw: 0.15, pitch: 0.05 }, text: 'Seven brass hooks, five heavy keys, and not one fits a door still upright in its frame. The two empty hooks are rubbed brightest at the bend.' });
 
   // ------------------------------------------------------------------------------------------------------- atelier
   tag(f.slate, {
-    name: 'Blackened slate', targetId: TARGET.slate, view: { yaw: 0.25, pitch: 0.08 },
+    name: 'Blackened slate', targetId: TARGET.slate, mode: 'closeup', focusDist: 1.05, view: { yaw: 0.25, pitch: 0.08 },
     text: 'A mason\'s slate, blackened deliberately over a smoking lamp. Under the soot, faint scratches interrupt the matte grain.',
   });
-  tag(f.block, { name: 'Unfinished block', view: { yaw: 0.4, pitch: 0.15 }, text: 'A leaping hare half-freed from pale limestone, stopped at the curve of the shoulders. The tooth-chisel died mid-stroke, white dust still gathered in the notch.' });
+  tag(f.block, { name: 'Unfinished block', mode: 'closeup', focusDist: 1.15, view: { yaw: 0.4, pitch: 0.15 }, text: 'A leaping hare half-freed from pale limestone, stopped at the curve of the shoulders. The tooth-chisel died mid-stroke, white dust still gathered in the notch.' });
   // Points on the drawing that must all catch the light: the struck shelf, the arrow, the ringed hare and the arrows apart.
   const slatePoint = (u, v) => [SLATE.pos[0], SLATE.pos[1] + (v - 0.5) * SLATE.h, SLATE.pos[2] + (u - 0.5) * SLATE.w];
   const slateClue = createRakeClue({ points: [[0.25, 0.55], [0.40, 0.45], [0.72, 0.55], [0.72, 0.30]].map((p) => slatePoint(...p)), n: [-1, 0, 0] });

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  buildFloorTorchere, buildCarvedFrame, buildHearthTools, buildBookStack,
+  buildAntiqueUrn, buildTerracottaPot, buildCandelabra,
+} from './antiqueDressing.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildLantern, LANTERN_FLAME_Y } from './items.js';
 import { batchStatic } from './batch.js';
@@ -362,6 +366,17 @@ function buildCloister(g, fg, room, doors, spec, m) {
   const face = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.36), m.requisition);
   face.position.z = 0.0068;
   req.add(face);
+  // Flanking wrought-iron floor torchere stands & leaning dusty frame (central corridor kept clear)
+  for (const dx of [-0.95, 0.72]) {
+    const tor = buildFloorTorchere(m, m.wroughtIron);
+    tor.position.set(cx + dx, 0, -1.65);
+    g.add(tor);
+  }
+  const leanFrame = buildCarvedFrame(m, 0.88, 1.18, { mirror: false, matBack: m.canvasBack });
+  leanFrame.position.set(x1 - 0.16, 0.59, -1.78);
+  leanFrame.rotation.set(0, -Math.PI / 2, -0.14);
+  g.add(leanFrame);
+
   return { portraits, statue: st, cabinet: cab, cabinetDoors, setCabinet, cabinetShelf: [x0 + 0.17, 1.052, -6.40], requisition: req };
 }
 
@@ -548,6 +563,17 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
   }
   beveledBox(settle, 1.10, 0.072, 0.40, [0, 0.506, 0.05], m.oxbloodLeather, null, 0.016);
   flat(g, m.persianRug, [-10.95, -8.75], [-4.05, -2.55], 0.012, true, 2.2);
+  const sTools = buildHearthTools(m, { withLogs: true });
+  sTools.position.set(x0 + 0.56, 0, hz - 0.88);
+  sTools.rotation.y = Math.PI / 2;
+  g.add(sTools);
+  const sBooks = buildBookStack(m, 4);
+  sBooks.position.set(-10.55, 0.542, -5.22);
+  g.add(sBooks);
+  const sCand = buildCandelabra(m, 3, 0.82);
+  sCand.position.set(x0 + 0.25, 1.54, hz + 0.78);
+  g.add(sCand);
+
   return { ledger: L, seal, trunk, keys, settle };
 }
 
@@ -768,6 +794,16 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms, garden) {
   const sky = new THREE.Mesh(new THREE.ShapeGeometry(crack), m.moonSky);
   sky.position.z = 0.0515;
   slot.add(sky);
+  const aPot1 = buildTerracottaPot(m, 0.19, 0.36);
+  aPot1.position.set(-12.55, 0, -6.18);
+  g.add(aPot1);
+  const aUrn = buildAntiqueUrn(m, m.carvedLimestone, 0.88, false);
+  aUrn.position.set(-8.05, 0.30, -6.95);
+  g.add(aUrn);
+  const aTor = buildFloorTorchere(m, m.wroughtIron);
+  aTor.position.set(-8.12, 0, -8.55);
+  g.add(aTor);
+
   return { mold, slate, slateFace: sf, block, bench, trestle: tr };
 }
 

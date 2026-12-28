@@ -375,10 +375,12 @@ void evalStudyParlorLights(
   inout vec3 outDiff, inout vec3 outSpec
 ) {
   float hearthShad = 1.0;
+#ifndef MANOR_VM
   if (worldPos.x > 3.4 && worldPos.z < -4.2) {
     float hPcf = sampleSpotShadowPCF(uHearthShadowMat, vec2(0.0, 0.5), worldPos, N, uHearthShadowPos, 10.5, 0.0055, 0.028);
     hearthShad = mix(0.08, 1.0, hPcf);
   }
+#endif
   float parlorShad = 1.0;
   if (uKeySlotLight == 9 ? (worldPos.x > 3.4 && worldPos.z > -6.0) : regionOf(worldPos) == regionOf(uParlorShadowPos)) {
     float pPcf = sampleCubeShadowPCF(1.0, worldPos, N, uParlorShadowPos, 11.0, 0.028, 0.028);
@@ -615,6 +617,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
 
   const extra = {};
   if (brushed) mat.defines = { ...mat.defines, MANOR_BRUSHED: '' };
+  if (isViewmodel) mat.defines = { ...mat.defines, MANOR_VM: '' };
   if (isFloor) {
     extra.uRubbleAlbedo = { value: opts.rubbleAlbedo };
     extra.uRubbleNormalRough = { value: opts.rubbleNormalRough };
@@ -932,7 +935,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
           else if (uDebugPass == 5) manorColor = N * 0.5 + 0.5;
           else if (uDebugPass == 6) manorColor = ${beeswax ? 'vec3(rough, sssTrans.r, ao)' : `vec3(rough, ao, ${isMetal ? 'metal' : '0.0'})`};
           else if (uDebugPass == 7) manorColor = ${isFloor ? 'vec3(caustic * 0.6, rubbleMask, ao * 0.4)' : ormolu ? 'vec3(raisedMask, pow(1.0 - NoV, 3.6), 0.0)' : 'vec3(0.0, 0.0, ao * 0.4)'};
-          else if (uDebugPass == 10) manorColor = vec3(evalDebugKeyShadow(P, N, chShadow, handShad));
+          else if (uDebugPass == 10) manorColor = vec3(${isViewmodel ? 'handShad' : 'evalDebugKeyShadow(P, N, chShadow, handShad)'});
         }
       }
   `;

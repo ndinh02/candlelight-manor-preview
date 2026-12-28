@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  buildConsoleTable, buildCandelabra, buildCarvedFrame, buildAntiqueUrn,
+  buildBookStack, buildHighBackChair, buildLongcaseClock, buildFloorTorchere, buildCassoneChest,
+} from './antiqueDressing.js';
 
 /**
  * Builds the Grand Baroque Frescoed Hall (Zone A — matching IMG_2034.JPG)
@@ -356,6 +360,8 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
       urn.scale.setScalar(uz === -2.50 ? 1.02 : 0.82);
       urn.userData.examine = {
         name: 'Gilded urn',
+        mode: 'closeup',
+        focusDist: 0.95,
         text: 'A baroque urn, gilt over bronze. It is heavier than it looks and does not appear to open.',
       };
       group.add(urn);
@@ -388,6 +394,79 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
   }
   rubbleInst.instanceMatrix.needsUpdate = true;
   group.add(rubbleInst);
+
+  // 9. 18th/19th-CENTURY PALAZZO ANTIQUE DRESSING (reuses existing shared materials -> +0 draw calls)
+  // Aisle runner rug along central nave (y=0.006, stepped over cleanly by walk.js)
+  const runnerGeo = new THREE.PlaneGeometry(1.92, 9.6);
+  runnerGeo.rotateX(-Math.PI / 2);
+  const runner = new THREE.Mesh(runnerGeo, materials.persianRug);
+  runner.position.set(0, 0.006, -5.6);
+  group.add(runner);
+
+  // Carved cabriole console tables, candelabras, porcelain urns, book stacks & tall gilt mirrors in side bays
+  for (const side of [-1, 1]) {
+    const wallX = side * W;
+    const faceRot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    for (const cz of [-4.25, -7.45]) {
+      const con = buildConsoleTable(materials, { w: 1.24, d: 0.42, h: 0.82 });
+      con.position.set(wallX - side * 0.25, 0, cz);
+      con.rotation.y = faceRot;
+      group.add(con);
+
+      const cand = buildCandelabra(materials, 3, 0.95);
+      cand.position.set(wallX - side * 0.25, 0.82, cz - 0.34);
+      group.add(cand);
+
+      const vase = buildAntiqueUrn(materials, materials.porcelain, 0.85, true);
+      vase.position.set(wallX - side * 0.25, 0.82, cz + 0.34);
+      group.add(vase);
+
+      const books = buildBookStack(materials, 4);
+      books.position.set(wallX - side * 0.24, 0.82, cz + 0.02);
+      books.rotation.y = faceRot + 0.14 * side;
+      group.add(books);
+
+      const mirror = buildCarvedFrame(materials, 1.06, 1.54, { mirror: true });
+      mirror.position.set(wallX - side * 0.05, 2.38, cz);
+      mirror.rotation.y = faceRot;
+      group.add(mirror);
+    }
+
+    // Tall gilded overmantel mirrors above both boarded side hearths
+    const hm = buildCarvedFrame(materials, 1.32, 1.62, { mirror: true });
+    hm.position.set(wallX - side * 0.05, 2.74, -2.50);
+    hm.rotation.y = faceRot;
+    group.add(hm);
+  }
+
+  // Grandfather longcase clock in north-east corner (cleanly outside north door & east portal)
+  const hallClock = buildLongcaseClock(materials);
+  hallClock.position.set(3.14, 0, -11.02);
+  hallClock.rotation.y = -0.35;
+  group.add(hallClock);
+
+  // Carved baroque cassone chest in south-west bay
+  const chest = buildCassoneChest(materials);
+  chest.position.set(-3.24, 0, -0.82);
+  chest.rotation.y = Math.PI / 2;
+  group.add(chest);
+
+  // Pair of high-back velvet chairs framing far bays
+  const chairNE = buildHighBackChair(materials, materials.velvetDrape);
+  chairNE.position.set(3.18, 0, -0.82);
+  chairNE.rotation.y = -Math.PI * 0.72;
+  group.add(chairNE);
+  const chairNW = buildHighBackChair(materials, materials.velvetDrape);
+  chairNW.position.set(-3.16, 0, -10.92);
+  chairNW.rotation.y = Math.PI * 0.25;
+  group.add(chairNW);
+
+  // Pair of wrought-iron floor torchere stands framing the tall north double doors
+  for (const sx of [-1.72, 1.72]) {
+    const tor = buildFloorTorchere(materials, materials.wroughtIron);
+    tor.position.set(sx, 0, -10.96);
+    group.add(tor);
+  }
 
   return group;
 }
