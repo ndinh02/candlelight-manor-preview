@@ -568,9 +568,13 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
   sTools.rotation.y = Math.PI / 2;
   g.add(sTools);
   const sBooks = buildBookStack(m, 4);
+  sBooks.name = 'PH_Books_Safe';
+  sBooks.userData.rooms = ['zone_e'];
   sBooks.position.set(-10.55, 0.542, -5.22);
   g.add(sBooks);
   const sCand = buildCandelabra(m, 3, 0.82);
+  sCand.name = 'PH_Candleholders_Safe';
+  sCand.userData.rooms = ['zone_e'];
   sCand.position.set(x0 + 0.25, 1.54, hz + 0.78);
   g.add(sCand);
 
@@ -798,6 +802,8 @@ function buildAtelier(g, fg, room, doors, spec, m, sharedUniforms, garden) {
   aPot1.position.set(-12.55, 0, -6.18);
   g.add(aPot1);
   const aUrn = buildAntiqueUrn(m, m.carvedLimestone, 0.88, false);
+  aUrn.name = 'PH_Vase_Atelier';
+  aUrn.userData.rooms = ['zone_f'];
   aUrn.position.set(-8.05, 0.30, -6.95);
   g.add(aUrn);
   const aTor = buildFloorTorchere(m, m.wroughtIron);

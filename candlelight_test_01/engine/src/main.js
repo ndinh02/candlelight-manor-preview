@@ -88,6 +88,40 @@ const PROP_GLB_OVERRIDES = {
   SheetedStatue: { url: './assets/models/props/cloister_sheeted_statue.glb' },
 };
 
+// Verified Poly Haven CC0 photogrammetry antiques (cached once per URL, cloned per bay with exact grounding & height fit).
+const ANTIQUE_GLB_SWAPS = {
+  PH_Console_Hall_L_1: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
+  PH_Console_Hall_L_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
+  PH_Console_Hall_R_1: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
+  PH_Console_Hall_R_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
+  PH_Console_Study: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.74 },
+  PH_Console_Parlor: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
+  PH_Commode_Hall_SW: { url: './assets/models/props/ph_gothic_commode.glb', targetHeight: 0.90 },
+  PH_Armchair_Hall_NE: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
+  PH_Armchair_Hall_NW: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
+  PH_Armchair_Study: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.00 },
+  PH_Armchair_Parlor: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
+  PH_Candleholders_Hall_L_1: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
+  PH_Candleholders_Hall_R_1: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
+  PH_Candleholders_Hall_L_2: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
+  PH_Candleholders_Hall_R_2: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
+  PH_Candleholders_Parlor: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.42 },
+  PH_Candleholders_Safe: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.34 },
+  PH_Goblets_Study: { url: './assets/models/props/ph_brass_goblets.glb', targetHeight: 0.24 },
+  PH_Vase_Hall_L_1: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
+  PH_Vase_Hall_R_1: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
+  PH_Vase_Hall_L_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
+  PH_Vase_Hall_R_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
+  PH_Vase_Parlor: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.46 },
+  PH_Vase_Atelier: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.48 },
+  PH_Books_Hall_L_1: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
+  PH_Books_Hall_R_1: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
+  PH_Books_Hall_L_2: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
+  PH_Books_Hall_R_2: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
+  PH_Books_Parlor: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.22 },
+  PH_Books_Safe: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
+};
+
 const VIEWPOINTS = [
   {
     name: '1 · Hall Wide (IMG_2034 Ref)',
@@ -1570,6 +1604,41 @@ async function init() {
     const swapped = await assets.trySwapPropGLB(name, url, opaqueScene.getObjectByName(name), { sharedUniforms, examineMaterial });
     if (swapped && name === 'SheetedStatue') wing2Rooms.d.statue = swapped;
   }));
+
+  // Cached Poly Haven CC0 antiques: load each unique URL once, clone per PH_* bay, and let batchStatic merge identical meshes per room.
+  const phCache = new Map();
+  const phUrls = [...new Set(Object.values(ANTIQUE_GLB_SWAPS).map((v) => v.url))].filter((u) => hasModel(u));
+  await Promise.all(phUrls.map(async (url) => {
+    const asset = await assets.loadGLB(url, { sharedUniforms });
+    if (!asset) return;
+    asset.scene.updateMatrixWorld(true);
+    const aBox = new THREE.Box3().setFromObject(asset.scene);
+    const aCtr = aBox.getCenter(new THREE.Vector3());
+    phCache.set(url, { asset, minY: aBox.min.y, cx: aCtr.x, cz: aCtr.z, height: Math.max(0.01, aBox.max.y - aBox.min.y) });
+  }));
+  const _phOff = new THREE.Vector3();
+  for (const [name, { url, targetHeight, rotYOffset = 0 }] of Object.entries(ANTIQUE_GLB_SWAPS)) {
+    const placeholder = opaqueScene.getObjectByName(name);
+    const entry = phCache.get(url);
+    if (!placeholder?.parent || !entry) continue;
+    const clone = entry.asset.scene.clone(true);
+    const s = targetHeight / entry.height;
+    clone.name = name;
+    clone.scale.setScalar(s);
+    clone.rotation.copy(placeholder.rotation);
+    if (rotYOffset) clone.rotation.y += rotYOffset;
+    _phOff.set(-entry.cx * s, -entry.minY * s, -entry.cz * s).applyEuler(clone.rotation);
+    clone.position.copy(placeholder.position).add(_phOff);
+    Object.assign(clone.userData, placeholder.userData);
+    clone.traverse((o) => {
+      if (!o.isMesh) return;
+      o.name = '';
+      if (placeholder.userData.rooms) o.userData.rooms = placeholder.userData.rooms;
+    });
+    placeholder.parent.add(clone);
+    placeholder.parent.remove(placeholder);
+    placeholder.traverse((o) => o.geometry?.dispose());
+  }
 
   // Everything that never moves and is never looked at on its own becomes one mesh per room and material.
   const { cabinetDoors } = wing2Rooms.d, { ledger, trunk, keys: keyBoard } = wing2Rooms.e, { mold, slate, block } = wing2Rooms.f;

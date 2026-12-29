@@ -1,0 +1,23 @@
+# Candlelight Manor — Photogrammetry Asset Provenance
+
+All third-party scans below were fetched offline via `threejs-skills/threejs-photogrammetry/scripts/fetch_scan.py` from **Poly Haven** under **CC0 1.0 Universal** (public domain dedication; no runtime network dependency).
+
+## 3D Models (`assets/models/props/`)
+
+| Game GLB | Poly Haven ID | License | SHA256 (GLB) | Notes |
+| --- | --- | --- | --- | --- |
+| `ph_classic_console.glb` | [ClassicConsole_01](https://polyhaven.com/a/ClassicConsole_01) | CC0 1.0 | `4e55734512f8d929…` | Centered, grounded Y=0, <= 6500 tris, 1K JPEG PBR |
+| `ph_gothic_commode.glb` | [GothicCommode_01](https://polyhaven.com/a/GothicCommode_01) | CC0 1.0 | `aa90d653a28f4f61…` | Centered, grounded Y=0, <= 6500 tris, 1K JPEG PBR |
+| `ph_armchair.glb` | [ArmChair_01](https://polyhaven.com/a/ArmChair_01) | CC0 1.0 | `1e3b95d796079f96…` | Centered, grounded Y=0, <= 6500 tris, 1K JPEG PBR |
+| `ph_brass_candleholders.glb` | [brass_candleholders](https://polyhaven.com/a/brass_candleholders) | CC0 1.0 | `9a9534f9802f4709…` | Centered, grounded Y=0, <= 5500 tris, 1K JPEG PBR (--keep-objects brass_candleholder_01 --strip-materials brass_candleholders_flame) |
+| `ph_brass_goblets.glb` | [brass_goblets](https://polyhaven.com/a/brass_goblets) | CC0 1.0 | `7f855999c0509398…` | Centered, grounded Y=0, <= 4500 tris, 1K JPEG PBR |
+| `ph_antique_vase.glb` | [antique_ceramic_vase_01](https://polyhaven.com/a/antique_ceramic_vase_01) | CC0 1.0 | `648a7816e3a86968…` | Centered, grounded Y=0, <= 4500 tris, 1K JPEG PBR |
+| `ph_book_set.glb` | [book_encyclopedia_set_01](https://polyhaven.com/a/book_encyclopedia_set_01) | CC0 1.0 | `d0d5c18a67978e9e…` | Centered, grounded Y=0, <= 4500 tris, 1K JPEG PBR |
+
+## PBR Surfaces (`textures/`)
+
+| Texture Slot | Poly Haven ID | License | Modifications |
+| --- | --- | --- | --- |
+| `aged_stucco_rubble` | [damaged_plaster](https://polyhaven.com/a/damaged_plaster) | CC0 1.0 | 1024×1024 PNG, tint `(0.76, 0.72, 0.66)`, unpacked ARM → AO/Roughness |
+| `aged_hardwood_planks` | [diagonal_parquet](https://polyhaven.com/a/diagonal_parquet) | CC0 1.0 | 1024×1024 PNG, tint `(0.64, 0.56, 0.48)`, unpacked ARM → AO/Roughness |
+| `tufted_oxblood_leather` | [brown_leather](https://polyhaven.com/a/brown_leather) | CC0 1.0 | 1024×1024 PNG, tint `(0.62, 0.24, 0.22)`, unpacked ARM → AO/Roughness |

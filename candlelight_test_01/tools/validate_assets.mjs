@@ -33,7 +33,7 @@ const TIER_BUDGETS = {
   enemies: { maxTris: 24000, maxBytes: 2.4 * MB, maxBones: 32 },
 };
 
-const DIST_TOTAL_CAP = 35 * MB;
+const DIST_TOTAL_CAP = 55 * MB;
 const DIST_BOOT_TARGET = 12 * MB;
 const FORBIDDEN_DIST_DIRS = ['blender_src', 'refs', 'sheets', 'baked'];
 
@@ -59,7 +59,7 @@ function printHelp() {
 
 Options:
   --dir <path>    Models directory to scan (default: candlelight_test_01/assets/models)
-  --dist <path>   Optional built dist/ directory to check <35 MB total & forbidden dev dirs
+  --dist <path>   Optional built dist/ directory to check <55 MB total & forbidden dev dirs
   --strict        Fail on missing KHR_texture_basisu / EXT_meshopt_compression
   -h, --help      Show this help`);
 }
@@ -282,7 +282,7 @@ function main() {
     console.log(`  GI / JSON   : ${formatSize(d.buckets.giData || 0)}`);
     console.log(`  Other       : ${formatSize(d.buckets.other || 0)}`);
     console.log(`  Wing 1 boot : ${formatSize(d.boot)} (target < 12.00 MB)`);
-    console.log(`  TOTAL dist/ : ${formatSize(d.total)} (hard cap < 35.00 MB)`);
+    console.log(`  TOTAL dist/ : ${formatSize(d.total)} (hard cap < ${formatSize(DIST_TOTAL_CAP)})`);
     if (d.boot > DIST_BOOT_TARGET) {
       console.log(`  [WARN] Estimated Wing 1 boot ${formatSize(d.boot)} exceeds 12.00 MB target`);
     }

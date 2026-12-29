@@ -369,19 +369,40 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
   const palmQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0))).premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.25, 0.1, 0.15)));
+  const SUPPORT_CONTACTS = {
+    coach_gun: {
+      point: new THREE.Vector3(0.0, -0.022, -0.225),
+      normal: new THREE.Vector3(0.0, -1.0, 0.0),
+      orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.18, 0.12, -1.35, 'YXZ')),
+      pole: new THREE.Vector3(-0.72, -0.62, 0.32),
+      anchor: new THREE.Vector3(-0.085, -0.085, -0.23), // puts sleeve_upper ~0.24 m from forend (inside 0.302 m reach)
+    },
+    revolver_webley: {
+      point: new THREE.Vector3(-0.012, -0.048, 0.022),
+      normal: new THREE.Vector3(-0.20, -0.98, 0.0),
+      orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.32, 0.25, -1.48, 'YXZ')),
+      pole: new THREE.Vector3(-0.68, -0.65, 0.35),
+      anchor: new THREE.Vector3(-0.085, -0.10, 0.01),
+    },
+  };
   const leftRest = new THREE.Matrix4(), leftWorld = new THREE.Matrix4();
   function poseLeft() {
     const g = gun();
     const feeding = g?.phase === 'round';
-    const show = shove.isBusy() || feeding;
+    const coachSupport = held === 'coach_gun' && !!g && !shove.isBusy() && !feeding && g.phase === 'idle';
+    const revAds = held === 'revolver_webley' && !!g && !shove.isBusy() && !feeding && g.phase === 'idle' && ads > 0.15;
+    const supporting = coachSupport || revAds;
+    const show = shove.isBusy() || feeding || supporting;
     rig.left.root.visible = show;
     reloadRound.visible = feeding;
+    rig.restoreContacts?.(rig.left);
     if (!show) return;
     if (shove.isBusy()) {
       // Fingers up, palm to the front, leaning in a little.
       leftRest.compose(_pos.set(-0.05, -0.08, -0.40), palmQ, one);
       leftWorld.multiplyMatrices(camera.matrixWorld, leftRest);
-    } else {
+      rig.setSocketWorld(rig.left, leftWorld, elbow.set(-0.35, -0.60, 0.72).normalize().applyQuaternion(camera.quaternion));
+    } else if (feeding) {
       // Align left hand and pinched cartridge straight into the open cylinder / breech.
       reloadRound.userData.setWeapon(held);
       const { b, barrelGroup, a } = gunModel().parts;
@@ -392,8 +413,19 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       leftWorld.multiplyMatrices(_m.makeRotationFromQuaternion(camera.quaternion), leftRest);
       _f.set(-0.042, 0.008, 0.042).applyQuaternion(camera.quaternion);
       leftWorld.setPosition(_p.add(_f));
+      rig.setSocketWorld(rig.left, leftWorld, elbow.set(-0.60, -0.58, 0.54).normalize().applyQuaternion(camera.quaternion));
+    } else {
+      // Two-handed support grip locked to weapon forend/grip via threejs-skills/contact two-bone arm IK.
+      const cfg = SUPPORT_CONTACTS[held];
+      const wRoot = gunModel().root;
+      wRoot.updateMatrixWorld(true);
+      rig.left.play('fp_bullseye_idle', { fade: 0.14 });
+      rig.left.root.position.copy(cfg.anchor).applyQuaternion(camera.quaternion).add(wRoot.position);
+      rig.left.root.quaternion.copy(camera.quaternion);
+      rig.left.root.scale.set(1, 1, 1);
+      const weight = coachSupport ? 1.0 : Math.min(1, (ads - 0.15) / 0.85);
+      rig.applyContact?.(rig.left, `${held}_support`, wRoot, cfg, weight);
     }
-    rig.setSocketWorld(rig.left, leftWorld, elbow.set(...(shove.isBusy() ? [-0.35, -0.60, 0.72] : [-0.60, -0.58, 0.54])).normalize().applyQuaternion(camera.quaternion));
     rig.left.root.updateMatrixWorld(true);
   }
 
@@ -516,6 +548,8 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       recoil: { pitch: recoil.pitch, climb: recoil.climb, kick: recoil.kick }, muzzle: sharedUniforms.uMuzzleCol.value.toArray(),
       clip: rig.right.playing(), leftClip: rig.left.root.visible ? rig.left.playing() : null, light: lamp === 'flashlight' ? hoodEase() : null,
       reloadRoundVisible: reloadRound.visible, hitConfirm: time < hitConfirmUntil, wSpring: Array.from(wSpring.pos),
+      contact: rig.contactMetrics?.() ?? null,
     }),
+    contactMetrics: () => rig.contactMetrics?.() ?? { right: null, left: null },
   };
 }

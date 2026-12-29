@@ -95,6 +95,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         weaveSide: 0, flankOffset: null,
       });
       e.bt?.reset();
+      e.model?.resetLocomotion?.(e.x, e.z, e.yaw);
       enter(e, 'patrol');
     }
     tension = 0;
@@ -153,6 +154,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
     addShadow(e.model.shadow, () => e.room);
     e.model.play(e.state === 'downed' ? 'down_loop' : 'idle', { fade: 0 });
     place(e);
+    e.model.resetLocomotion?.(e.x, e.z, e.yaw);
   }
   function sleep(e) {
     if (!e.model) return;
@@ -549,6 +551,8 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       const trackPlayer = (e.los || e.state === 'chase' || e.state === 'attack' || e.state === 'suspicious') && player.out;
       e.model.setLookTarget?.(trackPlayer ? [player.x, player.y + player.eye - 0.12, player.z] : (e.state === 'investigate' && e.known ? [e.known[0], 1.4, e.known[1]] : null));
       e.model.setDoorReach?.(e.opening > 0, e.opening > 0 && e.openId ? nav.midOf(nav.portal(e.openId)) : null);
+      const locoActive = !['attack', 'staggered', 'downed'].includes(e.state) && !(e.opening > 0);
+      e.model.setLocomotion?.({ active: locoActive, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, speed: e.speed, chasing: e.state === 'chase', limp: e.limp > 0 });
       motionClip(e);
       e.model.update(dt, time);
       place(e);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGrip, sampleContact } from 'threejs-skills/contact';
 import { patchManorPhysicalMaterial, createPackedORMFromMaps } from './shaders.js';
 import { hasModel } from './loaders.js';
 
@@ -366,17 +367,58 @@ function buildPlaceholder(side, materials) {
   root.add(bones.rig_root, mesh);
   root.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
-  return { root, bones, clips: buildClips(side) };
+  return { root, bones, clips: buildClips(side), palmMesh: mesh };
 }
 
-/** One hand: its scene node, its named bones and a mixer that knows clips by name. */
-function createHand({ root, bones, clips }) {
+/** Finds the skinned palm vertex closest to socket_prop with dominant hand_wrist weight (>= 0.5). */
+function findPalmVertex(root, bones, preferredMesh = null) {
+  let mesh = preferredMesh;
+  if (!mesh) {
+    root.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      const mName = o.material?.name ?? '';
+      if (/leather|glove/i.test(mName)) mesh = o;
+      else if (!mesh) mesh = o;
+    });
+  }
+  if (!mesh?.isSkinnedMesh || !mesh.skeleton) return { palmMesh: null, palmVertex: -1 };
+  const wristIdx = mesh.skeleton.bones.indexOf(bones.hand_wrist);
+  const posAttr = mesh.geometry.attributes.position;
+  const si = mesh.geometry.attributes.skinIndex;
+  const sw = mesh.geometry.attributes.skinWeight;
+  if (!posAttr || !si || !sw || wristIdx < 0) return { palmMesh: null, palmVertex: -1 };
+
+  root.updateMatrixWorld(true);
+  const target = new THREE.Vector3();
+  bones.socket_prop.getWorldPosition(target);
+  const invMesh = mesh.matrixWorld.clone().invert();
+  target.applyMatrix4(invMesh);
+
+  let best = -1, bestD2 = Infinity;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < posAttr.count; i++) {
+    let wristW = 0;
+    for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === wristIdx) wristW += sw.getComponent(i, k);
+    if (wristW < 0.5) continue;
+    v.fromBufferAttribute(posAttr, i);
+    const d2 = v.distanceToSquared(target);
+    if (d2 < bestD2) { bestD2 = d2; best = i; }
+  }
+  return { palmMesh: best >= 0 ? mesh : null, palmVertex: best };
+}
+
+/** One hand: its scene node, its named bones, contact grip registry and a mixer that knows clips by name. */
+function createHand({ root, bones, clips, palmMesh: hintMesh = null }) {
   const mixer = new THREE.AnimationMixer(root);
   const byName = new Map(clips.map((c) => [c.name, c]));
+  const { palmMesh, palmVertex } = findPalmVertex(root, bones, hintMesh);
+  const grips = new Map();
   let current = null, onEnd = null;
   mixer.addEventListener('finished', (e) => { if (e.action === current?.action && onEnd) { const f = onEnd; onEnd = null; f(); } });
+  const restoreContacts = () => { for (const g of grips.values()) g.restore(); };
   const hand = {
-    root, bones, mixer,
+    root, bones, mixer, palmMesh, palmVertex, grips,
+    restoreContacts,
     playing: () => current?.name ?? null,
     has: (name) => byName.has(name),
     /** Cross-fades to a clip. `then` names the clip that follows a one-shot. */
@@ -395,13 +437,16 @@ function createHand({ root, bones, clips }) {
       onEnd = then ? () => hand.play(then) : null;
       return true;
     },
-    update: (dt) => mixer.update(dt),
+    update: (dt) => {
+      restoreContacts();
+      mixer.update(dt);
+    },
   };
   return hand;
 }
 
 /**
- * @returns { right, left, group, usingPlaceholder, setHandWorld, socketWorld, getFxWorldTransform, setFx }
+ * @returns { right, left, group, usingPlaceholder, setSocketWorld, socketWorld, applyContact, restoreContacts, contactMetrics, getFxWorldTransform, setFx }
  */
 export async function createFpRig({ assets, sharedUniforms }) {
   const group = new THREE.Group();
@@ -410,7 +455,13 @@ export async function createFpRig({ assets, sharedUniforms }) {
   const sharedRigMats = new Map();
   async function loadRigHand(url, side) {
     if (!hasModel(url)) return null;
-    const glb = await assets.loadGLB(url, { sharedUniforms, materialOpts: { isViewmodel: true } });
+    const glb = await assets.loadGLB(url, {
+      sharedUniforms,
+      materialOpts: (m) => ({
+        isViewmodel: true,
+        sssWrap: /leather|glove|skin/i.test(m?.name ?? '') ? 0.42 : 0,
+      }),
+    });
     if (!glb) return null;
     const bones = {};
     glb.scene.traverse((o) => { if (o.isBone || BONES.some(([n]) => n === o.name)) bones[o.name] = o; });
@@ -438,6 +489,54 @@ export async function createFpRig({ assets, sharedUniforms }) {
   group.add(right.root, left.root);
   right.root.visible = left.root.visible = false;
 
+  const latestMetrics = { right: null, left: null };
+  function restoreContacts(hand) { hand?.restoreContacts?.(); }
+  function applyContact(hand, key, prop, config, weight = 1) {
+    if (!hand?.palmMesh || hand.palmVertex < 0 || !prop || !config || weight <= 0.001) return null;
+    if (hand.grips.has(`__warn_${key}`)) return null;
+    const slotKey = hand === left ? 'left' : 'right';
+    try {
+      hand.root.updateMatrixWorld(true);
+      prop.updateMatrixWorld(true);
+      let entry = hand.grips.get(key);
+      if (!entry) {
+        entry = createGrip([{
+          shoulder: hand.bones.sleeve_upper,
+          elbow: hand.bones.forearm_twist,
+          wrist: hand.bones.hand_wrist,
+          mesh: hand.palmMesh,
+          vertex: hand.palmVertex,
+          point: config.point.clone(),
+          normal: config.normal.clone().normalize(),
+          orientation: config.orientation.clone().normalize(),
+          pole: config.pole.clone().normalize(),
+        }]);
+        hand.grips.set(key, entry);
+      }
+      const res = entry.apply(prop, Math.min(1, Math.max(0, weight)));
+      const rec = res?.[0] ?? null;
+      if (rec) {
+        latestMetrics[slotKey] = {
+          key,
+          offsetMm: +(rec.offset * 1000).toFixed(2),
+          gapMm: +(rec.gap * 1000).toFixed(2),
+          penetrationMm: +(rec.penetration * 1000).toFixed(2),
+          slipMm: +(rec.slip * 1000).toFixed(2),
+          clampMm: +(rec.clamp * 1000).toFixed(2),
+          weight: +weight.toFixed(3),
+        };
+      }
+      return latestMetrics[slotKey];
+    } catch (err) {
+      if (!hand.grips.has(`__warn_${key}`)) {
+        hand.grips.set(`__warn_${key}`, { restore() {} });
+        console.warn(`[fpRig] createGrip(${slotKey}:${key}) skipped:`, err.message);
+      }
+      return null;
+    }
+  }
+  const contactMetrics = () => ({ right: latestMetrics.right, left: latestMetrics.left });
+
   const m = new THREE.Matrix4(), inv = new THREE.Matrix4(), fx = { pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1) };
   const handQ = new THREE.Quaternion(), bend = new THREE.Quaternion(), back = new THREE.Vector3();
   // Where the palm is when the hand is at rest, so a tool that is already placed can pull the hand to itself.
@@ -454,6 +553,7 @@ export async function createFpRig({ assets, sharedUniforms }) {
 
   return {
     right, left, group, usingPlaceholder: !rightSrc,
+    applyContact, restoreContacts, contactMetrics,
     /**
      * Puts the hand so that its palm socket, at rest, sits at `socket` (a world matrix). `forearm` is the world direction
      * from the wrist to the elbow: solved via 2-bone analytic IK (sleeve_upper -> forearm_twist -> hand_wrist) so the

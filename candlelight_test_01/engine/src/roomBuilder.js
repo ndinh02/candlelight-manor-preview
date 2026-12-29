@@ -408,20 +408,29 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
     const wallX = side * W;
     const faceRot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     for (const cz of [-4.25, -7.45]) {
+      const bayTag = `${side < 0 ? 'L' : 'R'}_${cz === -4.25 ? '1' : '2'}`;
       const con = buildConsoleTable(materials, { w: 1.24, d: 0.42, h: 0.82 });
+      con.name = `PH_Console_Hall_${bayTag}`;
+      con.userData.rooms = ['zone_a'];
       con.position.set(wallX - side * 0.25, 0, cz);
       con.rotation.y = faceRot;
       group.add(con);
 
       const cand = buildCandelabra(materials, 3, 0.95);
+      cand.name = `PH_Candleholders_Hall_${bayTag}`;
+      cand.userData.rooms = ['zone_a'];
       cand.position.set(wallX - side * 0.25, 0.82, cz - 0.34);
       group.add(cand);
 
       const vase = buildAntiqueUrn(materials, materials.porcelain, 0.85, true);
+      vase.name = `PH_Vase_Hall_${bayTag}`;
+      vase.userData.rooms = ['zone_a'];
       vase.position.set(wallX - side * 0.25, 0.82, cz + 0.34);
       group.add(vase);
 
       const books = buildBookStack(materials, 4);
+      books.name = `PH_Books_Hall_${bayTag}`;
+      books.userData.rooms = ['zone_a'];
       books.position.set(wallX - side * 0.24, 0.82, cz + 0.02);
       books.rotation.y = faceRot + 0.14 * side;
       group.add(books);
@@ -445,18 +454,24 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
   hallClock.rotation.y = -0.35;
   group.add(hallClock);
 
-  // Carved baroque cassone chest in south-west bay
+  // Carved baroque cassone chest / gothic commode in south-west bay
   const chest = buildCassoneChest(materials);
+  chest.name = 'PH_Commode_Hall_SW';
+  chest.userData.rooms = ['zone_a'];
   chest.position.set(-3.24, 0, -0.82);
   chest.rotation.y = Math.PI / 2;
   group.add(chest);
 
   // Pair of high-back velvet chairs framing far bays
   const chairNE = buildHighBackChair(materials, materials.velvetDrape);
+  chairNE.name = 'PH_Armchair_Hall_NE';
+  chairNE.userData.rooms = ['zone_a'];
   chairNE.position.set(3.18, 0, -0.82);
   chairNE.rotation.y = -Math.PI * 0.72;
   group.add(chairNE);
   const chairNW = buildHighBackChair(materials, materials.velvetDrape);
+  chairNW.name = 'PH_Armchair_Hall_NW';
+  chairNW.userData.rooms = ['zone_a'];
   chairNW.position.set(-3.16, 0, -10.92);
   chairNW.rotation.y = Math.PI * 0.25;
   group.add(chairNW);

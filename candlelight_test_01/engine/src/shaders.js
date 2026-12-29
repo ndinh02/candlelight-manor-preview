@@ -333,16 +333,19 @@ void evalPointBRDF(
 ) {
   if (lightFlux.r <= 0.0) return; // a lamp switched off for this view
   vec3 Lvec = lightPos - worldPos;
-  if (dot(N, Lvec) <= 0.0) return;
-  float vis = doorwayVisibility(worldPos, lightPos);
-  if (vis <= 0.001) return;
-
   float dist2 = dot(Lvec, Lvec);
   float invDist = inversesqrt(dist2 + 1e-5);
   vec3 L = Lvec * invDist;
-  float NoL = max(dot(N, L), 0.0);
-  if (NoL <= 0.0) return;
+  float rawNoL = dot(N, L);
+  #ifdef MANOR_SSS
+  if (rawNoL <= -0.28) return;
+  #else
+  if (rawNoL <= 0.0) return;
+  #endif
+  float vis = doorwayVisibility(worldPos, lightPos);
+  if (vis <= 0.001) return;
 
+  float NoL = max(rawNoL, 0.0);
   float atten = vis * exp(-sqrt(dist2) * 0.13) / (dist2 + softRadius2);
   vec3 radiance = lightFlux * atten;
 
@@ -350,6 +353,19 @@ void evalPointBRDF(
   float NoV = max(dot(N, V), 1e-4);
   float NoH = max(dot(N, H), 0.0);
   float VoH = max(dot(V, H), 0.0);
+
+  vec3 kD;
+  vec3 F = F_Schlick(VoH, F0);
+  #ifdef MANOR_SSS
+    vec3 wrapK = vec3(0.26, 0.09, 0.045) * MANOR_SSS;
+    vec3 diffNoL = clamp((vec3(rawNoL) + wrapK) / (vec3(1.0) + wrapK), 0.0, 1.0);
+    kD = (1.0 - F) * (1.0 - metallic);
+    outDiff += (kD * albedo / PI) * radiance * diffNoL;
+  #else
+    kD = (1.0 - F) * (1.0 - metallic);
+    outDiff += (kD * albedo / PI) * radiance * NoL;
+  #endif
+  if (NoL <= 0.0) return;
 
   float a = max(0.038, roughness * roughness);
   #ifdef MANOR_BRUSHED
@@ -362,10 +378,6 @@ void evalPointBRDF(
     float D = manorD_GGX(NoH, a);
     float Vis = V_SmithGGX(NoV, NoL, a);
   #endif
-  vec3 F = F_Schlick(VoH, F0);
-
-  vec3 kD = (1.0 - F) * (1.0 - metallic);
-  outDiff += (kD * albedo / PI) * radiance * NoL;
   outSpec += (D * Vis * F) * radiance * NoL;
 }
 
@@ -617,6 +629,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
 
   const extra = {};
   if (brushed) mat.defines = { ...mat.defines, MANOR_BRUSHED: '' };
+  if (sss > 0 && !isMetal) mat.defines = { ...mat.defines, MANOR_SSS: Math.min(1, sss).toFixed(3) };
   if (isViewmodel) mat.defines = { ...mat.defines, MANOR_VM: '' };
   if (isFloor) {
     extra.uRubbleAlbedo = { value: opts.rubbleAlbedo };

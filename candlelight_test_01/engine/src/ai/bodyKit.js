@@ -1,12 +1,26 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { adopt, Locomotion } from 'threejs-skills/locomotion';
 
 /**
  * What the built-in enemy bodies share: a small sculpting kit that makes one skinned mesh with material slots, clips written as
  * poses in degrees, and the wrapper through which the enemy manager talks to a body, built in or loaded.
- * Every body has the same seventeen bones; `BONES[name]` is [parent, x, y, z] in the bind pose, world space, facing +z.
+ * Built-in placeholders have 17 bones; Blender SDF enemy GLBs add collar_l/r and toe_l/r (21 bones) for adopt() IK foot planting.
  */
+const MANOR_BONES = Object.freeze({
+  hips: 'hips', spine: 'spine', chest: 'chest', neck: 'neck', head: 'head',
+  collarL: 'collar_l', collarR: 'collar_r',
+  upperL: 'upper_arm_l', lowerL: 'forearm_l', handL: 'hand_l',
+  upperR: 'upper_arm_r', lowerR: 'forearm_r', handR: 'hand_r',
+  thighL: 'thigh_l', shinL: 'shin_l', footL: 'foot_l', toeL: 'toe_l',
+  thighR: 'thigh_r', shinR: 'shin_r', footR: 'foot_r', toeR: 'toe_r',
+});
+const GAIT_STYLES = Object.freeze({
+  wax: { bounce: 0.72, arms: 0.65, lean: 0.14, width: 0.03, hips: 0.80, cadence: 0.88, elbow: 0.35 },
+  vesper: { bounce: 0.85, arms: 0.90, lean: 0.22, width: -0.015, hips: 1.05, cadence: 1.08, elbow: 0.55 },
+  warden: { bounce: 0.55, arms: 0.55, lean: 0.04, width: 0.045, hips: 0.72, cadence: 0.78, elbow: 0.42 },
+});
 const D = Math.PI / 180;
 
 const ARMS_LEGS = ['l', 'r'].flatMap((k) => [`upper_arm_${k}`, `forearm_${k}`, `hand_${k}`]).concat(['l', 'r'].flatMap((k) => [`thigh_${k}`, `shin_${k}`, `foot_${k}`]));
@@ -284,6 +298,45 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
   };
   let lastFlinchMag = 0;
 
+  // ---- adopt() IK foot-planting locomotion (when 21-bone Blender SDF rig is present) ----
+  let adopted = null, loco = null, locoWeight = 0, wasLocoActive = false;
+  const locoState = { active: false, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, chasing: false, limp: false };
+  const locoBoneList = [];
+  const locoSnapQ = new Map();
+  const locoSnapHipsPos = new THREE.Vector3();
+  const locoInvYaw = new THREE.Quaternion();
+  const locoLocalPose = { position: new THREE.Vector3(), world: {} };
+  const allManorBones = Object.values(MANOR_BONES);
+  if (allManorBones.every((bn) => !!bone(bn))) {
+    try {
+      root.updateMatrixWorld(true);
+      adopted = adopt(root, MANOR_BONES, { curl: 22, broad: 2, floor: 0 });
+      const baseStyle = GAIT_STYLES[prefix] ?? GAIT_STYLES.wax;
+      loco = new Locomotion(adopted.body, { x: 0, z: 0, yaw: 0, style: baseStyle });
+      for (const k of Object.keys(loco.pose.world)) locoLocalPose.world[k] = new THREE.Quaternion();
+      for (const bn of allManorBones) {
+        const b = bone(bn);
+        if (b) { locoBoneList.push(b); locoSnapQ.set(b, new THREE.Quaternion()); }
+      }
+    } catch (err) {
+      console.warn(`[bodyKit] adopt() skipped for ${prefix}:`, err.message);
+      adopted = null;
+      loco = null;
+    }
+  }
+  function resetLocomotion(x = 0, z = 0, yaw = 0) {
+    locoState.x = x; locoState.z = z; locoState.yaw = yaw; locoState.vx = 0; locoState.vz = 0;
+    wasLocoActive = false;
+    locoWeight = 0;
+    loco?.reset(x, z, yaw);
+  }
+  function setLocomotion(st) {
+    if (!st) return;
+    if (st.active && !wasLocoActive && loco) loco.reset(st.x, st.z, st.yaw);
+    wasLocoActive = !!st.active;
+    Object.assign(locoState, st);
+  }
+
   function applyHitImpulse(zone = 'torso', worldDir = null, strength = 1.0) {
     _invRootQ.copy(root.quaternion).invert();
     if (worldDir) {
@@ -326,6 +379,9 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
   return {
     root, shadow, play, clip: () => name, glow: lit ? 1 : 0,
     applyHitImpulse,
+    hasIkLocomotion: () => !!adopted,
+    setLocomotion,
+    resetLocomotion,
     setLookTarget(target) { lookTarget = target; },
     setDoorReach(active, target = null) { doorTarget = active ? (target ?? doorTarget) : null; doorReach = active ? Math.min(1, doorReach + 0.16) : Math.max(0, doorReach - 0.12); },
     setRagdollDrive(fn) { ragdollFn = fn; if (!fn) ragdollBlend = 0; },
@@ -333,6 +389,42 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
     flinchMagnitude: () => lastFlinchMag,
     update(dt, time) {
       mixer.update(dt);
+      const h = Math.min(0.05, Math.max(0, dt));
+
+      // Blend smoothly into world-space foot-planted IK locomotion during patrol/investigate/chase.
+      if (adopted && loco) {
+        const wantLoco = locoState.active && name !== 'death' && name !== 'down_loop' && !ragdollFn;
+        const rate = 1 - Math.exp(-h / 0.16);
+        locoWeight += ((wantLoco ? 1 : 0) - locoWeight) * rate;
+        if (locoWeight < 0.002 && !wantLoco) locoWeight = 0;
+        if (locoWeight > 0.001) {
+          const hipsB = getBone('hips');
+          for (const b of locoBoneList) locoSnapQ.get(b).copy(b.quaternion);
+          if (hipsB) locoSnapHipsPos.copy(hipsB.position);
+
+          const baseStyle = GAIT_STYLES[prefix] ?? GAIT_STYLES.wax;
+          loco.style.lean = baseStyle.lean + (locoState.chasing ? 0.08 : 0);
+          loco.style.cadence = baseStyle.cadence * (locoState.limp ? 0.72 : 1.0);
+          const pose = loco.update(h, {
+            x: locoState.x, z: locoState.z, yaw: locoState.yaw,
+            vx: locoState.vx, vz: locoState.vz,
+          });
+          // Convert world-space IK pose into root-local space to prevent double translation/rotation.
+          locoInvYaw.setFromAxisAngle(up, -locoState.yaw);
+          locoLocalPose.position
+            .set(pose.position.x - locoState.x, pose.position.y, pose.position.z - locoState.z)
+            .applyQuaternion(locoInvYaw);
+          for (const k of Object.keys(pose.world)) {
+            locoLocalPose.world[k].copy(locoInvYaw).multiply(pose.world[k]);
+          }
+          adopted.apply(locoLocalPose);
+          if (locoWeight < 0.999) {
+            for (const b of locoBoneList) b.quaternion.slerpQuaternions(locoSnapQ.get(b), b.quaternion, locoWeight);
+            if (hipsB) hipsB.position.lerpVectors(locoSnapHipsPos, hipsB.position, locoWeight);
+          }
+        }
+      }
+
       const lying = name === 'down_loop' || name === 'death';
       if (lit) this.glow = Math.max(0, this.glow + (lying ? -dt * 0.8 : (1 - this.glow) * dt * 2)); // he goes out when he falls
       if (tapers?.length) {
@@ -340,9 +432,8 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
         tapers.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
       }
 
-      // Apply damped procedural hit-flinch springs on top of animated clip.
+      // Apply damped procedural hit-flinch springs on top of animated/IK clip.
       let mag = 0;
-      const h = Math.min(0.05, Math.max(0, dt));
       for (const bn of flinchBones) {
         const st = flinch[bn];
         if (h > 0) {

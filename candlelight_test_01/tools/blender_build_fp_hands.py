@@ -334,115 +334,137 @@ def build_hand_glb(side, filename):
     mat_leather = make_pbr_material("glove_leather", "oxblood_glove_leather" if embed else None, base_tint=(1.22, 0.90, 0.82) if embed else (0.36, 0.14, 0.10), normal_strength=0.65, rough_default=0.56)
     mat_linen = make_pbr_material("cuff_linen", "holland_dust_sheet" if embed else None, base_tint=(1.08, 1.04, 0.98) if embed else (0.68, 0.62, 0.52), normal_strength=0.55, rough_default=0.88)
     mat_wool = make_pbr_material("coat_wool", "tailored_wool_sleeve" if embed else None, base_tint=(0.82, 0.78, 0.75) if embed else (0.14, 0.12, 0.10), normal_strength=0.55, rough_default=0.90)
-    mat_brass = make_pbr_material("hardware_brass", None, base_tint=(0.76, 0.58, 0.28), rough_default=0.30, metal_default=0.92)
+    mat_brass = make_pbr_material("hardware_brass", "patinated_dark_bronze" if embed else None, base_tint=(1.35, 1.08, 0.56) if embed else (0.76, 0.58, 0.28), normal_strength=0.45, rough_default=0.30, metal_default=0.92, is_metal=True)
 
     # =========================================================================
-    # 1. SCULPTED OXBLOOD KID-LEATHER GLOVE (Palm + 4 Articulated Fingers + Thumb + Pintucks)
+    # 1. SEAMLESS SDF OXBLOOD KID-LEATHER GLOVE (wrist -> palm -> thumb -> 5 fingers)
     # =========================================================================
+    sdf_path = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/sdf_bases/fp_hand_sdf_right.obj")
     bm_g = bmesh.new()
     w_g = bm_g.verts.layers.deform.verify()
 
-    # Seamless anatomical palm loft from wrist gauntlet flare (gz = +0.045) to knuckle arch (gz = -0.095)
-    palm_stations = [
-        (0.042, 0.002, 0.029, 0.038, {"forearm_twist": 0.45, "hand_wrist": 0.55}),
-        (0.018, 0.001, 0.025, 0.035, {"forearm_twist": 0.18, "hand_wrist": 0.82}),
-        (0.000, 0.000, 0.022, 0.036, {"hand_wrist": 1.0}),
-        (-0.022, 0.000, 0.023, 0.041, {"hand_wrist": 1.0}),
-        (-0.048, -0.001, 0.022, 0.045, {"hand_wrist": 1.0}),
-        (-0.072, -0.001, 0.020, 0.047, {"hand_wrist": 1.0}),
-        (-0.088, -0.002, 0.017, 0.046, {"hand_wrist": 0.92, "middle_01": 0.08}),
-        (-0.097, -0.003, 0.012, 0.041, {"hand_wrist": 0.72, "middle_01": 0.28}),
-    ]
-    palm_rings = []
-    for gz, gx_off, rx, ry, wd in palm_stations:
-        def palm_sculpt(pos, center, right, up, tang, t, a, zval=gz):
-            d = pos - center
-            sx = d.x * side  # + = dorsal (back of hand), - = palmar
-            sy = d.z         # + = index/thumb side, - = pinky side
-            # Thenar (thumb-side palm) & hypothenar (pinky-side palm) muscle pads + central hollow
-            if sx < 0 and 0.20 < t < 0.72:
-                thenar = math.exp(-(((sy - 0.020) / 0.018) ** 2)) * 0.0065
-                hypothenar = math.exp(-(((sy + 0.022) / 0.015) ** 2)) * 0.0045
-                hollow = -math.exp(-((sy / 0.014) ** 2)) * 0.0028
-                pos = pos + Vector((-side * (thenar + hypothenar + hollow), 0.0, 0.0))
-            # Back-of-hand dorsal raised stitched pintucks (3 traditional Victorian dress-glove ribs)
-            if sx > 0.006 and 0.24 < t < 0.88:
+    # Build bone segment table in glTF coords for smooth anatomical skin weighting.
+    # For each finger bone, segment goes from head to tail (distal joint / tip).
+    bone_segs = []
+    bone_segs.append(("forearm_twist", Vector((0.0, -0.018, 0.15)), Vector((0.0, 0.0, 0.045)), 0.040))
+    bone_segs.append(("hand_wrist", Vector((0.0, 0.0, 0.045)), Vector((0.0, 0.0, -0.075)), 0.048))
+    for f in FINGERS:
+        l0, l1, l2 = LENGTHS[f]
+        p1 = world_gltf[f"{f}_01"]
+        p2 = world_gltf[f"{f}_02"]
+        p3 = world_gltf[f"{f}_03"]
+        p4 = p3 + Vector((0.0, 0.0, -l2))
+        # Use local X/Y mirrored by side so segments match mirrored vertices directly
+        bone_segs.append((f"{f}_01", p1, p2, 0.014))
+        bone_segs.append((f"{f}_02", p2, p3, 0.012))
+        bone_segs.append((f"{f}_03", p3, p4, 0.012))
+    tp1 = world_gltf["thumb_01"]
+    tp2 = world_gltf["thumb_02"]
+    tp3 = world_gltf["thumb_03"]
+    tp4 = tp3 + tdir_gltf * LENGTHS["thumb"][2]
+    bone_segs.append(("thumb_01", tp1, tp2, 0.017))
+    bone_segs.append(("thumb_02", tp2, tp3, 0.015))
+    bone_segs.append(("thumb_03", tp3, tp4, 0.014))
+
+    def seg_dist(p, a, b):
+        ab = b - a
+        l2 = ab.length_squared
+        t = 0.0 if l2 < 1e-10 else max(0.0, min(1.0, (p - a).dot(ab) / l2))
+        return (p - (a + ab * t)).length, t
+
+    def weigh_sdf_vert(gp):
+        sx = gp.x * side
+        # Crop forearm slightly inside coat sleeve so glove ends cleanly at cuff
+        if gp.z > 0.068:
+            return {"forearm_twist": 1.0}
+        if gp.z > 0.025:
+            tw = max(0.0, min(1.0, (gp.z - 0.025) / 0.043))
+            return {"forearm_twist": tw * 0.72, "hand_wrist": 1.0 - tw * 0.72}
+        # Evaluate closest finger/thumb segments vs palm wrist
+        scored = []
+        for bname, a, b, rad in bone_segs:
+            if bname == "forearm_twist":
+                continue
+            d, _t = seg_dist(gp, a, b)
+            # Soft radial falloff; palm bone gets generous radius on metacarpal region
+            bias = 1.0
+            if bname == "hand_wrist":
+                bias = 0.85 if gp.z > -0.082 else 1.25
+            elif bname.startswith("thumb_"):
+                bias = 0.88 if (sx < -0.004 and gp.y > 0.012 and gp.z < -0.012) else 1.35
+            elif gp.z > -0.082:
+                bias = 1.45
+            else:
+                # Keep neighboring fingers isolated by lateral Y distance
+                bias = 1.0
+            eff = max(1e-4, d * bias / rad)
+            w = math.exp(-eff * eff * 3.1)
+            if w > 0.015:
+                scored.append((bname, w))
+        if not scored:
+            return {"hand_wrist": 1.0}
+        scored.sort(key=lambda x: -x[1])
+        top = scored[:3]
+        tot = sum(w for _, w in top) or 1.0
+        return {bn: w / tot for bn, w in top}
+
+    raw_verts = []
+    raw_faces = []
+    for line in sdf_path.read_text().splitlines():
+        if line.startswith("v "):
+            _, xs, ys, zs = line.split()
+            gx, gy, gz = float(xs), float(ys), float(zs)
+            # Trim excess forearm tucked deep inside the wool sleeve
+            if gz > 0.145:
+                gx *= 0.88; gy *= 0.88
+            # Add 3 delicate dorsal stitched pintucks on the back of the oxblood dress glove
+            if gx > 0.008 and -0.075 < gz < -0.008:
                 rib = 0.0
                 for ry0 in (-0.018, 0.002, 0.022):
-                    rib = max(rib, math.exp(-(((sy - ry0) / 0.0028) ** 2)))
-                pos = pos + Vector((side * 0.0020 * rib, 0.0, 0.0))
-            # 4 prominent dorsal knuckle bosses near the MCP line (t ~ 0.86..0.98)
-            if sx > 0.004 and t > 0.74:
-                kf = math.exp(-(((t - 0.90) / 0.11) ** 2))
-                knuck = 0.0
-                for ky in (0.029, 0.010, -0.010, -0.028):
-                    knuck = max(knuck, math.exp(-(((sy - ky) / 0.0075) ** 2)))
-                pos = pos + Vector((side * 0.0042 * kf * knuck, 0.0, 0.0))
-            # Slight leather hem flare at the gauntlet wrist
-            if t < 0.14:
-                pos = pos + Vector((math.copysign(0.0025 * (1.0 - t / 0.14), d.x), 0.0, math.copysign(0.002 * (1.0 - t / 0.14), d.z)))
-            return pos
+                    rib = max(rib, math.exp(-(((gy - ry0) / 0.0026) ** 2)))
+                gx += 0.0014 * rib
+            gp = Vector((side * gx, gy, gz))
+            raw_verts.append((gp, g2b(gp)))
+        elif line.startswith("f "):
+            parts = line.split()[1:]
+            idx = [int(p.split("/")[0]) - 1 for p in parts]
+            if len(idx) == 3:
+                raw_faces.append(idx)
 
-        # Note: in Blender, width along hand height (+Z) is ry, thickness (+X) is rx.
-        palm_rings.append((g2b((side * gx_off, 0.0, gz)), ry, rx, wd, palm_sculpt))
+    bm_verts = []
+    for gp, bp in raw_verts:
+        v = bm_g.verts.new(bp)
+        wd = weigh_sdf_vert(gp)
+        tot = sum(wd.values()) or 1.0
+        for bn, wt in wd.items():
+            if wt > 1e-4:
+                v[w_g][bone_idx[bn]] = wt / tot
+        bm_verts.append(v)
 
-    # Flip rx/ry? Wait: check tang direction = Blender +Y. prev_up = (0,0,1) -> up = +Z (glTF +Y), right = tang x up = (1,0,0) = +X!
-    # So first radius = along X (thickness ~ rx), second radius = along Z (palm width ~ ry)!
-    palm_rings = [(p, r_thick, r_wide, wd, fn) for (p, r_wide, r_thick, wd, fn) in palm_rings]
-    add_weighted_tube(bm_g, w_g, bone_idx, palm_rings, segs=18, close_start=True, close_end=True)
+    for a, b, c in raw_faces:
+        try:
+            if side < 0:
+                bm_g.faces.new((bm_verts[a], bm_verts[c], bm_verts[b]))
+            else:
+                bm_g.faces.new((bm_verts[a], bm_verts[b], bm_verts[c]))
+        except ValueError:
+            pass
 
-    # 4 Articulated Tapered Fingers with subtle joint-crease swells & slightly rounded fingernails
-    for f in FINGERS:
-        p0 = world_gltf[f"{f}_01"]
-        l0, l1, l2 = LENGTHS[f]
-        r = RADII[f]
-        f_rings = []
-        pts = [
-            (-0.006, 1.08, {f"{f}_01": 0.45, "hand_wrist": 0.55}),
-            (0.004, 1.00, {f"{f}_01": 0.90, "hand_wrist": 0.10}),
-            (l0 * 0.52, 0.94, {f"{f}_01": 1.0}),
-            (l0, 0.98, {f"{f}_01": 0.55, f"{f}_02": 0.45}),       # PIP joint knuckle
-            (l0 + l1 * 0.5, 0.87, {f"{f}_02": 1.0}),
-            (l0 + l1, 0.90, {f"{f}_02": 0.52, f"{f}_03": 0.48}),   # DIP joint crease
-            (l0 + l1 + l2 * 0.62, 0.78, {f"{f}_03": 1.0}),
-            (l0 + l1 + l2, 0.62, {f"{f}_03": 1.0}),
-        ]
-        for dist, srad, wd in pts:
-            def finger_sculpt(pos, center, right, up, tang, t, a, rr=r * srad):
-                # Subtle dorsal knuckle crease flattening and soft palmar pad plumpness
-                d = pos - center
-                if d.x * side < 0:
-                    pos = pos + Vector((side * 0.0008, 0.0, 0.0))
-                return pos
-            f_rings.append((g2b((p0.x, p0.y, p0.z - dist)), r * srad * 0.95, r * srad * 1.04, wd, finger_sculpt))
-        add_weighted_tube(bm_g, w_g, bone_idx, f_rings, segs=10, close_start=True, close_end=True)
+    # Delete deep hidden forearm verts above gz > 0.12 to save triangles cleanly inside the wool sleeve
+    drop = [v for v in bm_g.verts if (-v.co.y) > 0.115]
+    if drop:
+        bmesh.ops.delete(bm_g, geom=drop, context="VERTS")
 
-    # Articulated Thumb + webbed saddle mount
-    tp0 = world_gltf["thumb_01"]
-    tl0, tl1, tl2 = LENGTHS["thumb"]
-    tr = RADII["thumb"]
-    t_pts = [
-        (-0.010, 1.38, {"hand_wrist": 0.82, "thumb_01": 0.18}),
-        (0.006, 1.15, {"thumb_01": 0.78, "hand_wrist": 0.22}),
-        (tl0 * 0.55, 1.02, {"thumb_01": 1.0}),
-        (tl0, 1.06, {"thumb_01": 0.55, "thumb_02": 0.45}),
-        (tl0 + tl1 * 0.55, 0.92, {"thumb_02": 1.0}),
-        (tl0 + tl1, 0.95, {"thumb_02": 0.52, "thumb_03": 0.48}),
-        (tl0 + tl1 + tl2 * 0.68, 0.82, {"thumb_03": 1.0}),
-        (tl0 + tl1 + tl2, 0.64, {"thumb_03": 1.0}),
-    ]
-    t_rings = [(g2b(tp0 + tdir_gltf * d), tr * sr * 0.96, tr * sr * 1.05, wd) for (d, sr, wd) in t_pts]
-    add_weighted_tube(bm_g, w_g, bone_idx, t_rings, segs=10, close_start=True, close_end=True)
-
-    # Webbing bridge between thumb base and index MCP so there's no hard seam gap
-    web_rings = [
-        (g2b((side * -0.010, 0.022, -0.028)), 0.013, 0.015, {"hand_wrist": 0.7, "thumb_01": 0.3}),
-        (g2b((side * -0.014, 0.028, -0.056)), 0.010, 0.012, {"hand_wrist": 0.6, "thumb_01": 0.4}),
-        (g2b((side * -0.008, 0.031, -0.080)), 0.008, 0.009, {"hand_wrist": 0.85, "index_01": 0.15}),
-    ]
-    add_weighted_tube(bm_g, w_g, bone_idx, web_rings, segs=8, close_start=True, close_end=True)
-
-    finalize_weighted_part(bm_g, "GloveLeather", mat_leather, bone_names, arm_obj, uv_scale=6.5, subsurf=1)
+    glove_obj = finalize_weighted_part(bm_g, "GloveLeather", mat_leather, bone_names, arm_obj, uv_scale=6.5, subsurf=0)
+    # Decimate smoothly to ~10.8K tris preserving bone weights & silhouette (keeps hand <= 14.5K total).
+    mod_dec = glove_obj.modifiers.new("Decimate", "DECIMATE")
+    mod_dec.ratio = 0.56
+    bpy.context.view_layer.objects.active = glove_obj
+    bpy.ops.object.modifier_apply(modifier=mod_dec.name)
+    # Re-ensure smooth shading & outward normals after decimation
+    for p in glove_obj.data.polygons:
+        p.use_smooth = True
+    glove_obj.data.update()
 
     # =========================================================================
     # 2. CRISP IVORY LINEN SHIRT CUFF

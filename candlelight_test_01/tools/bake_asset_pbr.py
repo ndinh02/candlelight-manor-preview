@@ -15,9 +15,9 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps
 BASE_DIR = Path(__file__).resolve().parent.parent
 SRC_DIR = BASE_DIR / "sheets" / "pbr_sources"
 OUT_DIR = SRC_DIR / "baked"
-ALB_SIZE = 320
-NRM_SIZE = 256
-ORM_SIZE = 256
+ALB_SIZE = 1024
+NRM_SIZE = 1024
+ORM_SIZE = 1024
 
 # Physical BRDF profiles (metallic = 0.0 for all dielectrics; metals use realistic patina roughness).
 # Keep height_gain and normal_strength delicate so tangent-space maps stay pastel periwinkle-blue

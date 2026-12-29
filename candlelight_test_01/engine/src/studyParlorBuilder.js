@@ -1146,32 +1146,46 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
 
   const curtain = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
 
-  // Study alcove & Parlor antique dressing (reuses shared materials -> +0 draw calls)
+  // Study alcove & Parlor antique dressing
   const studySideChair = buildHighBackChair(materials, materials.damaskFabric);
+  studySideChair.name = 'PH_Armchair_Study';
+  studySideChair.userData.rooms = ['zone_b'];
   studySideChair.position.set(4.56, 0, -10.52);
   studySideChair.rotation.y = 0.85;
   opaqueGroup.add(studySideChair);
 
   const studySideTable = buildConsoleTable(materials, { w: 0.76, d: 0.42, h: 0.74 });
+  studySideTable.name = 'PH_Console_Study';
+  studySideTable.userData.rooms = ['zone_b'];
   studySideTable.position.set(4.52, 0, -5.65);
   studySideTable.rotation.y = Math.PI / 2;
   opaqueGroup.add(studySideTable);
   const decanter = buildDecanterTray(materials);
+  decanter.name = 'PH_Goblets_Study';
+  decanter.userData.rooms = ['zone_b'];
   decanter.position.set(4.52, 0.74, -5.65);
   opaqueGroup.add(decanter);
 
   // Parlor west-wall console sideboard + 5-arm candelabra + porcelain urn + gilt mirror
   const pConsole = buildConsoleTable(materials, { w: 1.38, d: 0.44, h: 0.82 });
+  pConsole.name = 'PH_Console_Parlor';
+  pConsole.userData.rooms = ['zone_c'];
   pConsole.position.set(4.32, 0, -2.55);
   pConsole.rotation.y = Math.PI / 2;
   opaqueGroup.add(pConsole);
   const pCand = buildCandelabra(materials, 5, 0.92);
+  pCand.name = 'PH_Candleholders_Parlor';
+  pCand.userData.rooms = ['zone_c'];
   pCand.position.set(4.32, 0.82, -2.95);
   opaqueGroup.add(pCand);
   const pUrn = buildAntiqueUrn(materials, materials.porcelain, 0.88, true);
+  pUrn.name = 'PH_Vase_Parlor';
+  pUrn.userData.rooms = ['zone_c'];
   pUrn.position.set(4.32, 0.82, -2.14);
   opaqueGroup.add(pUrn);
   const pBooks = buildBookStack(materials, 3);
+  pBooks.name = 'PH_Books_Parlor';
+  pBooks.userData.rooms = ['zone_c'];
   pBooks.position.set(4.32, 0.82, -2.55);
   pBooks.rotation.y = 1.42;
   opaqueGroup.add(pBooks);
@@ -1186,6 +1200,8 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
   scope.rotation.y = -2.35;
   opaqueGroup.add(scope);
   const pChair = buildHighBackChair(materials, materials.velvetDrape);
+  pChair.name = 'PH_Armchair_Parlor';
+  pChair.userData.rooms = ['zone_c'];
   pChair.position.set(8.48, 0, -4.55);
   pChair.rotation.y = -0.65;
   opaqueGroup.add(pChair);

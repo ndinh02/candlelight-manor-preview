@@ -310,6 +310,103 @@ def add_wax_drip(bm, wl, bi, gltf_top, length, r, wdict):
     add_loft(bm, wl, bi, pts, segs=7, close_start=True, close_end=True)
 
 
+SDF_DIR = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/sdf_bases")
+
+
+def add_sdf_head(bm, wl, bi, obj_name, target_center_gltf, w_fn, scale_xyz=(1.0, 1.0, 1.0), sculpt_fn=None):
+    """Imports a high-detail seamless SDF anatomical head/face/ears/neck mesh into bm."""
+    p = SDF_DIR / obj_name
+    verts = []
+    faces = []
+    for line in p.read_text().splitlines():
+        if line.startswith("v "):
+            _, xs, ys, zs = line.split()
+            verts.append((float(xs), float(ys), float(zs)))
+        elif line.startswith("f "):
+            idx = [int(tok.split("/")[0]) - 1 for tok in line.split()[1:]]
+            if len(idx) == 3:
+                faces.append(idx)
+    if not verts:
+        return
+    xs = [v[0] for v in verts]; ys = [v[1] for v in verts]; zs = [v[2] for v in verts]
+    cx = (min(xs) + max(xs)) * 0.5
+    cy = (min(ys) + max(ys)) * 0.5
+    cz = (min(zs) + max(zs)) * 0.5
+    tx, ty, tz = target_center_gltf
+    sx, sy, sz = scale_xyz
+    bm_v = []
+    for x, y, z in verts:
+        lx = (x - cx) * sx
+        ly = (y - cy) * sy
+        lz = (z - cz) * sz
+        if sculpt_fn:
+            lx, ly, lz = sculpt_fn(lx, ly, lz)
+        gx, gy, gz = tx + lx, ty + ly, tz + lz
+        v = bm.verts.new(g2b((gx, gy, gz)))
+        assign_w(v, wl, bi, w_fn(gx, gy, gz) if callable(w_fn) else w_fn)
+        bm_v.append(v)
+    for a, b, c in faces:
+        try:
+            bm.faces.new((bm_v[a], bm_v[b], bm_v[c]))
+        except ValueError:
+            pass
+
+
+def add_sdf_enemy_hand(bm, wl, bi, wrist_gltf, sx, bone_name, scale=0.96, finger_stretch=1.0, curl=0.22):
+    """
+    Imports fp_hand_sdf_right.obj (wrist=0, fingers -Z, palm -X, thumb +Y) and orients it
+    to hang naturally from an enemy wrist bone (fingers -Y, palm facing inward -sx, thumb +Z).
+    sx = +1 for left hand (x>0), -1 for right hand (x<0).
+    """
+    p = SDF_DIR / "fp_hand_sdf_right.obj"
+    verts = []
+    faces = []
+    for line in p.read_text().splitlines():
+        if line.startswith("v "):
+            _, xs, ys, zs = line.split()
+            verts.append((float(xs), float(ys), float(zs)))
+        elif line.startswith("f "):
+            idx = [int(tok.split("/")[0]) - 1 for tok in line.split()[1:]]
+            if len(idx) == 3:
+                faces.append(idx)
+    wx, wy, wz = wrist_gltf
+    bm_v = []
+    keep_idx = {}
+    for i, (rx, ry, rz) in enumerate(verts):
+        if rz > 0.032:  # trim forearm inside coat cuff
+            continue
+        # Stretch fingers slightly forward along -Z for gaunt horror silhouettes
+        fz = rz
+        if fz < -0.075:
+            fz = -0.075 + (fz + 0.075) * finger_stretch
+        # Slight natural inward grip curl toward the palm (-X in fpRig space)
+        fx = rx
+        if fz < -0.04:
+            dist = -(fz + 0.04)
+            fx -= curl * dist * dist * 4.5
+        # Rotate from fpRig right-hand (palm -X, thumb +Y, fingers -Z)
+        # into enemy hanging hand (fingers -Y, thumb +Z, palm facing inward toward body centerline = -sx):
+        lx = sx * (fx * scale)          # for right (sx=-1): -fx -> +X (palm faces +X inward!)
+        ly = fz * scale                 # fingers hang down -Y
+        lz = ry * scale                 # thumb points forward +Z
+        # Mirror winding cleanly when sx > 0 (left hand) so normals stay outward
+        v = bm.verts.new(g2b((wx + lx, wy + ly, wz + lz)))
+        assign_w(v, wl, bi, bone_name)
+        keep_idx[i] = v
+        bm_v.append(v)
+    for a, b, c in faces:
+        if a in keep_idx and b in keep_idx and c in keep_idx:
+            va, vb, vc = keep_idx[a], keep_idx[b], keep_idx[c]
+            try:
+                if sx > 0:
+                    bm.faces.new((va, vc, vb))
+                else:
+                    bm.faces.new((va, vb, vc))
+            except ValueError:
+                pass
+
+
+
 # =============================================================================
 # 1. WAX SERVANT (Venetian brocade livery, melted wax mask, 5 live candles)
 # =============================================================================
@@ -321,18 +418,22 @@ def build_wax_servant():
         "chest": ("spine", 0, 1.28, 0.00),
         "neck": ("chest", 0, 1.46, 0.055),
         "head": ("neck", 0, 1.535, 0.105),
-        "upper_arm_l": ("chest", 0.185, 1.405, 0.015),
+        "collar_l": ("chest", 0.058, 1.415, 0.015),
+        "upper_arm_l": ("collar_l", 0.185, 1.405, 0.015),
         "forearm_l": ("upper_arm_l", 0.235, 1.135, 0.010),
         "hand_l": ("forearm_l", 0.250, 0.885, 0.050),
-        "upper_arm_r": ("chest", -0.185, 1.405, 0.015),
+        "collar_r": ("chest", -0.058, 1.415, 0.015),
+        "upper_arm_r": ("collar_r", -0.185, 1.405, 0.015),
         "forearm_r": ("upper_arm_r", -0.235, 1.135, 0.010),
         "hand_r": ("forearm_r", -0.250, 0.885, 0.050),
         "thigh_l": ("hips", 0.092, 0.90, 0),
         "shin_l": ("thigh_l", 0.100, 0.485, 0.012),
         "foot_l": ("shin_l", 0.104, 0.085, -0.010),
+        "toe_l": ("foot_l", 0.104, 0.024, 0.128),
         "thigh_r": ("hips", -0.092, 0.90, 0),
         "shin_r": ("thigh_r", -0.100, 0.485, 0.012),
         "foot_r": ("shin_r", -0.104, 0.085, -0.010),
+        "toe_r": ("foot_r", -0.104, 0.024, 0.128),
     }
     at = lambda n: BONES[n][1:]
     bnames = list(BONES.keys())
@@ -390,15 +491,8 @@ def build_wax_servant():
             (lerp3(F, H, 0.65), 0.048, 0.052, fa),
             (lerp3(F, H, 0.90), 0.062, 0.064, fa),  # turned cuff
         ], segs=12)
-        # Dripping wax hands + elongated skeletal fingers
-        add_lump(bm_w, ww, bi, (H[0], H[1] - 0.042, H[2] + 0.008), (0.032, 0.055, 0.042), ha, 10, 8)
-        for fi in range(4):
-            fz = 0.026 - fi * 0.018
-            add_loft(bm_w, ww, bi, [
-                ((H[0] + sx * 0.008, H[1] - 0.078, H[2] + fz), 0.010, 0.010, ha),
-                ((H[0] - sx * 0.006, H[1] - 0.132, H[2] + fz + 0.010), 0.008, 0.008, ha),
-                ((H[0] - sx * 0.024, H[1] - 0.168, H[2] + fz + 0.018), 0.005, 0.005, ha),
-            ], segs=6)
+        # Seamless SDF gaunt funerary wax hands (anatomical palm, knuckles, thumb & 5 fingers)
+        add_sdf_enemy_hand(bm_w, ww, bi, H, sx, ha, scale=0.98, finger_stretch=1.18, curl=0.28)
 
         T, S, O = at(th), at(sh), at(ft)
         add_loft(bm_c, wc, bi, [
@@ -421,22 +515,15 @@ def build_wax_servant():
         a = ang * math.tau / 8
         add_lump(bm_i, wi, bi, (math.cos(a) * 0.155, 1.42, 0.04 + math.sin(a) * 0.122), (0.010, 0.010, 0.010), "chest", 6, 4)
 
-    # Gaunt sculpted melted funerary wax head (deep eye hollows, cheekbone slump, wax veil)
-    def head_sculpt(gx, gy, gz):
-        if gz > 0.03:
-            # Two dark sunken eye socket hollows
-            for ex in (-0.032, 0.032):
-                d2 = ((gx - ex) / 0.022) ** 2 + ((gy - 0.018) / 0.020) ** 2
-                if d2 < 2.2:
-                    gz -= 0.028 * math.exp(-d2)
-            # Slumped nose bridge & hollow jaw
-            gz += 0.018 * math.exp(-((gx / 0.016) ** 2) - (((gy - 0.0) / 0.035) ** 2))
-            if gy < -0.04:
-                gz -= 0.012 * (1.0 - min(1.0, abs(gx) / 0.05))
-                gy -= 0.022 * math.exp(-((gx / 0.045) ** 2))  # melted chin drip
-        return gx, gy, gz
+    # Seamless anatomical SDF head (eye sockets, lids, cheekbones, nose, nostrils, lips, ears) with subtle melted wax slump
+    def wax_head_slump(lx, ly, lz):
+        if lz > 0.03 and ly < 0.02:
+            ly -= 0.012 * math.exp(-((lx / 0.055) ** 2))
+        if abs(lx) > 0.04 and lz > 0.01:
+            lx *= 1.0 + 0.06 * math.sin(ly * 32.0)
+        return lx, ly, lz
 
-    add_lump(bm_w, ww, bi, (0, 1.625, 0.105), (0.088, 0.116, 0.098), "head", 20, 16, head_sculpt)
+    add_sdf_head(bm_w, ww, bi, "enemy_sdf_wax_head.obj", (0, 1.608, 0.102), "head", scale_xyz=(1.02, 1.00, 1.02), sculpt_fn=wax_head_slump)
     # Shoulder wax pools + cascades dripping down coat chest & face
     for sx in (-1, 1):
         add_lump(bm_w, ww, bi, (sx * 0.145, 1.455, 0.018), (0.072, 0.036, 0.068), "chest", 12, 8)
@@ -456,8 +543,8 @@ def build_wax_servant():
     for bn, tx, ty, tz, th, tr in TAPERS:
         add_loft(bm_w, ww, bi, [((tx, ty, tz), tr, tr, bn), ((tx, ty + th, tz), tr * 0.88, tr * 0.88, bn)], segs=9)
 
-    finalize_part(bm_c, "ServantLivery", mat_coat, bnames, arm, uv_scale=2.2, subsurf=1, decimate=0.52)
-    finalize_part(bm_w, "ServantWax", mat_wax, bnames, arm, uv_scale=3.8, subsurf=1, decimate=0.48)
+    finalize_part(bm_c, "ServantLivery", mat_coat, bnames, arm, uv_scale=2.2, subsurf=1, decimate=0.62)
+    finalize_part(bm_w, "ServantWax", mat_wax, bnames, arm, uv_scale=3.8, subsurf=0, decimate=0.145)
     finalize_part(bm_i, "ServantIron", mat_iron, bnames, arm, uv_scale=3.6, subsurf=0)
     export_raw("wax_servant")
 
@@ -473,18 +560,22 @@ def build_vesper_stalker():
         "chest": ("spine", 0, 1.40, -0.005),
         "neck": ("chest", 0, 1.60, 0.030),
         "head": ("neck", 0, 1.69, 0.055),
-        "upper_arm_l": ("chest", 0.160, 1.530, 0),
+        "collar_l": ("chest", 0.050, 1.540, 0.0),
+        "upper_arm_l": ("collar_l", 0.160, 1.530, 0),
         "forearm_l": ("upper_arm_l", 0.200, 1.205, 0),
         "hand_l": ("forearm_l", 0.212, 0.885, 0.030),
-        "upper_arm_r": ("chest", -0.160, 1.530, 0),
+        "collar_r": ("chest", -0.050, 1.540, 0.0),
+        "upper_arm_r": ("collar_r", -0.160, 1.530, 0),
         "forearm_r": ("upper_arm_r", -0.200, 1.205, 0),
         "hand_r": ("forearm_r", -0.212, 0.885, 0.030),
         "thigh_l": ("hips", 0.080, 0.98, 0),
         "shin_l": ("thigh_l", 0.086, 0.53, 0.010),
         "foot_l": ("shin_l", 0.090, 0.085, -0.008),
+        "toe_l": ("foot_l", 0.090, 0.024, 0.120),
         "thigh_r": ("hips", -0.080, 0.98, 0),
         "shin_r": ("thigh_r", -0.086, 0.53, 0.010),
         "foot_r": ("shin_r", -0.090, 0.085, -0.008),
+        "toe_r": ("foot_r", -0.090, 0.024, 0.120),
     }
     at = lambda n: BONES[n][1:]
     bnames = list(BONES.keys())
@@ -532,23 +623,21 @@ def build_vesper_stalker():
         ((0, 1.91, -0.025), 0.038, 0.052, "head"),
     ], segs=28, flat_axis=True, gap_rad=0.62)
 
-    # Gaunt cracked funerary porcelain mask inside the hood + dark hollow eyes
-    def mask_shape(gx, gy, gz):
-        if gz > 0.02:
-            for ex in (-0.028, 0.028):
-                d2 = ((gx - ex) / 0.020) ** 2 + ((gy - 0.015) / 0.016) ** 2
-                if d2 < 2.2:
-                    gz -= 0.022 * math.exp(-d2)
-            gz += 0.018 * math.exp(-((gx / 0.013) ** 2) - ((gy / 0.030) ** 2))
-        return gx, gy, gz
-    add_lump(bm_m, wm, bi, (0, 1.735, 0.072), (0.078, 0.112, 0.088), "head", 26, 20, mask_shape)
+    # Seamless gaunt anatomical SDF face/head inside the pointed Gothic mourning cowl
+    def vesper_face_gaunt(lx, ly, lz):
+        # Slightly narrower hollow cheeks for pale porcelain mourning-mask silhouette
+        if lz > 0.02 and -0.04 < ly < 0.03:
+            lx *= 0.90
+        return lx, ly, lz
+
+    add_sdf_head(bm_m, wm, bi, "enemy_sdf_vesper_head.obj", (0, 1.735, 0.070), "head", scale_xyz=(0.98, 1.04, 1.00), sculpt_fn=vesper_face_gaunt)
 
     # Oxidized iron mantle clasp & hanging rosary chain with censer
     add_lump(bm_e, we, bi, (0, 1.55, 0.115), (0.030, 0.030, 0.014), "chest", 12, 10)
     ros = [((0.0, 1.02, 0.108), 0.008, 0.008, "hips"), ((0.035, 0.86, 0.142), 0.007, 0.007, "hips"), ((0.042, 0.68, 0.165), 0.007, 0.007, "hips"), ((0.042, 0.62, 0.165), 0.028, 0.028, "hips")]
     add_loft(bm_e, we, bi, ros, segs=10)
 
-    # Draped trailing sleeves + sinewy elongated clawed hands
+    # Draped trailing sleeves + seamless elongated SDF clawed hands
     for s_tag, sx in [("l", 1), ("r", -1)]:
         ua, fa, ha = f"upper_arm_{s_tag}", f"forearm_{s_tag}", f"hand_{s_tag}"
         A, F, H = at(ua), at(fa), at(ha)
@@ -558,20 +647,18 @@ def build_vesper_stalker():
             (F, 0.065, 0.085, fa),
             (lerp3(F, H, 0.72), 0.082, 0.105, fa),  # hanging ragged bell sleeve
         ], segs=20)
-        add_lump(bm_m, wm, bi, (H[0], H[1] - 0.036, H[2] + 0.006), (0.026, 0.052, 0.036), ha, 12, 9)
-        for fi in range(4):
-            fz = 0.028 - fi * 0.019
-            add_loft(bm_m, wm, bi, [
-                ((H[0], H[1] - 0.072, H[2] + fz), 0.009, 0.009, ha),
-                ((H[0] - sx * 0.008, H[1] - 0.145, H[2] + fz + 0.014), 0.007, 0.007, ha),
-                ((H[0] - sx * 0.028, H[1] - 0.215, H[2] + fz + 0.028), 0.003, 0.003, ha),
-            ], segs=8)
+        add_loft(bm_m, wm, bi, [
+            (lerp3(F, H, 0.50), 0.036, 0.038, fa),
+            (lerp3(F, H, 0.85), 0.028, 0.030, lambda x, y, z, f_=fa, h_=ha: mix_w(f_, h_, 0.5)),
+            (lerp3(F, H, 1.03), 0.026, 0.028, ha),
+        ], segs=12)
+        add_sdf_enemy_hand(bm_m, wm, bi, H, sx, ha, scale=0.94, finger_stretch=1.42, curl=0.45)
         # Feet hidden slightly under tattered hem
         O = at(f"foot_{s_tag}")
         add_lump(bm_m, wm, bi, (O[0], 0.042, 0.040), (0.042, 0.038, 0.110), f"foot_{s_tag}", 12, 8)
 
-    finalize_part(bm_r, "VesperRobe", mat_robe, bnames, arm, uv_scale=2.2, subsurf=1)
-    finalize_part(bm_m, "VesperMaskSkin", mat_mask, bnames, arm, uv_scale=4.0, subsurf=1)
+    finalize_part(bm_r, "VesperRobe", mat_robe, bnames, arm, uv_scale=2.2, subsurf=1, decimate=0.62)
+    finalize_part(bm_m, "VesperMaskSkin", mat_mask, bnames, arm, uv_scale=4.0, subsurf=0, decimate=0.145)
     finalize_part(bm_e, "VesperMetal", mat_metal, bnames, arm, uv_scale=4.5, subsurf=1)
     export_raw("vesper_stalker")
 
@@ -587,18 +674,22 @@ def build_wing_warden():
         "chest": ("spine", 0, 1.55, -0.005),
         "neck": ("chest", 0, 1.79, 0.020),
         "head": ("neck", 0, 1.87, 0.035),
-        "upper_arm_l": ("chest", 0.262, 1.705, 0),
+        "collar_l": ("chest", 0.080, 1.715, 0.0),
+        "upper_arm_l": ("collar_l", 0.262, 1.705, 0),
         "forearm_l": ("upper_arm_l", 0.320, 1.385, 0),
         "hand_l": ("forearm_l", 0.335, 1.080, 0.040),
-        "upper_arm_r": ("chest", -0.262, 1.705, 0),
+        "collar_r": ("chest", -0.080, 1.715, 0.0),
+        "upper_arm_r": ("collar_r", -0.262, 1.705, 0),
         "forearm_r": ("upper_arm_r", -0.320, 1.385, 0),
         "hand_r": ("forearm_r", -0.335, 1.080, 0.040),
         "thigh_l": ("hips", 0.120, 1.10, 0),
         "shin_l": ("thigh_l", 0.132, 0.590, 0.012),
         "foot_l": ("shin_l", 0.138, 0.110, -0.010),
+        "toe_l": ("foot_l", 0.138, 0.030, 0.155),
         "thigh_r": ("hips", -0.120, 1.10, 0),
         "shin_r": ("thigh_r", -0.132, 0.590, 0.012),
         "foot_r": ("shin_r", -0.138, 0.110, -0.010),
+        "toe_r": ("foot_r", -0.138, 0.030, 0.155),
     }
     at = lambda n: BONES[n][1:]
     bnames = list(BONES.keys())
@@ -661,6 +752,7 @@ def build_wing_warden():
             (A, 0.080, 0.086, lambda x, y, z, u=ua: mix_w(u, "chest", 0.5)),
             (lerp3(A, F, 0.55), 0.070, 0.076, ua),
             (F, 0.064, 0.070, lambda x, y, z, u=ua, f_=fa: mix_w(u, f_, 0.5)),
+            (lerp3(F, H, 0.44), 0.060, 0.064, fa),
         ], segs=12)
         for i, rr in [(0, 1.05), (1, 0.94), (2, 0.85)]:
             add_lump(bm_i, wi, bi, (A[0] + sx * (0.014 + i * 0.015), A[1] + 0.032 - i * 0.054, A[2]), (0.118 * rr, 0.072, 0.126 * rr), ua, 14, 9, lambda gx, gy, gz: (gx, gy * (0.3 if gy < -0.01 else 1.0), gz))
@@ -673,7 +765,7 @@ def build_wing_warden():
             (lerp3(F, H, 0.72), 0.058, 0.064, fa),
             (lerp3(F, H, 0.98), 0.052, 0.058, fa),
         ], segs=12)
-        add_lump(bm_i, wi, bi, (H[0], H[1] - 0.052, H[2] + 0.008), (0.042, 0.066, 0.056), ha, 10, 8)
+        add_sdf_enemy_hand(bm_i, wi, bi, H, sx, ha, scale=1.18, finger_stretch=1.02, curl=0.35 if sx < 0 else 0.18)
 
         T, S, O = at(th), at(sh), at(ft)
         add_loft(bm_c, wc, bi, [((T[0], T[1] + 0.02, 0), 0.112, 0.120, th), (lerp3(T, S, 0.5), 0.096, 0.104, th), (S, 0.074, 0.080, sh)], segs=12)
@@ -690,6 +782,8 @@ def build_wing_warden():
         ((0, 2.138, 0.025), 0.082, 0.090, "head"),
         ((0, 2.172, 0.020), 0.024, 0.026, "head"),
     ], segs=22, flat_axis=True)
+    # Recessed anatomical SDF face mask inside the pot-helm visor
+    add_sdf_head(bm_b, wb, bi, "enemy_sdf_warden_head.obj", (0, 1.985, 0.052), "head", scale_xyz=(0.74, 0.78, 0.76))
     # Bronze crown band & nasal bar
     add_loft(bm_b, wb, bi, [((0, 2.052, 0.034), 0.126, 0.138, "head"), ((0, 2.074, 0.033), 0.126, 0.138, "head")], segs=22, flat_axis=True)
     add_loft(bm_b, wb, bi, [((0, 2.075, 0.155), 0.012, 0.012, "head"), ((0, 1.995, 0.178), 0.012, 0.012, "head"), ((0, 1.880, 0.172), 0.012, 0.012, "head")], segs=7)
@@ -726,9 +820,9 @@ def build_wing_warden():
     ], segs=8)
     add_loft(bm_b, wb, bi, [((X, y0 - 0.90, Z), 0.022, 0.022, "hand_r"), ((X, y0 - 0.81, Z), 0.024, 0.024, "hand_r")], segs=10)
 
-    finalize_part(bm_c, "WardenCassock", mat_coat, bnames, arm, uv_scale=2.2, subsurf=1, decimate=0.78)
-    finalize_part(bm_i, "WardenArmor", mat_iron, bnames, arm, uv_scale=2.8, subsurf=1, decimate=0.66)
-    finalize_part(bm_b, "WardenBronze", mat_bronze, bnames, arm, uv_scale=3.4, subsurf=0)
+    finalize_part(bm_c, "WardenCassock", mat_coat, bnames, arm, uv_scale=2.2, subsurf=1, decimate=0.68)
+    finalize_part(bm_i, "WardenArmor", mat_iron, bnames, arm, uv_scale=2.8, subsurf=0, decimate=0.22)
+    finalize_part(bm_b, "WardenBronze", mat_bronze, bnames, arm, uv_scale=3.4, subsurf=0, decimate=0.14)
     export_raw("wing_warden")
 
 
