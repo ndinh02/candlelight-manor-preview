@@ -16,6 +16,12 @@ You walk nine candlelit rooms with a lantern, three old guns and not enough ammu
 
 All pictures on this page are taken in the game, except the grey studio strip of his walk and attack.
 
+## How it plays
+
+You wake on the floor of the hall, beside the fallen chandelier. The front door is held shut by three brass seals, and the way to open it runs through the whole house. There is one game, all nine rooms of it: the short first game that used to come before it is gone.
+
+Look closely, read what was left behind, and carry a light. Three weapons can be found: a Webley revolver, a coach gun and a percussion pistol. The game saves in your browser as you go.
+
 ## The house
 
 | Grand Baroque Hall | Library Study | Cut crystal and candle wax |
@@ -132,7 +138,7 @@ The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 
 ## Tests
 
-197 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
+196 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
 
 ## Credits
 
