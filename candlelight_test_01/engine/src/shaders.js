@@ -342,7 +342,8 @@ void evalPointBRDF(
   #else
   if (rawNoL <= 0.0) return;
   #endif
-  float vis = doorwayVisibility(worldPos, lightPos);
+  // A door hangs in the middle of its wall: each face belongs to the room it looks into, or it shuts out the light in front of it.
+  float vis = doorwayVisibility(worldPos + N * 0.14, lightPos);
   if (vis <= 0.001) return;
 
   float NoL = max(rawNoL, 0.0);
@@ -2207,12 +2208,13 @@ export function createAgxCompositeMaterial() {
         float toe = mix(1.14, uShadowToe, uPostEnabled);
         mapped = pow(mapped, vec3(toe));
 
-        // RE4 Remake Split-Tone Grade: cool blue-grey/slate shadows, warm amber-gold highlights
+        // RE4 Remake Split-Tone Grade: quieter shadows, warm amber-gold highlights
         float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
         float shadowMask = 1.0 - smoothstep(0.03, 0.43, luma);
         float highMask = smoothstep(0.32, 0.88, luma);
-        // Desaturate warm orange cast in shadows and shift toward cool steel-blue/slate-green
-        vec3 coolShadow = mix(mapped, vec3(luma) * vec3(0.72, 0.92, 1.20), 0.75);
+        // Shadows give up some of the flame's orange, never the colour of the thing: stronger and bluer than this, waxed wood
+        // turned mauve and ochre silk grey-pink.
+        vec3 coolShadow = mix(mapped, vec3(luma) * vec3(0.90, 1.00, 0.90), 0.42);
         // Subtle deep shadow floor tint so near-blacks read cool slate rather than muddy brown
         coolShadow += vec3(0.002, 0.004, 0.007) * smoothstep(0.005, 0.08, luma) * (1.0 - smoothstep(0.08, 0.28, luma));
         vec3 warmHigh = mapped * vec3(1.05, 0.99, 0.90);

@@ -16,9 +16,9 @@ const HEADROOM = 0.02;
 const WALKABLE = new Set(['diamondFloor', 'hardwoodFloor', 'persianRug', 'diamondRunner', 'slabFloor']);
 
 const SURFACE = {
-  wood: ['shutteredWood', 'darkWood', 'walnutBoiserie', 'hardwoodFloor', 'bookSpines', 'agedOak'],
+  wood: ['side_chair', 'pedestal_desk', 'tea_table', 'console_table', 'longcase_clock', 'bookcase_bay', 'oak_settle', 'door_leaf', 'hall_leaf', 'door_casing', 'shutteredWood', 'darkWood', 'walnutBoiserie', 'hardwoodFloor', 'bookSpines', 'agedOak'],
   metal: ['spunBrass', 'gunSteel', 'silverBronze', 'servantIron', 'wardenBronze', 'antiqueBrass', 'darkBronze', 'ormoluGold', 'ormoluMetal', 'wroughtIron', 'patinated_dark_bronze'],
-  cloth: ['sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax', 'dustSheet', 'canvasBack', 'sawdust', 'ledgerPage', 'servantLivery', 'servantLinen', 'servantLeather', 'servantWax', 'vesperRobe', 'vesperVeil', 'wardenCoat'],
+  cloth: ['tufted_armchair', 'damask_armchair', 'sageDamask', 'persianRug', 'greenLeather', 'oxbloodLeather', 'damaskFabric', 'velvetDrape', 'oilPortrait', 'palmFrond', 'meltedBeeswax', 'dustSheet', 'canvasBack', 'sawdust', 'ledgerPage', 'servantLivery', 'servantLinen', 'servantLeather', 'servantWax', 'vesperRobe', 'vesperVeil', 'wardenCoat'],
 };
 const surfaceByMaterial = new Map(Object.entries(SURFACE).flatMap(([s, names]) => names.map((n) => [n, s])));
 /** What a bullet or a boot finds: 'stone' | 'wood' | 'metal' | 'cloth'. Anything not listed is stone. */

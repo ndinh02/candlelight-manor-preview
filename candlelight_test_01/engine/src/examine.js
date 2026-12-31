@@ -107,6 +107,9 @@ export function createExaminer(renderer, sharedUniforms, { camera: worldCam = nu
 
   // In-world Lock Close-Look camera state (for statues, furniture, wall-mounted frames, ledgers).
   let savedCam = null;
+  // The close look moves a camera of its own. The game sets the real one back to the player's eye every frame, and easing from
+  // there went only part of the way, by an amount that changed with every frame's length: the picture shook.
+  const eye = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 60 };
   let focusSource = null;
   const focusTarget = new THREE.Vector3();
   const focusBaseDir = new THREE.Vector3(0, 0, 1);
@@ -137,6 +140,7 @@ export function createExaminer(renderer, sharedUniforms, { camera: worldCam = nu
           fov: worldCam.fov,
           zoom: worldCam.zoom,
         };
+        eye.pos.copy(savedCam.pos); eye.quat.copy(savedCam.quat); eye.fov = savedCam.fov;
       }
       source.updateWorldMatrix(true, true);
       const box = new THREE.Box3().setFromObject(source, true);
@@ -293,12 +297,15 @@ export function createExaminer(renderer, sharedUniforms, { camera: worldCam = nu
       }
     }
 
-    const k = 1 - Math.exp(-Math.min(0.1, Math.max(0.016, dt)) * 9);
-    worldCam.position.lerp(_wantPos, k);
-    _lookMat.lookAt(worldCam.position, focusTarget, AXIS_Y);
+    const k = 1 - Math.exp(-Math.min(0.1, dt) * 9);
+    eye.pos.lerp(_wantPos, k);
+    _lookMat.lookAt(eye.pos, focusTarget, AXIS_Y);
     _wantQ.setFromRotationMatrix(_lookMat);
-    worldCam.quaternion.slerp(_wantQ, k);
-    worldCam.fov += (40 - worldCam.fov) * k;
+    eye.quat.slerp(_wantQ, k);
+    eye.fov += (40 - eye.fov) * k;
+    worldCam.position.copy(eye.pos);
+    worldCam.quaternion.copy(eye.quat);
+    worldCam.fov = eye.fov;
     worldCam.zoom += (1 - worldCam.zoom) * k;
     worldCam.updateProjectionMatrix();
   }

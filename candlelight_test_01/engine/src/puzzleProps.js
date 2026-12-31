@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { furniture } from './furniture.js';
 
 /**
  * Props of the escape puzzle, all from primitives and the room's own materials:
@@ -134,10 +135,10 @@ export function buildDoor(m, x = DOOR.x) {
   const { leafW, leafH, leafT, hingeZ } = DOOR;
 
   // Frame: two jambs, a lintel and a small cornice, with a stone sill.
-  const frameD = 0.17;
+  const frameD = 0.135;
   for (const sx of [-1, 1]) addBox(g, 0.15, leafH + 0.22, frameD, [sx * (leafW / 2 + 0.075), (leafH + 0.22) / 2, -frameD / 2], m.darkWood);
   addBox(g, leafW + 0.30, 0.20, frameD + 0.02, [0, leafH + 0.12, -(frameD + 0.02) / 2], m.darkWood);
-  addBox(g, leafW + 0.44, 0.07, frameD + 0.08, [0, leafH + 0.265, -(frameD + 0.08) / 2], m.darkWood);
+  furniture(g, 'door_casing', { pos: [0, 0, -frameD], rotY: Math.PI, scale: [leafW / 1.2, leafH / 2.5, 1] });
   addBox(g, leafW + 0.30, 0.03, 0.22, [0, 0.015, -0.11], m.darkWood);
   // Inner reveal strip (a thin darker stop the leaf closes against).
   addBox(g, leafW + 0.02, 0.03, 0.05, [0, leafH + 0.005, -0.05], m.darkVoid);
@@ -181,24 +182,7 @@ export function buildDoor(m, x = DOOR.x) {
   pivot.add(swing);
   const leaf = tagged('DoorLeaf');
   swing.add(leaf);
-  addBox(leaf, leafW, leafH, leafT, [0, leafH / 2, 0], m.agedOak, null, [0.3, 0.3]);
-  // Raised panels, two columns by three rows. Their face is toward -z.
-  for (const sx of [-1, 1]) {
-    for (const [py, ph] of [[0.46, 0.60], [1.20, 0.74], [1.86, 0.52]]) {
-      addBox(leaf, 0.34, ph, 0.022, [sx * 0.235, py, -leafT / 2 - 0.007], m.darkWood, null, [0.3, 0.3]);
-      addBox(leaf, 0.27, ph - 0.07, 0.012, [sx * 0.235, py, -leafT / 2 - 0.0165], m.agedOak, null, [0.3, 0.3]);
-    }
-  }
-  // Brass studs down both stiles.
-  const stud = new THREE.SphereGeometry(0.0105, 10, 8);
-  for (const sx of [-1, 1]) {
-    for (let k = 0; k < 11; k++) {
-      const st = new THREE.Mesh(stud, m.ormoluGold);
-      st.position.set(sx * 0.488, 0.16 + k * 0.196, -leafT / 2 - 0.002);
-      st.scale.z = 0.7;
-      leaf.add(st);
-    }
-  }
+  furniture(leaf, 'door_leaf', { scale: [leafW / 1.10, leafH / 2.40, leafT / 0.044] });
   // Brass knob and rose above the lock.
   const knobY = 1.19, knobX = 0.365;
   addDisc(leaf, 0.034, 0.010, [knobX, knobY, -0.055], m.antiqueBrass, 24);
@@ -207,9 +191,6 @@ export function buildDoor(m, x = DOOR.x) {
   stem.position.set(knobX, knobY, -0.078);
   leaf.add(stem);
   addBlob(leaf, 0.029, [1, 1, 0.9], [knobX, knobY, -0.106], m.antiqueBrass);
-  // Hinges: three brass straps on the hinge edge.
-  for (const hy of [0.3, 1.14, 1.98]) addBox(leaf, 0.11, 0.07, 0.008, [-leafW / 2 + 0.06, hy, -leafT / 2 - 0.004], m.antiqueBrass);
-
   const lock = buildLockPlate(m);
   lock.position.set(knobX, 0.98, -0.050);
   swing.add(lock);

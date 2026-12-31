@@ -1094,6 +1094,28 @@ const sections = {
       await page.keyboard.press('Escape');
       await page.step(10, 30, true);
     }
+    // On foot the game puts the camera back at the player's eye every frame; the close look must still glide in and hold still.
+    const hare = await centre('Bronze hare');
+    const spot = await page.evaluate((c) => {
+      const M = window.__MANOR__; M.setRenderEnabled(false);
+      M.setCamera(c[0] + 1.0, 1.62, c[2] - 1.0, ...c, 60); window.__step(3, 16);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w' })); window.__step(1, 16);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w' })); window.__step(30, 16);
+      return { at: M.project(...c), posed: M.getPlayer().posed };
+    }, hare);
+    await page.mouse.move(...spot.at); await page.evaluate(() => window.__step(6, 16)); await page.mouse.click(...spot.at);
+    const still = await page.evaluate(() => {
+      const M = window.__MANOR__, path = []; window.__step(1, 16);
+      const mode = M.examineAudit().mode;
+      for (let i = 0; i < 90; i++) { window.__step(1, i % 2 ? 33 : 16); path.push(M.sharedUniforms.uCameraPos.value.toArray()); }
+      const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), end = path.at(-1);
+      let back = 0, late = 0;
+      for (let i = 1; i < 90; i++) { if (d(path[i], end) > d(path[i - 1], end) + 1e-4) back++; if (i > 60) late = Math.max(late, d(path[i], path[i - 1])); }
+      M.setRenderEnabled(true);
+      return { mode, moved: +d(path[0], end).toFixed(3), back, lateMm: +(late * 1000).toFixed(2) };
+    });
+    check('close look glides in and holds still on foot', !spot.posed && still.mode === 'closeup' && still.moved > 0.05 && still.back === 0 && still.lateMm < 1, { ...still, posed: spot.posed });
+    await page.keyboard.press('Escape');
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },

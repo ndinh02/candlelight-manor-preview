@@ -467,6 +467,131 @@
         0.8
       ],
       "notes": "Botanical Kentia palm frond surface with fine parallel leaf veins."
+    },
+    "antique_mahogany": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/antique_mahogany.jpg",
+      "normal": "textures/normal/antique_mahogany_normal.png",
+      "roughness": "textures/roughness/antique_mahogany_roughness.png",
+      "ao": "textures/ao/antique_mahogany_ao.png",
+      "roughness_range": [
+        0.21,
+        0.58
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        1.0,
+        1.0
+      ],
+      "notes": "Old waxed mahogany, grain upright. Polish wears through to dull wax."
+    },
+    "antique_oak": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/antique_oak.jpg",
+      "normal": "textures/normal/antique_oak_normal.png",
+      "roughness": "textures/roughness/antique_oak_roughness.png",
+      "ao": "textures/ao/antique_oak_ao.png",
+      "roughness_range": [
+        0.34,
+        0.78
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        1.2,
+        1.2
+      ],
+      "notes": "Quarter-sawn oak, smoke-dark, waxed where hands go. Grain upright."
+    },
+    "antique_hide": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/antique_hide.jpg",
+      "normal": "textures/normal/antique_hide_normal.png",
+      "roughness": "textures/roughness/antique_hide_roughness.png",
+      "ao": "textures/ao/antique_hide_ao.png",
+      "roughness_range": [
+        0.31,
+        0.61
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        0.8,
+        0.8
+      ],
+      "notes": "Old oxblood hide, no buttons; rubbed patches shine, creases are dull."
+    },
+    "desk_hide": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/desk_hide.jpg",
+      "normal": "textures/normal/desk_hide_normal.png",
+      "roughness": "textures/roughness/desk_hide_roughness.png",
+      "ao": "textures/ao/desk_hide_ao.png",
+      "roughness_range": [
+        0.31,
+        0.61
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        0.9,
+        0.9
+      ],
+      "notes": "Green desk leather, scuffed."
+    },
+    "carved_stone": {
+      "albedo_source_size": [
+        1024,
+        1024
+      ],
+      "pbr_map_size": [
+        1024,
+        1024
+      ],
+      "albedo": "textures/albedo/carved_stone.jpg",
+      "normal": "textures/normal/carved_stone_normal.png",
+      "roughness": "textures/roughness/carved_stone_roughness.png",
+      "ao": "textures/ao/carved_stone_ao.png",
+      "roughness_range": [
+        0.72,
+        0.91
+      ],
+      "metallic": 0.0,
+      "ior": 1.5,
+      "tile_meters": [
+        0.9,
+        0.9
+      ],
+      "notes": "Limestone without joints, for anything carved from one block."
     }
   }
 }

@@ -34,3 +34,7 @@ All third-party scans below were fetched offline via `threejs-skills/threejs-pho
 ## Hands (`models/viewmodel/fp_hand_rig.glb`, `fp_hand_left.glb`)
 
 Own work: built by `tools/blender_build_fp_hands.py` with `blender_fp_glove.py` and `blender_fp_sleeve.py` from this game's own design sheet. Grips were found with `tools/solve_grip.mjs`. No outside models, pictures or recordings.
+
+## Antique furniture (`models/props/`: chairs, armchairs, desk, tables, clock, bookcase, settle, doors, casing, bronze hare)
+
+Own work: modelled and aged by the scripts in `tools/props/` (one per piece, on `prop_kit.py`) from this game's own turnaround sheets (`sheets/03`, `04`, `05`, `12`, `13`, `14`). The sheets 12 to 14 and the six tileable pictures in `sheets/pbr_sources/antique/` were made with an image generator (Gemini). They also feed `antique_mahogany`, `antique_oak`, `antique_hide` and `desk_hide` in `textures/`, through `tools/make_antique_surfaces.py`; `carved_stone` is made by that script alone. No outside models or photographs.

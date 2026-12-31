@@ -64,9 +64,10 @@ Look closely, read what was left behind, and carry a light. Three weapons can be
 
 - **Light:** four-bounce global illumination, baked by a C++20 tool, for all nine rooms. Doorways let light from one room into the next.
 - **Materials:** custom GLSL for wax that light passes through, gilded metal, refracting crystal and fire.
+- **Furniture:** doors, chairs, tables, shelves and clocks modelled for this house from turnaround sheets, with worn edges and wax in the hollows baked in.
 - **Characters:** mocap walking, planted feet, a simulated coat, and candles that light whoever wears them.
 - **Sound:** 3D audio with a different echo in each room. Enemies hear you through walls and doors.
-- **Size:** the whole built game is 43 MB.
+- **Size:** the whole built game is 53 MB.
 
 The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, hands and grips, review and blind tests.
 
@@ -138,10 +139,10 @@ The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 
 ## Tests
 
-196 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
+197 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
 
 ## Credits
 
 - Walking, running and standing motion: [The 100STYLE Dataset - Ian Mason](https://zenodo.org/records/8127870), CC BY 4.0.
-- Furniture and surface scans: [Poly Haven](https://polyhaven.com), CC0.
+- Vases, books, candleholders, a commode and surface scans: [Poly Haven](https://polyhaven.com), CC0.
 - Every asset and its source: [PROVENANCE.md](candlelight_test_01/assets/PROVENANCE.md).

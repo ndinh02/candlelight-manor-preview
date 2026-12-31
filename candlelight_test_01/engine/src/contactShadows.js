@@ -26,18 +26,19 @@ export function buildContactShadows(material) {
     entries.push({ x, y, z, sx, sz, rotY, opacity, shape });
   };
 
-  // Exact world foot coordinate for makeCabrioleLeg(h, r) whose foot ends at local (0.018, 0, 0.018)
-  const pushCabrioleFeet = (parentX, parentZ, parentRotY, legs, size = 0.14, opacity = 0.88, zone = 'C') => {
-    for (const [cx, cz, legRotY] of legs) {
-      const [fx, fz] = rotateXZ(0.018, 0.018, legRotY);
-      const [wxOff, wzOff] = rotateXZ(cx + fx, cz + fz, parentRotY);
-      const wx = parentX + wxOff;
-      const wz = parentZ + wzOff;
-      const y = zone === 'B'
-        ? (onZoneBRug(wx, wz) ? 0.011 : 0.004)
-        : (onZoneCRug(wx, wz) ? 0.012 : 0.004);
-      pushBlob(wx, y, wz, size, size, parentRotY, opacity, 0.0);
-    }
+  // Where the feet of each piece from tools/props stand: [x, z] in the piece, front along +z
+  const FEET = {
+    side_chair: [[-0.205, 0.205], [0.205, 0.205], [-0.205, -0.267], [0.205, -0.267]],
+    tufted_armchair: [[-0.281, 0.298], [0.281, 0.298], [-0.25, -0.32], [0.25, -0.32]],
+    damask_armchair: [[-0.281, 0.293], [0.281, 0.293], [-0.227, -0.33], [0.227, -0.33]],
+    tea_table: [[-0.184, -0.218], [0.184, 0.218], [-0.218, 0.184], [0.218, -0.184]],
+    console_table: [[-0.6, -0.15], [0.6, -0.15], [-0.6, 0.148], [0.6, 0.148]],
+  };
+  /** A dark spot under each foot and a wide faint one under the whole piece. */
+  const pushPiece = (key, x, z, rotY, size, under) => {
+    const at = (px, pz, up) => (onZoneBRug(px, pz) || onZoneCRug(px, pz) ? 0.011 + up : 0.004 + up);
+    for (const [fx, fz] of FEET[key]) { const [dx, dz] = rotateXZ(fx, fz, rotY); pushBlob(x + dx, at(x + dx, z + dz, 0.001), z + dz, size, size, rotY, 0.88, 0.0); }
+    pushBlob(x, at(x, z, 0), z, ...under, rotY, 0.54, 0.0);
   };
 
   // ===========================================================================
@@ -54,9 +55,15 @@ export function buildContactShadows(material) {
       pushBlob(xW - side * 0.18, 0.004, pz, 0.46, 0.78, 0, 0.62, 1.0);
     }
 
+    for (const cz of [-5.15, -6.70]) pushPiece('console_table', xW - side * 0.27, cz, -side * Math.PI / 2, 0.10, [1.34, 0.50]);
+
     // 2 Boarded hearth jamb floor seams
     pushBlob(xW - side * 0.16, 0.004, -2.50, 0.42, 1.88, 0, 0.64, 1.0);
   }
+
+  pushPiece('damask_armchair', 2.88, -0.82, -Math.PI * 0.72, 0.12, [0.80, 0.82]);
+  pushPiece('damask_armchair', -2.88, -10.82, Math.PI * 0.25, 0.12, [0.80, 0.82]);
+  pushBlob(3.14, 0.005, -11.02, 0.66, 0.44, -0.35, 0.78, 1.0); // longcase clock
 
   // ===========================================================================
   // ZONE B — Dark Mahogany Library Study
@@ -66,13 +73,9 @@ export function buildContactShadows(material) {
   pushBlob(7.61, 0.011, -8.25, 0.64, 1.06, 0, 0.88, 1.0);
   pushBlob(6.95, 0.010, -8.25, 2.08, 1.18, 0, 0.56, 1.0);
 
-  // Carved damask study armchair (center [7.27, 0, -9.07], rotY = -0.24)
-  pushCabrioleFeet(
-    7.27, -9.07, -0.24,
-    [[-0.27, -0.25, -2.3], [0.27, -0.25, 2.3], [-0.27, 0.25, -0.8], [0.27, 0.25, 0.8]],
-    0.14, 0.88, 'B'
-  );
-  pushBlob(7.27, 0.011, -9.07, 0.80, 0.76, -0.24, 0.50, 0.0);
+  // The desk's high-back chair (center [7.27, 0, -9.07], rotY = -0.24)
+  pushPiece('side_chair', 7.27, -9.07, -0.24, 0.11, [0.66, 0.66]);
+  pushPiece('damask_armchair', 4.62, -10.30, 0.85, 0.12, [0.80, 0.82]);
 
   // Desk tabletop props (green leather blotter top Y = 0.786)
   pushBlob(6.33, 0.788, -8.07, 0.30, 0.24, 0.18, 0.80, 1.0);  // left book stack
@@ -93,12 +96,9 @@ export function buildContactShadows(material) {
   // ZONE C — Walnut-Paneled Parlor Alcove
   // ===========================================================================
   // Tufted oxblood leather armchair (center [6.65, 0, -1.18], rotY = Math.PI + 0.06)
-  pushCabrioleFeet(
-    6.65, -1.18, Math.PI + 0.06,
-    [[-0.30, -0.27, -2.3], [0.30, -0.27, 2.3], [-0.30, 0.27, -0.8], [0.30, 0.27, 0.8]],
-    0.15, 0.90, 'C'
-  );
-  pushBlob(6.65, 0.012, -1.18, 0.90, 0.86, Math.PI + 0.06, 0.58, 0.0);
+  pushPiece('tufted_armchair', 6.65, -1.18, Math.PI + 0.06, 0.14, [0.90, 0.86]);
+  pushPiece('damask_armchair', 8.48, -4.55, -0.65, 0.12, [0.80, 0.82]);
+  pushPiece('console_table', 4.32, -2.55, Math.PI / 2, 0.10, [1.40, 0.50]);
 
   // Fluted limestone pedestal & palm urn kiss/overlap round rug edge (rug Y=0.009) -> seat at Y=0.0115
   pushBlob(5.42, 0.0115, -1.08, 0.64, 0.64, 0, 0.90, 1.0);
@@ -108,19 +108,13 @@ export function buildContactShadows(material) {
   pushBlob(8.16, 0.0115, -1.08, 0.62, 0.62, 0, 0.92, 0.0);
 
   // Right tea table (center [7.42, 0, -1.92]) + tabletop tea service (top Y=0.667)
-  const tableLegs = [0, 1, 2, 3].map((k) => {
-    const a = (k / 4) * Math.PI * 2 + 0.4;
-    return [Math.cos(a) * 0.20, Math.sin(a) * 0.20, a];
-  });
-  pushCabrioleFeet(7.42, -1.92, 0, tableLegs, 0.13, 0.88, 'C');
-  pushBlob(7.42, 0.012, -1.92, 0.68, 0.68, 0, 0.52, 0.0);
+  pushPiece('tea_table', 7.42, -1.92, 0.4, 0.11, [0.68, 0.68]);
   pushBlob(7.35, 0.669, -1.96, 0.15, 0.15, 0, 0.82, 0.0); // porcelain teapot
   pushBlob(7.51, 0.669, -1.87, 0.14, 0.14, 0, 0.82, 0.0); // teacup saucer 1
   pushBlob(7.44, 0.669, -1.79, 0.14, 0.14, 0, 0.82, 0.0); // teacup saucer 2
 
   // Left side table (center [5.25, 0, -1.85]) + tabletop brass candle holder (top Y=0.667)
-  pushCabrioleFeet(5.25, -1.85, 0, tableLegs, 0.13, 0.88, 'C');
-  pushBlob(5.25, 0.012, -1.85, 0.68, 0.68, 0, 0.52, 0.0);
+  pushPiece('tea_table', 5.25, -1.85, 0.4, 0.11, [0.68, 0.68]);
   pushBlob(5.25, 0.669, -1.85, 0.14, 0.14, 0, 0.85, 0.0); // brass candlestick base
 
   // ===========================================================================
@@ -175,11 +169,11 @@ export function buildContactShadows(material) {
 
   // Zone I — Horologist's Reliquary (y = 0.005 clears inlaid brass rings at 0.0035)
   pushBlob(7.05, 0.005, -15.04, 1.06, 1.06, 0, 0.86, 0.0);           // altar pedestal
-  pushBlob(5.05, 0.005, -18.26, 0.68, 0.44, 0, 0.78, 1.0);           // longcase clock 1
-  pushBlob(6.20, 0.005, -18.26, 0.74, 0.48, 0, 0.78, 1.0);           // longcase clock 2
+  pushBlob(5.05, 0.005, -18.32, 0.66, 0.44, 0, 0.78, 1.0);           // longcase clock 1
+  pushBlob(6.20, 0.005, -18.32, 0.74, 0.50, 0, 0.78, 1.0);           // longcase clock 2
   pushBlob(4.22, 0.005, -12.75, 0.64, 0.42, Math.PI / 2, 0.78, 1.0); // longcase clock 3
   pushBlob(5.75, 0.005, -11.82, 0.70, 0.46, Math.PI, 0.78, 1.0);     // longcase clock 4
-  pushBlob(6.95, 0.005, -11.82, 0.62, 0.40, Math.PI, 0.76, 1.0);     // longcase clock 5
+  pushBlob(6.72, 0.005, -11.73, 0.62, 0.40, Math.PI, 0.76, 1.0);     // longcase clock 5
   pushBlob(9.67, 0.005, -14.60, 0.48, 4.16, 0, 0.72, 1.0);           // clock shelves
   pushBlob(8.78, 0.005, -17.55, 0.58, 0.52, -0.75, 0.78, 1.0);       // lectern
   pushBlob(9.34, 0.005, -17.77, 0.46, 0.46, 0, 0.82, 0.0);           // ledger lamp base

@@ -36,6 +36,7 @@ import { createPuzzle, loadProgress } from './puzzle.js';
 import { makeRevealTexture } from './portraitMask.js';
 import { updatePortraitClue, portraitClueState, revealAmount } from './portraitClue.js';
 import { createAssetLoaders, hasModel } from './loaders.js';
+import { loadFurniture } from './furniture.js';
 import { createNav } from './nav.js';
 import { ARCHETYPES } from './ai/archetypes.js';
 import { createEnemies } from './ai/enemyManager.js';
@@ -90,16 +91,7 @@ const PROP_GLB_OVERRIDES = {
 
 // Verified Poly Haven CC0 photogrammetry antiques (cached once per URL, cloned per bay with exact grounding & height fit).
 const ANTIQUE_GLB_SWAPS = {
-  PH_Console_Hall_L_1: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
-  PH_Console_Hall_L_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
-  PH_Console_Hall_R_1: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
-  PH_Console_Hall_R_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
-  PH_Console_Parlor: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
   PH_Commode_Hall_SW: { url: './assets/models/props/ph_gothic_commode.glb', targetHeight: 0.90 },
-  PH_Armchair_Hall_NE: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
-  PH_Armchair_Hall_NW: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
-  PH_Armchair_Study: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.00 },
-  PH_Armchair_Parlor: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
   PH_Candleholders_Hall_L_1: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
   PH_Candleholders_Hall_R_1: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
   PH_Candleholders_Hall_L_2: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
@@ -111,6 +103,8 @@ const ANTIQUE_GLB_SWAPS = {
   PH_Vase_Hall_L_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Hall_R_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Parlor: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.46 },
+  PH_Books_Hall_L_1: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.20 },
+  PH_Books_Hall_R_2: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.20 },
   PH_Books_Parlor: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.22 },
 };
 
@@ -328,7 +322,12 @@ async function init() {
   const texBrass = loadTex('patinated_antique_brass', { height: true });
   const texPortrait = loadTex('parlor_oil_portrait', { repeat: false });
   const texLimestone = loadTex('carved_limestone_ashlar');
-  const texLeather = loadTex('tufted_oxblood_leather');
+  // Made by tools/make_antique_surfaces.py. Their roughness pictures vary by themselves, so `roughScale` stays near 1.
+  const texMahogany = loadTex('antique_mahogany');
+  const texOak = loadTex('antique_oak');
+  const texLeather = loadTex('antique_hide');
+  const texGreenHide = loadTex('desk_hide');
+  const texCarved = loadTex('carved_stone');
   const texVelvet = loadTex('champagne_velvet_fabric');
   const texBronze = loadTex('patinated_dark_bronze', { height: true });
   const texDamask = loadTex('vintage_damask_green');
@@ -531,28 +530,28 @@ async function init() {
       roughScale: 0.85,
       tint: 0x7a6550,
     }),
-    // The planks' roughness picture is nearly flat at 0.10, so these multipliers are what makes the wood dull.
     darkWood: createManorSurfaceMaterial(sharedUniforms, {
-      ...texHardwood,
-      normalStrength: 0.95,
-      roughScale: 4.4,
-      tint: 0x352014,
+      ...texMahogany,
+      normalStrength: 0.6,
+      roughScale: 1.1,
+      tint: 0x94b0a0,
+      uvScale: [2, 2],
     }),
     darkVoid: new THREE.MeshBasicMaterial({ color: 0x050403 }), // unlit: under a lamp a lit black came out pale grey
     rubbleChunk: createManorSurfaceMaterial(sharedUniforms, {
       ...texRubble,
       normalStrength: 1.5,
       roughScale: 1.0,
-      tint: 0x8a7a66,
+      tint: 0x6a594a,
     }),
     // Zone B & Zone C Dedicated PBR Materials (distinct colors, textures, and surface responses)
     walnutBoiserie: createManorSurfaceMaterial(sharedUniforms, {
       ...texWalnut,
-      normalStrength: 0.7,
-      roughScale: 1.15,
+      normalStrength: 1.25,
+      roughScale: 0.80,
       clearcoat: 0.12,
       clearcoatRoughness: 0.45,
-      tint: 0x68422a,
+      tint: 0x74492e,
     }),
     sageDamask: createManorSurfaceMaterial(sharedUniforms, {
       ...texDamask,
@@ -564,7 +563,7 @@ async function init() {
     hardwoodFloor: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
       normalStrength: 1.15,
-      roughScale: 3.2,
+      roughScale: 2.4,
       tint: 0x6e492e,
     }),
     bookSpines: createManorSurfaceMaterial(sharedUniforms, {
@@ -596,16 +595,16 @@ async function init() {
       tint: 0xdcccb6,
     }),
     greenLeather: createManorSurfaceMaterial(sharedUniforms, {
-      ...texLeather,
-      normalStrength: 0.25,
-      roughScale: 0.45,
-      tint: 0x264b30,
+      ...texGreenHide,
+      normalStrength: 0.8,
+      roughScale: 1.0,
+      tint: 0xb8b8a8,
     }),
     oxbloodLeather: createManorSurfaceMaterial(sharedUniforms, {
       ...texLeather,
-      normalStrength: 0.65,
-      roughScale: 0.36,
-      tint: 0x8c4234,
+      normalStrength: 0.9,
+      roughScale: 0.95,
+      tint: 0xd0b8b0,
     }),
     damaskFabric: createManorSurfaceMaterial(sharedUniforms, {
       ...texDamask,
@@ -647,10 +646,9 @@ async function init() {
     slabFloor: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.5, roughScale: 1.0, tint: 0x6d5f4e }),
     cloisterStone: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.4, roughScale: 1.0, tint: 0x8a7a66 }),
     limewash: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x9c8b71 }),
-    agedOak: createManorSurfaceMaterial(sharedUniforms, { ...texHardwood, normalStrength: 0.7, roughScale: 5.6, tint: 0x5b4330 }),
-    canvasBack: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.0, roughScale: 1.0, tint: 0x4a3b29 }),
-    carvedStone: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 0.95, tint: 0xb5a890 }), // one piece: carvedLimestone has the joints of a wall
-    deskBaize: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.6, roughScale: 0.85, tint: 0x1f3a28 }),
+    agedOak: createManorSurfaceMaterial(sharedUniforms, { ...texOak, normalStrength: 0.8, roughScale: 1.0, tint: 0xf0d8bc, uvScale: [1.7, 1.7] }),
+    canvasBack: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.0, roughScale: 1.0, tint: 0x7a674e }),
+    carvedStone: createManorSurfaceMaterial(sharedUniforms, { ...texCarved, normalStrength: 1.2, roughScale: 1.0, tint: 0xd8ccb8, uvScale: [1.6, 1.6] }), // one piece: carvedLimestone has the joints of a wall
     dustSheet: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.7, roughScale: 1.0, sheen: 0.2, tint: 0xa79b88, doubleSided: true }),
     plasterCast: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.5, roughScale: 1.0, tint: 0xcfc4b2 }),
     plasterInner: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 1.0, tint: 0xa89a84 }),
@@ -663,7 +661,7 @@ async function init() {
     paleSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.62, tint: 0x857762 }),
     basaltSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.55, tint: 0x24221f }),
     wetBasalt: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.2, roughScale: 0.55, tint: 0x2b2c2d, clearcoat: 0.9, clearcoatRoughness: 0.10 }),
-    terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x5e3524 }),
+    terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x70402b }),
     deadVine: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 1.0, tint: 0x3b3226 }),
     leadGrey: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.55, tint: 0x4d4c4b }),
     dirtyGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x4a4e50, metalness: 0.85, roughness: 0.22 }), sharedUniforms), // the old mirrors
@@ -678,7 +676,7 @@ async function init() {
     confessionB: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#d2c3a4', drawConfessionB), normalStrength: 0.15, roughScale: 0.95 }),
     nightSky: createNightSkyMaterial(sharedUniforms),
     moonSky: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.76, 1.0).multiplyScalar(0.55) }),
-    doorBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x3a2a1a, metalness: 1, roughness: 0.55 }), sharedUniforms),
+    doorBronze: createManorSurfaceMaterial(sharedUniforms, { ...texBronze, metallic: 1, normalStrength: 1.2, roughScale: 1.0, tint: 0xb8a48c }), // on a moving leaf, so not the house's own bronze, which stays put
     antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
     darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBronze, false),
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
@@ -715,6 +713,8 @@ async function init() {
   for (const [name, mat] of Object.entries(materials)) mat.name ||= name; // how physics tells wood from stone
   materials.nightSky.uniforms.uSkyMoonDir.value.set(...spec.zone_h_lights.moon_glass.dir).normalize();
   materials.refractCrystal.uniforms.uResolution.value.set(rtW, rtH);
+
+  await loadFurniture(assets, sharedUniforms);
 
   // =========================================================================
   // BUILD SCENES (Opaque, Flames, Transparent Crystals, Dust Motes)
@@ -1601,10 +1601,6 @@ async function init() {
   await Promise.all(phUrls.map(async (url) => {
     const asset = await assets.loadGLB(url, { sharedUniforms });
     if (!asset) return;
-    if (url.endsWith('ph_armchair.glb')) { // its cream cloth outshone the room (not on a copy: a copied material loses the house's light)
-      const cloth = new Set(); asset.scene.traverse((o) => o.isMesh && cloth.add(o.material));
-      for (const m of cloth) m.color.multiplyScalar(0.45);
-    }
     asset.scene.updateMatrixWorld(true);
     const aBox = new THREE.Box3().setFromObject(asset.scene);
     const aCtr = aBox.getCenter(new THREE.Vector3());

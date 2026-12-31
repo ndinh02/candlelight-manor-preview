@@ -31,39 +31,6 @@ function tube(parent, pts, r, mat, seg = 14, sides = 8) {
   return m;
 }
 
-/** Carved cabriole-leg console table with limestone slab top and brass mounts. */
-export function buildConsoleTable(m, { w = 1.24, d = 0.44, h = 0.82 } = {}) {
-  const g = new THREE.Group();
-  // Molded marble/limestone slab top
-  box(g, w, 0.036, d, [0, h - 0.018, 0], m.carvedStone);
-  box(g, w + 0.025, 0.018, d + 0.025, [0, h - 0.044, 0], m.carvedStone);
-  // Carved walnut apron with central brass escutcheon
-  box(g, w - 0.08, 0.095, d - 0.08, [0, h - 0.098, 0], m.agedOak);
-  const esc = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), m.ormoluGold);
-  esc.scale.set(1.8, 0.85, 0.45);
-  esc.position.set(0, h - 0.098, (d - 0.08) * 0.5 + 0.008);
-  g.add(esc);
-  // Four graceful curved cabriole legs + lower stretcher rail
-  const lx = w * 0.5 - 0.11, lz = d * 0.5 - 0.08;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      tube(g, [
-        [sx * lx, h - 0.09, sz * lz],
-        [sx * (lx + 0.028), h * 0.62, sz * (lz + 0.022)],
-        [sx * (lx - 0.012), h * 0.28, sz * (lz - 0.008)],
-        [sx * lx, 0.025, sz * lz],
-      ], 0.022, m.darkWood, 10, 7);
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), m.antiqueBrass);
-      foot.scale.set(1, 0.72, 1.15);
-      foot.position.set(sx * lx, 0.018, sz * lz);
-      g.add(foot);
-    }
-  }
-  tube(g, [[-lx, 0.22, 0], [-lx * 0.35, 0.20, 0.03], [0, 0.25, 0], [lx * 0.35, 0.20, 0.03], [lx, 0.22, 0]], 0.015, m.darkWood, 12, 6);
-  for (const sx of [-1, 1]) tube(g, [[sx * lx, 0.22, -lz], [sx * lx, 0.22, lz]], 0.013, m.darkWood, 4, 6);
-  return g;
-}
-
 /** Baroque domed mantel bracket clock with ormolu feet, dialFace, and urn finial. */
 export function buildMantelClock(m) {
   const g = new THREE.Group();
@@ -194,19 +161,6 @@ export function buildBookStack(m, count = 4) {
   return g;
 }
 
-/** Brass salver tray with cut-crystal decanter and two stemmed goblets. */
-export function buildDecanterTray(m) {
-  const g = new THREE.Group();
-  lathe(g, [[0.145, 0], [0.165, 0.012], [0.158, 0.016], [0.142, 0.005], [0, 0.005]], [0, 0, 0], m.antiqueBrass, 18);
-  // Crystal decanter
-  lathe(g, [[0.044, 0], [0.052, 0.03], [0.054, 0.085], [0.022, 0.135], [0.019, 0.185], [0.028, 0.198], [0.016, 0.215], [0.022, 0.238], [0, 0.246]], [-0.035, 0.005, -0.02], m.cutCrystal, 12);
-  // Two goblets
-  for (const [gx, gz] of [[0.068, 0.032], [0.032, -0.068]]) {
-    lathe(g, [[0.024, 0], [0.006, 0.012], [0.005, 0.052], [0.022, 0.072], [0.026, 0.106], [0.022, 0.106]], [gx, 0.005, gz], m.cutCrystal, 10);
-  }
-  return g;
-}
-
 /** Wrought-iron fireplace tool stand + log cradle filled with aged split oak firewood. */
 export function buildHearthTools(m, { withLogs = true } = {}) {
   const g = new THREE.Group();
@@ -242,74 +196,6 @@ export function buildHearthTools(m, { withLogs = true } = {}) {
     }
     g.add(cg);
   }
-  return g;
-}
-
-/** High-back 18th-century carved walnut & velvet/damask side chair. */
-export function buildHighBackChair(m, upholsteryMat = null) {
-  const g = new THREE.Group();
-  const cloth = upholsteryMat ?? m.velvetDrape ?? m.damaskFabric;
-  // Curved cabriole legs
-  for (const sx of [-0.21, 0.21]) {
-    for (const sz of [-0.20, 0.20]) {
-      tube(g, [[sx, 0.44, sz], [sx * 1.06, 0.28, sz * 1.06], [sx * 0.96, 0.12, sz * 0.98], [sx, 0, sz]], 0.020, m.darkWood, 8, 6);
-    }
-  }
-  box(g, 0.46, 0.055, 0.45, [0, 0.445, 0], m.agedOak);
-  const seat = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8), cloth);
-  seat.scale.set(1.0, 0.24, 0.98);
-  seat.position.set(0, 0.485, 0.01);
-  g.add(seat);
-  // Tall carved backrest stiles + upholstered medallion pad
-  for (const sx of [-0.21, 0.21]) {
-    tube(g, [[sx, 0.46, -0.20], [sx, 0.85, -0.23], [sx * 0.94, 1.16, -0.26]], 0.019, m.darkWood, 8, 6);
-  }
-  tube(g, [[-0.20, 1.16, -0.26], [0, 1.24, -0.26], [0.20, 1.16, -0.26]], 0.020, m.darkWood, 8, 6);
-  const backPad = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 8), cloth);
-  backPad.scale.set(0.92, 1.38, 0.18);
-  backPad.position.set(0, 0.88, -0.24);
-  backPad.rotation.x = -0.08;
-  g.add(backPad);
-  return g;
-}
-
-/** 2.24 m mahogany grandfather longcase clock with broken-arch pediment & brass pendulum. */
-export function buildLongcaseClock(m) {
-  const g = new THREE.Group();
-  box(g, 0.50, 0.10, 0.34, [0, 0.05, 0], m.darkWood);
-  box(g, 0.46, 0.56, 0.30, [0, 0.38, 0], m.agedOak);
-  box(g, 0.48, 0.04, 0.32, [0, 0.68, 0], m.darkWood);
-  // Waist trunk with recessed glass window showing brass pendulum
-  box(g, 0.36, 0.96, 0.26, [0, 1.18, 0], m.agedOak);
-  box(g, 0.20, 0.62, 0.018, [0, 1.18, 0.128], m.darkVoid);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.48, 6), m.antiqueBrass);
-  rod.position.set(0, 1.22, 0.132);
-  g.add(rod);
-  const bob = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.014, 14), m.ormoluGold);
-  bob.rotation.x = Math.PI / 2;
-  bob.position.set(0.012, 0.98, 0.134);
-  g.add(bob);
-  // Clock hood + dial + broken-arch pediment
-  box(g, 0.46, 0.46, 0.32, [0, 1.89, 0], m.agedOak);
-  box(g, 0.50, 0.04, 0.35, [0, 1.66, 0], m.darkWood);
-  for (const sx of [-0.20, 0.20]) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.022, 0.44, 10), m.darkWood);
-    col.position.set(sx, 1.89, 0.145);
-    g.add(col);
-  }
-  const dial = new THREE.Mesh(new THREE.CircleGeometry(0.145, 22), m.dialFace ?? m.parchment);
-  dial.position.set(0, 1.90, 0.163);
-  g.add(dial);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.010, 8, 24), m.ormoluGold);
-  ring.position.set(0, 1.90, 0.162);
-  g.add(ring);
-  box(g, 0.006, 0.075, 0.004, [-0.010, 1.930, 0.168], m.wroughtIron, 0, 0, 0.22);
-  box(g, 0.005, 0.105, 0.004, [-0.028, 1.915, 0.170], m.wroughtIron, 0, 0, 1.32);
-  // Swan-neck pediment
-  for (const sx of [-1, 1]) {
-    tube(g, [[sx * 0.24, 2.12, 0.12], [sx * 0.15, 2.24, 0.12], [sx * 0.05, 2.18, 0.12]], 0.022, m.darkWood, 8, 6);
-  }
-  lathe(g, [[0, 0], [0.024, 0.015], [0.014, 0.04], [0.028, 0.07], [0, 0.11]], [0, 2.14, 0.12], m.ormoluGold, 10);
   return g;
 }
 

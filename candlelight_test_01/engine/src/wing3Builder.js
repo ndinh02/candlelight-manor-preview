@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ball, beveledBox, box, chamferedFrameGeo, cyl, flame, flat, group, lathe, upright, wall } from './wing2Builder.js';
 import { batchStatic } from './batch.js';
+import { furniture } from './furniture.js';
 import { buildKentiaPalm } from './studyParlorBuilder.js';
 import {
   buildAntiqueUrn, buildArmillarySphere, buildTerracottaPot,
-  buildConsoleTable, buildCandelabra, buildBookStack,
+  buildCandelabra, buildBookStack,
 } from './antiqueDressing.js';
 
 /**
@@ -138,9 +139,7 @@ function hallDoors(m, portal) {
   const door = doubleDoor(m, portal, {
     way: 1, name: 'HallDoors', hallSide: -1,
     face(l, w, h) {
-      upright(box(l, 0.09, h, w, [-0.03, h / 2, w / 2], m.agedOak, null, 0.45));
-      for (const y of [0.65, 1.65, 2.65]) for (const s of [-1, 1]) upright(box(l, 0.03, 0.72, w - 0.24, [-0.03 + s * 0.055, y, w / 2], m.agedOak, null, 0.5));
-      for (const y of [0.16, 1.16, 2.16, 3.05]) box(l, 0.012, 0.06, w * 0.86, [0.02, y, w * 0.43], m.wroughtIron);
+      furniture(l, 'hall_leaf', { pos: [-0.03, 0, w / 2], rotY: -PI / 2, scale: [w / 0.89, h / 3.20, 0.09 / 0.07] });
       box(l, 0.05, 0.05, 0.07, [0.045, 1.32, w - 0.18], m.wroughtIron);
       box(l, 0.012, 0.16, 0.07, [0.074, 1.33, w - 0.18], m.wroughtIron);
     },
@@ -632,20 +631,6 @@ function buildConservatory(g, fg, room, doors, spec, m, make) {
 // =====================================================================================================================
 export const PEDESTAL = [7.05, 1.02, -15.04];
 
-function longcase(g, x, z, ry, m, { s = 1, hands = [11, 47], pend = 0 } = {}) {
-  const c = group(g, 'LongcaseClock', [x, 0, z], ry); c.scale.setScalar(s);
-  beveledBox(c, 0.50, 0.42, 0.28, [0, 0.21, 0], m.agedOak, null, 0.008);
-  beveledBox(c, 0.36, 1.05, 0.22, [0, 0.94, -0.02], m.agedOak, null, 0.006);
-  beveledBox(c, 0.48, 0.50, 0.27, [0, 1.71, 0], m.agedOak, null, 0.008);
-  for (const [w, y] of [[0.56, 0.03], [0.47, 0.44], [0.47, 1.45], [0.58, 1.98]]) beveledBox(c, w, 0.055, 0.33, [0, y, 0], m.darkWood, null, 0.010);
-  cyl(c, 0.20, 0.20, 0.26, [0, 1.98, 0], m.darkWood, [PI / 2, 0, 0], 24);
-  lathe(c, [[0, 0], [0.032, 0], [0.020, 0.025], [0.034, 0.055], [0.022, 0.09], [0, 0.11]], [0, 2.18, 0], m.antiqueBrass, 14);
-  const f = new THREE.Mesh(new THREE.CircleGeometry(0.18, 32), m.dialFace); f.position.set(0, 1.71, 0.137); c.add(f); torus(c, 0.185, 0.010, [0, 1.71, 0.137], m.antiqueBrass, [0, 0, 0], 32, 6);
-  const [hh, mm] = hands; for (const [a, l, w] of [[-(hh + mm / 60) * PI / 6, 0.10, 0.010], [-mm * PI / 30, 0.15, 0.006]]) box(c, w, l, 0.004, [-Math.sin(a) * l / 2, 1.71 + Math.cos(a) * l / 2, 0.143], m.darkVoid, [0, 0, a]);
-  box(c, 0.24, 0.86, 0.01, [0, 0.95, 0.092], m.darkVoid); cyl(c, 0.004, 0.004, 0.62, [Math.sin(pend) * 0.31, 1.03, 0.10], m.antiqueBrass, [0, 0, pend], 6); cyl(c, 0.062, 0.062, 0.012, [Math.sin(pend) * 0.62, 1.34 - Math.cos(pend) * 0.62, 0.104], m.antiqueBrass, [PI / 2, 0, 0], 24);
-  return c;
-}
-
 function buildReliquary(g, fg, room, doors, spec, m) {
   const [x0, , z0] = room.min, [x1, h, z1] = room.max, [cx, py, cz] = PEDESTAL;
   flat(g, m.paleSlab, [x0, x1], [z0, z1], 0, true, 2.2);
@@ -709,7 +694,7 @@ function buildReliquary(g, fg, room, doors, spec, m) {
   });
 
   // Clocks: one long case for each wall that has room, and shelves of small ones. Every one says thirteen minutes to twelve.
-  longcase(g, 5.05, z0 + 0.18, 0, m, { pend: 0.08 }); longcase(g, 6.20, z0 + 0.18, 0, m, { s: 1.12, pend: -0.05 }); longcase(g, x0 + 0.18, -12.75, PI / 2, m, { s: 0.95, pend: 0.02 }); longcase(g, 5.75, z1 - 0.18, PI, m, { s: 1.05, pend: 0.1 }); longcase(g, 6.95, z1 - 0.18, PI, m, { s: 0.92 });
+  for (const [x, z, rotY, k] of [[5.05, z0 + 0.18, 0, 1], [6.20, z0 + 0.18, 0, 1.12], [x0 + 0.18, -12.75, PI / 2, 0.95], [5.75, z1 - 0.18, PI, 1.05], [6.72, z1 - 0.18, PI, 0.92]]) furniture(g, 'longcase_clock', { pos: [x, 0, z], rotY, scale: [k, k, k] });
   const sh = group(g, 'ClockShelves', [x1 - 0.17, 0, -14.6], -PI / 2);
   for (const y of [0.42, 0.98, 1.54, 2.10]) box(sh, 4.0, 0.035, 0.34, [0, y, 0], m.agedOak, null, 0.7);
   beveledBox(sh, 4.08, 0.055, 0.39, [0, 2.61, 0.015], m.darkWood, null, 0.010, 0.7);
@@ -742,10 +727,7 @@ function buildReliquary(g, fg, room, doors, spec, m) {
   // The lever by the hidden door.
   const lever = group(g, 'BookcaseLever', [7.88, 1.28, -11.655]); beveledBox(lever, 0.11, 0.26, 0.018, [0, 0, 0], m.antiqueBrass, null, 0.004); box(lever, 0.022, 0.17, 0.010, [0, 0, -0.008], m.darkVoid);
   const stick = group(lever, 'Stick', [0, 0, 0.005]); stick.rotation.x = -0.55; cyl(stick, 0.008, 0.008, 0.17, [0, 0, -0.09], m.antiqueBrass, [PI / 2, 0, 0], 10); ball(stick, 0.018, [1, 1, 1], [0, 0, -0.18], m.antiqueBrass, undefined, 14);
-  const relConsole = buildConsoleTable(m, { w: 0.96, d: 0.40, h: 0.80 });
-  relConsole.position.set(4.26, 0, -17.30);
-  relConsole.rotation.y = PI / 2;
-  g.add(relConsole);
+  furniture(g, 'console_table', { pos: [4.26, 0, -17.30], rotY: PI / 2, scale: [0.74, 0.80 / 0.82, 0.92] });
   const relArmil = buildArmillarySphere(m, 0.90);
   relArmil.position.set(4.26, 0.80, -17.62);
   g.add(relArmil);

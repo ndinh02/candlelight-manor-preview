@@ -3,9 +3,9 @@ name: candlelight-3d-model-pipeline
 description: >-
   Guides building, conformal cloth-tailoring, dual-atlas PBR baking, auto-rigging,
   animating, meshopt-compressing, shading, and verifying 3D enemy characters, first-person hands,
-  and Poly Haven CC0 palazzo prop GLBs for Candlelight Manor (and similar Three.js
+  Poly Haven CC0 palazzo props and script-built antique furniture GLBs for Candlelight Manor (and similar Three.js
   WebGL2 horror games), and for judging whether a model matches its reference sheet.
-  Use this skill whenever creating, upgrading, re-baking, re-tailoring, compressing,
+  Use this skill whenever creating, upgrading, re-baking, re-tailoring, compressing, furnishing,
   reviewing or auditing GLB assets, walk cycles and other body clips, coats that swing, cloth simulation scripts,
   enemy micro-detail shaders, or skinned shadow casters in candlelight_test_01/.
 ---
@@ -107,13 +107,30 @@ Best for realistic 18th/19th-century palazzo furniture, vessels, and PBR room su
    ```
 2. For single custom scans, invoke `candlelight_test_01/tools/blender_convert_polyhaven.py` directly (`--keep-objects`, `--strip-materials`, max triangle target) and finish with `wire_glb_ao.mjs`.
 3. When a prop "does not belong", look for these causes first. Each one was found in this house:
-   - **Wet or mirror-like wood:** measure the roughness picture before touching clearcoat. `aged_hardwood_planks_roughness.png` is nearly flat at 0.10, so `darkWood`, `agedOak` and `hardwoodFloor` need a `roughScale` of 3 to 6.
+   - **Wet or mirror-like wood:** measure the roughness picture (mean and spread) before touching clearcoat. `aged_hardwood_planks_roughness.png` is flat at 0.10 (spread 0.007).
+   - **Flat, dead wood or leather:** the same flat picture multiplied by `roughScale`. That trades wet for chalk. Old wood needs a roughness picture that varies (spread about 0.1): use the `antique_*` sets, or make one with `tools/make_antique_surfaces.py`.
+   - **Mauve wood, grey-pink silk:** the colour grade, not the model. Look at `coolShadow` in `createAgxCompositeMaterial` (`shaders.js`) before repainting anything.
    - **Tinsel or crumpled foil on small parts:** the texture shows a whole wall (`walnutBoiserie`, `carvedLimestone`, the fresco) and a small box shows a sliver of it. Use `agedOak`, `darkWood` or `carvedStone` for anything smaller than a panel.
    - **Pale "black" holes:** a lit black surface goes grey under a lamp. `darkVoid` is unlit on purpose.
    - **Black after a colour change:** do not `clone()` a house material. The copy loses the baked light. Change the loaded one once.
-   - **Black back of a door:** light is split between rooms at the middle of the wall. The face must lie on the side it is seen from.
+   - **Black door:** light is split between rooms at the middle of the wall. `evalPointBRDF` tests the doorway 14 cm along the surface normal, so each face gets the light of the room it looks into. Keep that offset.
    - **Crowding:** one or two of a kind per shelf run, and nothing that crosses a pilaster, a door swing or the camera's path.
    Photograph every room from fixed cameras before and after, and put the pairs side by side.
+
+---
+
+### Track D — Antique Furniture Built by Script (chairs, tables, doors, shelves, clocks, small statues)
+Use this when furniture must match one style, or a scan looks like a stranger in the room. One sheet, one script, one GLB per piece.
+
+1. **Sheet:** a turnaround on plain grey (front, side, back, three-quarter), saved in `candlelight_test_01/sheets/`. Pictures from the web are for looking only.
+2. **Script:** `candlelight_test_01/tools/props/<piece>.py` on `prop_kit.py`. Read the kit's header, then `side_chair.py` as the example. Build it the way a joiner would: posts, rails, mouldings run round a path, carved leaves, scrolls and shells. Boxes and plain tubes read as a blockout.
+3. **Form first:** run with `--shape` (seconds) and put the four views beside the sheet. Legs too thin, a flat apron and square feet are the usual misses. Only then bake (`--draft`, then in full).
+4. **Two faces in one plane:** the lower one shows through in blotches. Lift inlays and panels at least 4 mm.
+5. **Repeated parts** take `share='name'`, so they use one piece of the atlas.
+6. **Into the game:** `node tools/wire_glb_ao.mjs <file>`, copy to `assets/models/props/`, add the name to `PIECES` in `furniture.js` and place it with `furniture(parent, key, {pos, rotY, scale, rooms})`. Leave copies unnamed, or they are left out of the batches. Put the feet in `FEET` in `contactShadows.js`.
+7. **Animals and figures:** look at photos of the real animal and a skeleton first, and write down its proportions. Chains of balls gave a goat with human arms. `Clay` in `bronze_hare.py` blends egg shapes and tapering limbs with soft seams; keep the seam small (5 mm) where a thigh or shoulder must stand out.
+8. **Limits:** 25,000 triangles and 2.2 MB per piece, 55 MB for the built game (`validate_assets.mjs --dist`).
+9. **After placing:** run the whole browser suite. A deeper clock once stood in the line of sight to a lever and blocked a puzzle.
 
 ---
 

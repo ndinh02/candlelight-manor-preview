@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
-  buildConsoleTable, buildCandelabra, buildCarvedFrame, buildAntiqueUrn,
-  buildBookStack, buildHighBackChair, buildLongcaseClock, buildFloorTorchere, buildCassoneChest,
+  buildCandelabra, buildCarvedFrame, buildAntiqueUrn,
+  buildBookStack, buildFloorTorchere, buildCassoneChest,
 } from './antiqueDressing.js';
+import { furniture } from './furniture.js';
 
 /**
  * Builds the Grand Baroque Frescoed Hall (Zone A — matching IMG_2034.JPG)
@@ -394,12 +395,7 @@ export function buildGrandChamber(materials, northDoor) { // `northDoor`: portal
     const faceRot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     for (const [bay, cz] of [-5.15, -6.70].entries()) { // between the pilasters at -4.15 and -7.70
       const bayTag = `${side < 0 ? 'L' : 'R'}_${bay + 1}`;
-      const con = buildConsoleTable(materials, { w: 1.24, d: 0.42, h: 0.82 });
-      con.name = `PH_Console_Hall_${bayTag}`;
-      con.userData.rooms = ['zone_a'];
-      con.position.set(wallX - side * 0.27, 0, cz);
-      con.rotation.y = faceRot;
-      group.add(con);
+      furniture(group, 'console_table', { pos: [wallX - side * 0.27, 0, cz], rotY: faceRot, rooms: ['zone_a'] });
 
       const cand = buildCandelabra(materials, 3, 0.95);
       cand.name = `PH_Candleholders_Hall_${bayTag}`;
@@ -434,10 +430,7 @@ export function buildGrandChamber(materials, northDoor) { // `northDoor`: portal
   }
 
   // Grandfather longcase clock in north-east corner (cleanly outside north door & east portal)
-  const hallClock = buildLongcaseClock(materials);
-  hallClock.position.set(3.14, 0, -11.02);
-  hallClock.rotation.y = -0.35;
-  group.add(hallClock);
+  furniture(group, 'longcase_clock', { pos: [3.14, 0, -11.02], rotY: -0.35, rooms: ['zone_a'] });
 
   // Carved baroque cassone chest / gothic commode in south-west bay
   const chest = buildCassoneChest(materials);
@@ -447,19 +440,9 @@ export function buildGrandChamber(materials, northDoor) { // `northDoor`: portal
   chest.rotation.y = Math.PI / 2;
   group.add(chest);
 
-  // Pair of high-back velvet chairs framing far bays
-  const chairNE = buildHighBackChair(materials, materials.velvetDrape);
-  chairNE.name = 'PH_Armchair_Hall_NE';
-  chairNE.userData.rooms = ['zone_a'];
-  chairNE.position.set(2.88, 0, -0.82);
-  chairNE.rotation.y = -Math.PI * 0.72;
-  group.add(chairNE);
-  const chairNW = buildHighBackChair(materials, materials.velvetDrape);
-  chairNW.name = 'PH_Armchair_Hall_NW';
-  chairNW.userData.rooms = ['zone_a'];
-  chairNW.position.set(-2.88, 0, -10.82);
-  chairNW.rotation.y = Math.PI * 0.25;
-  group.add(chairNW);
+  // Pair of damask armchairs framing far bays
+  furniture(group, 'damask_armchair', { pos: [2.88, 0, -0.82], rotY: -Math.PI * 0.72, rooms: ['zone_a'] });
+  furniture(group, 'damask_armchair', { pos: [-2.88, 0, -10.82], rotY: Math.PI * 0.25, rooms: ['zone_a'] });
 
   // Pair of wrought-iron floor torchere stands framing the tall north double doors
   for (const sx of [-1.72, 1.72]) {

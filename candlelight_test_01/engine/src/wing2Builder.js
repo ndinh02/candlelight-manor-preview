@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildLantern, LANTERN_FLAME_Y } from './items.js';
 import { batchStatic } from './batch.js';
+import { furniture } from './furniture.js';
 import { makeReliefTexture } from './portraitMask.js';
 
 /**
@@ -179,28 +180,17 @@ export function buildOakDoor(m, portal, { iron = false, bolt = 0 } = {}) {
   const frame = group(g, 'Frame');
   for (const [z, w] of [[0.012, 0.024], [W - 0.012, 0.024]]) box(frame, depth + 0.02, H, w, [0, H / 2, z], m.darkWood);
   box(frame, depth + 0.02, 0.024, W, [0, H - 0.012, W / 2], m.darkWood);
-  if (portal.id !== 'portal_ad') { // the hall has its own surround
-    for (const x of [-1, 1]) {
-      for (const z of [-0.06, W + 0.06]) box(frame, 0.05, H + 0.12, 0.13, [x * (depth / 2 + 0.015), (H + 0.12) / 2, z], m.darkWood);
-      box(frame, 0.06, 0.14, W + 0.30, [x * (depth / 2 + 0.02), H + 0.09, W / 2], m.darkWood);
-    }
-  } else {
-    for (const z of [-0.06, W + 0.06]) box(frame, 0.05, H + 0.12, 0.13, [-(depth / 2 + 0.015), (H + 0.12) / 2, z], m.darkWood);
-    box(frame, 0.06, 0.14, W + 0.30, [-(depth / 2 + 0.02), H + 0.09, W / 2], m.darkWood);
+  for (const s of portal.id === 'portal_ad' ? [-1] : [-1, 1]) { // the hall has its own surround
+    furniture(frame, 'door_casing', { pos: [s * depth / 2, 0, W / 2], rotY: s * Math.PI / 2, scale: [W / 1.2, H / 2.5, 1] });
   }
   box(frame, depth, 0.016, W, [0, 0.004, W / 2], m.darkWood);
 
   const pivot = group(g, 'Pivot', [0.03, 0, 0.026]);
   const leaf = group(pivot, 'Leaf');
   const w = W - 0.056, h = H - 0.045, cz = w / 2, T = 0.036;
-  upright(box(leaf, T, h, w, [0, h / 2 + 0.016, cz], m.darkWood, null, 0.4));
+  furniture(leaf, 'door_leaf', { pos: [0, 0.016, cz], rotY: -Math.PI / 2, scale: [w / 1.10, h / 2.40, T / 0.044] });
   for (const s of [-1, 1]) {
-    const px = w * 0.25;
-    for (const z of [cz - px, cz + px]) for (const [y, ph] of [[0.20, 0.26], [0.51, 0.29], [0.81, 0.22]]) {
-      upright(box(leaf, 0.020, h * ph, w * 0.37, [s * 0.022, h * y, z], m.agedOak, null, 0.3));
-      upright(box(leaf, 0.012, h * ph - 0.09, w * 0.37 - 0.09, [s * 0.034, h * y, z], m.darkWood, null, 0.3));
-    }
-    for (const y of [0.24, h - 0.16]) box(leaf, 0.008, 0.045, w * 0.8, [s * 0.022, y, w * 0.4], m.wroughtIron);
+    if (iron) for (const y of [0.24, h - 0.16]) box(leaf, 0.008, 0.045, w * 0.8, [s * 0.022, y, w * 0.4], m.wroughtIron);
     box(leaf, 0.007, 0.26, 0.085, [s * 0.0215, 1.10, w - 0.08], iron ? m.wroughtIron : m.antiqueBrass);
     if (iron) { // the wards of a big lock
       for (const [y, a] of [[1.03, 0.03], [1.03, 0.014]]) box(leaf, 0.005, a, 0.006 + (0.03 - a), [s * 0.0265, y, w - 0.08], m.darkVoid);
@@ -556,15 +546,7 @@ function buildSafeRoom(g, fg, room, doors, spec, m) {
   }
   // A settle to sit out the night on, grounded cleanly at y = 0, and a rug worn thin before the fire.
   const settle = group(g, 'Settle', [-11.05, 0, -5.34]);
-  beveledBox(settle, 1.30, 0.05, 0.46, [0, 0.45, 0.04], m.agedOak, null, 0.009);
-  beveledBox(settle, 1.24, 0.425, 0.40, [0, 0.2125, 0.03], m.darkWood, null, 0.006);
-  beveledBox(settle, 1.30, 0.95, 0.04, [0, 0.95, -0.19], m.agedOak, null, 0.007);
-  beveledBox(settle, 1.34, 0.05, 0.08, [0, 1.43, -0.19], m.darkWood, null, 0.009);
-  for (const s of [-1, 1]) {
-    beveledBox(settle, 0.048, 1.10, 0.48, [s * 0.64, 0.55, 0.02], m.agedOak, null, 0.007);
-    beveledBox(settle, 0.068, 0.036, 0.51, [s * 0.64, 1.11, 0.02], m.darkWood, null, 0.008);
-  }
-  beveledBox(settle, 1.10, 0.072, 0.40, [0, 0.506, 0.05], m.oxbloodLeather, null, 0.016);
+  furniture(settle, 'oak_settle');
   flat(g, m.persianRug, [-10.95, -8.75], [-4.05, -2.55], 0.012, true, 2.2);
   const sTools = buildHearthTools(m, { withLogs: true });
   sTools.position.set(x0 + 0.56, 0, hz - 0.88);

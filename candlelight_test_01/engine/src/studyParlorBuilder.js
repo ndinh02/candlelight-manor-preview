@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { buildLeaningBust } from './bustClue.js';
 import {
-  buildConsoleTable, buildMantelClock, buildCandelabra, buildCarvedFrame,
+  buildMantelClock, buildCandelabra, buildCarvedFrame,
   buildAntiqueUrn, buildBookStack, buildHearthTools,
-  buildHighBackChair, buildBrassTelescope, buildArmillarySphere,
+  buildBrassTelescope, buildArmillarySphere,
 } from './antiqueDressing.js';
+import { furniture } from './furniture.js';
 
 /**
  * Phase 3 (Polished) Procedural 3D Builder for:
@@ -46,60 +47,6 @@ function addBox(parent, w, h, d, pos, mat, uvU = 0.5, uvV = 0.5, rot = null) {
   return m;
 }
 
-/**
- * Creates a soft, pillowed/rounded upholstery cushion with subtle 3D tuft dimples
- * (eliminates sharp box edges on chairs & seats).
- */
-function makePlumpCushion(w, h, d, tuftRows = 2, tuftCols = 3) {
-  const geo = new THREE.BoxGeometry(w, h, d, 14, 6, 14);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-    const nx = x / (w * 0.5);
-    const ny = y / (h * 0.5);
-    const nz = z / (d * 0.5);
-
-    // Smooth super-ellipsoid rounding at corners & edges
-    const r2 = Math.min(1.0, (nx * nx + nz * nz) * 0.5);
-    const crown = Math.cos(nx * Math.PI * 0.44) * Math.cos(nz * Math.PI * 0.44);
-    const edgePinch = 1.0 - 0.36 * Math.pow(Math.max(Math.abs(nx), Math.abs(nz)), 3.2);
-    y *= edgePinch;
-    y += Math.sign(ny) * crown * h * 0.22 * Math.abs(ny);
-
-    // Subtle diamond-tuft dimpling on top/front face
-    if (ny > 0.25 && tuftRows > 0 && tuftCols > 0) {
-      const tx = Math.sin((nx * 0.5 + 0.5) * tuftCols * Math.PI);
-      const tz = Math.sin((nz * 0.5 + 0.5) * tuftRows * Math.PI);
-      const dimple = Math.pow(Math.max(0, 1.0 - Math.hypot(tx, tz)), 2.2);
-      y -= dimple * h * 0.14;
-    }
-
-    // Softly round perimeter corners in XZ
-    const cornerPull = 1.0 - 0.08 * r2;
-    x *= cornerPull;
-    z *= cornerPull;
-    pos.setXYZ(i, x, y, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Creates a swept cabriole furniture leg using CatmullRomCurve3.
- */
-function makeCabrioleLeg(height = 0.42, radius = 0.026) {
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.00, height, 0.00),
-    new THREE.Vector3(0.028, height * 0.72, 0.028),
-    new THREE.Vector3(-0.012, height * 0.34, -0.012),
-    new THREE.Vector3(0.016, 0.02, 0.016),
-    new THREE.Vector3(0.018, 0.00, 0.018),
-  ]);
-  return new THREE.TubeGeometry(curve, 14, radius, 8, false);
-}
-
 // =============================================================================
 // OBJ_07: DEEP 3D RECESSED MAHOGANY BOOKCASE WITH DRAWERS & VINTAGE CURIOSITIES
 // =============================================================================
@@ -114,50 +61,8 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
   const shelfSpace = usableH / 5.0; // 5 spacious tiers so shelves & curiosities breathe!
   const bayW = length / bays;
 
-  // 1. Lower Wainscot Cabinet with Recessed Doors & Drawers + Brass Pulls
-  addBox(g, length, baseH, depth, [0, baseH * 0.5, 0], materials.walnutBoiserie, 0.5, 0.5);
-  addBox(g, length + 0.04, 0.055, depth + 0.06, [0, baseH + 0.025, 0.02], materials.darkWood, 0.5, 0.5);
-  addBox(g, length + 0.04, 0.07, depth + 0.03, [0, 0.035, 0.01], materials.darkWood, 0.5, 0.5);
-
-  for (let b = 0; b < bays; b++) {
-    const bx = -length * 0.5 + (b + 0.5) * bayW;
-    if (b === Math.floor(bays / 2)) {
-      // Center bay: 3 tiers of molded drawers with twin antique brass bail pulls!
-      for (let d = 0; d < 3; d++) {
-        const dy = 0.18 + d * 0.21;
-        addBox(g, bayW - 0.16, 0.17, 0.025, [bx, dy, depth * 0.5 + 0.012], materials.darkWood, 0.5, 0.5);
-        for (const px of [-0.16, 0.16]) {
-          const pull = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.004, 6, 12, Math.PI), materials.antiqueBrass);
-          pull.rotation.x = Math.PI;
-          pull.position.set(bx + px, dy, depth * 0.5 + 0.030);
-          g.add(pull);
-        }
-      }
-    } else {
-      // Outer bays: raised beveled cabinet door panels with brass knob
-      addBox(g, bayW - 0.16, baseH - 0.18, 0.024, [bx, baseH * 0.5, depth * 0.5 + 0.012], materials.darkWood, 0.5, 0.5);
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), materials.antiqueBrass);
-      knob.position.set(bx + bayW * 0.30, baseH * 0.54, depth * 0.5 + 0.032);
-      g.add(knob);
-    }
-  }
-
-  // 2. Deep Recessed Upper Alcove Backboard + Crown Cornice + End Stiles
-  addBox(g, length, usableH, 0.03, [0, baseH + usableH * 0.5, -depth * 0.5 + 0.015], materials.darkWood, 0.5, 0.5);
-  addBox(g, length + 0.08, topH, depth + 0.10, [0, height - topH * 0.5, 0.04], materials.darkWood, 0.5, 0.5);
-
-  // Horizontal 3D Shelves with overhanging front lip
-  for (let s = 0; s <= 5; s++) {
-    const sy = baseH + s * shelfSpace;
-    addBox(g, length - 0.02, 0.036, depth + 0.02, [0, sy, 0.01], materials.darkWood, 0.6, 0.6);
-  }
-
-  // Vertical Fluted Pilasters dividing bays
-  for (let b = 0; b <= bays; b++) {
-    const px = -length * 0.5 + b * bayW;
-    addBox(g, 0.11, usableH, depth + 0.04, [px, baseH + usableH * 0.5, 0.02], materials.darkWood, 0.5, 0.4);
-    addBox(g, 0.14, 0.08, depth + 0.06, [px, height - topH - 0.04, 0.03], materials.darkWood, 1.0, 1.0);
-  }
+  // The case: one carved mahogany bay after another, 1.425 m wide as made. Its shelf boards are at baseH + n * shelfSpace.
+  for (let b = 0; b < bays; b++) furniture(g, 'bookcase_bay', { pos: [-length * 0.5 + (b + 0.5) * bayW, 0, 0], scale: [bayW / 1.425, 1, 1] });
 
   // 3. Populate Shelves with Varied 3D Books + Vintage Curiosities (Globes, Jars, Busts)
   let seed = Math.round(Math.abs(pos[0] * 131 + pos[2] * 53)) + 41;
@@ -470,21 +375,7 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   const g = new THREE.Group();
   g.position.set(...pos);
 
-  for (const sx of [-0.66, 0.66]) {
-    addBox(g, 0.48, 0.07, 0.90, [sx, 0.035, 0], materials.darkWood, 0.6, 0.6);
-    addBox(g, 0.44, 0.65, 0.84, [sx, 0.39, 0], materials.walnutBoiserie, 0.5, 0.5);
-    for (let d = 0; d < 4; d++) {
-      const dy = 0.16 + d * 0.145;
-      addBox(g, 0.36, 0.12, 0.02, [sx, dy, 0.425], materials.darkWood, 0.5, 0.5);
-      const pull = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.004, 6, 12), materials.antiqueBrass);
-      pull.position.set(sx, dy, 0.442);
-      g.add(pull);
-    }
-  }
-  addBox(g, 0.88, 0.13, 0.82, [0, 0.65, 0], materials.walnutBoiserie, 0.5, 0.5);
-  addBox(g, 0.88, 0.52, 0.05, [0, 0.33, -0.36], materials.darkWood, 0.5, 0.5);
-  addBox(g, 1.88, 0.055, 0.94, [0, 0.752, 0], materials.darkWood, 0.5, 0.5);
-  addBox(g, 1.64, 0.008, 0.74, [0, 0.782, 0], materials.deskBaize, 0.6, 0.6);
+  furniture(g, 'pedestal_desk'); // the space for its middle drawer is left free: puzzleProps.js buildDrawer
 
   // Desk Props: varied leather books, parchment scroll, brass inkwell
   addBox(g, 0.24, 0.042, 0.17, [-0.62, 0.805, 0.18], materials.oxbloodLeather, 1, 1, [0, 0.18, 0]);
@@ -531,10 +422,7 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   Object.defineProperty(lamp.userData, 'examineExtras', { value: [lampGlow] });
 
   // The desk chair.
-  const ch = buildHighBackChair(materials, materials.oxbloodLeather);
-  ch.position.set(0.32, 0, -0.82);
-  ch.rotation.y = -0.24;
-  g.add(ch);
+  furniture(g, 'side_chair', { pos: [0.32, 0, -0.82], rotY: -0.24 });
 
   const armil = buildArmillarySphere(materials, 0.82);
   armil.position.set(-0.74, 0.78, -0.26);
@@ -739,34 +627,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const chair = new THREE.Group();
   chair.position.set(6.65, 0, -1.18);
   chair.rotation.y = Math.PI + 0.06;
-  const cabGeo = makeCabrioleLeg(0.41, 0.026);
-  for (const [cx, cz, ry] of [[-0.30, -0.27, -2.3], [0.30, -0.27, 2.3], [-0.30, 0.27, -0.8], [0.30, 0.27, 0.8]]) {
-    const leg = new THREE.Mesh(cabGeo, materials.darkWood);
-    leg.position.set(cx, 0, cz);
-    leg.rotation.y = ry;
-    chair.add(leg);
-  }
-  const seat = new THREE.Mesh(makePlumpCushion(0.68, 0.16, 0.64, 2, 2), materials.oxbloodLeather);
-  seat.position.set(0, 0.45, 0.02);
-  chair.add(seat);
-  const backrest = new THREE.Mesh(makePlumpCushion(0.66, 0.68, 0.14, 3, 3), materials.oxbloodLeather);
-  backrest.position.set(0, 0.82, -0.25);
-  backrest.rotation.x = -0.10;
-  chair.add(backrest);
-  // Carved walnut frame & gilded baroque crest crowning the backrest
-  const crest = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.030, 8, 20, Math.PI), materials.ormoluGold);
-  crest.position.set(0, 1.13, -0.28);
-  chair.add(crest);
-  // Soft rolled leather & walnut arms
-  for (const sx of [-0.33, 0.33]) {
-    const armCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx, 0.47, 0.26),
-      new THREE.Vector3(sx * 1.06, 0.64, 0.20),
-      new THREE.Vector3(sx * 1.04, 0.67, -0.05),
-      new THREE.Vector3(sx, 0.66, -0.24),
-    ]);
-    chair.add(new THREE.Mesh(new THREE.TubeGeometry(armCurve, 14, 0.042, 10, false), materials.oxbloodLeather));
-  }
+  furniture(chair, 'tufted_armchair');
   g.add(chair);
 
   // OBJ_09: Sculpted Bronze Leaping Hare on Fluted Limestone Pedestal
@@ -776,20 +637,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const buildTeaTable = (tx, tz, withTeaSet) => {
     const tt = new THREE.Group();
     tt.position.set(tx, 0, tz);
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.295, 0.034, 28), materials.darkWood);
-    top.position.y = 0.65;
-    tt.add(top);
-    const shelf = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.024, 22), materials.darkWood);
-    shelf.position.y = 0.20;
-    tt.add(shelf);
-    const tLegGeo = makeCabrioleLeg(0.64, 0.016);
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.4;
-      const leg = new THREE.Mesh(tLegGeo, materials.darkWood);
-      leg.position.set(Math.cos(a) * 0.20, 0, Math.sin(a) * 0.20);
-      leg.rotation.y = a;
-      tt.add(leg);
-    }
+    furniture(tt, 'tea_table', { rotY: 0.4 });
     if (withTeaSet) {
       // Lathe-turned delicate porcelain teapot with curved spout & handle
       const potPts = [
@@ -1115,20 +963,10 @@ export function buildStudyAndParlor(spec, materials, secretDoor) {
   const curtain = buildParlorHeroObjects(opaqueGroup, flameGroup, spec, materials);
 
   // Study alcove & Parlor antique dressing
-  const studySideChair = buildHighBackChair(materials, materials.damaskFabric);
-  studySideChair.name = 'PH_Armchair_Study';
-  studySideChair.userData.rooms = ['zone_b'];
-  studySideChair.position.set(4.62, 0, -10.30);
-  studySideChair.rotation.y = 0.85;
-  opaqueGroup.add(studySideChair);
+  furniture(opaqueGroup, 'damask_armchair', { pos: [4.62, 0, -10.30], rotY: 0.85, rooms: ['zone_b'] });
 
   // Parlor west-wall console sideboard + 5-arm candelabra + porcelain urn + gilt mirror
-  const pConsole = buildConsoleTable(materials, { w: 1.38, d: 0.44, h: 0.82 });
-  pConsole.name = 'PH_Console_Parlor';
-  pConsole.userData.rooms = ['zone_c'];
-  pConsole.position.set(4.32, 0, -2.55);
-  pConsole.rotation.y = Math.PI / 2;
-  opaqueGroup.add(pConsole);
+  furniture(opaqueGroup, 'console_table', { pos: [4.32, 0, -2.55], rotY: Math.PI / 2, scale: [1.06, 1, 1], rooms: ['zone_c'] });
   const pCand = buildCandelabra(materials, 5, 0.92);
   pCand.name = 'PH_Candleholders_Parlor';
   pCand.userData.rooms = ['zone_c'];
@@ -1155,12 +993,7 @@ export function buildStudyAndParlor(spec, materials, secretDoor) {
   scope.position.set(8.50, 0, -3.40);
   scope.rotation.y = -2.35;
   opaqueGroup.add(scope);
-  const pChair = buildHighBackChair(materials, materials.velvetDrape);
-  pChair.name = 'PH_Armchair_Parlor';
-  pChair.userData.rooms = ['zone_c'];
-  pChair.position.set(8.48, 0, -4.55);
-  pChair.rotation.y = -0.65;
-  opaqueGroup.add(pChair);
+  furniture(opaqueGroup, 'damask_armchair', { pos: [8.48, 0, -4.55], rotY: -0.65, rooms: ['zone_c'] });
 
   return { opaqueGroup, flameGroup, secretBay, ...curtain };
 }
