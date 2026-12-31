@@ -76,7 +76,7 @@ Never launch a full ~7-minute dual-2048 Cycles bake until geometry, hands, eyes,
    bash -o pipefail -c '
    env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
      blender --background --python candlelight_test_01/tools/blender_rig_ai_enemy.py -- \
-     --input "$SRC_GLB" --enemy wax_servant \
+     --input candlelight_test_01/assets/blender_src/wax_servant_trellis2.glb --enemy wax_servant \
      --cloth-sim --dual-atlas --add-wax-details --preview-cloth-only \
      --out "$SCR/cloth_preview.glb"
    '
@@ -95,14 +95,17 @@ Never launch a full ~7-minute dual-2048 Cycles bake until geometry, hands, eyes,
 1. **Run the full dual-2048 bake as a standalone command** (do NOT chain `render_turnaround.py` in the same shell call so runtime stays safely under command ceilings — target `~445s`):
    ```bash
    bash -o pipefail -c '
+   TEX="candlelight_test_01/sheets/pbr_sources/baked"
    env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
      blender --background --python candlelight_test_01/tools/blender_rig_ai_enemy.py -- \
-     --input "$SRC_GLB" --enemy wax_servant \
+     --input candlelight_test_01/assets/blender_src/wax_servant_trellis2.glb --enemy wax_servant \
      --tex-size 2048 --orm-size 1024 --voxel-size 0.0034 --smooth-factor 0.15 --normal-strength 1.05 \
      --image-format WEBP --max-raw-mb 3.10 \
      --add-wax-details --dual-atlas --cloth-sim \
-     --detail-brocade "$BROCADE_JPG" --detail-wax "$WAX_JPG" \
-     --detail-iron "$IRON_JPG" --detail-leather "$LEATHER_JPG" \
+     --detail-brocade "$TEX/wax_servant_brocade_albedo.jpg" \
+     --detail-wax "$TEX/melted_funerary_wax_albedo.jpg" \
+     --detail-iron "$TEX/warden_oxidized_iron_albedo.jpg" \
+     --detail-leather "$TEX/oxblood_glove_leather_albedo.jpg" \
      --out "$RAW_OUT" --stats-json "$STATS_JSON"
    '
    ```

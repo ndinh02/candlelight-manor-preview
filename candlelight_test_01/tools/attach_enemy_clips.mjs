@@ -15,6 +15,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SCRATCH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch';
 const RAW_DIR = path.join(SCRATCH, 'raw_enemies');
 const OLD_DIR = path.join(SCRATCH, 'old_enemies');
+const SRC_DIR = path.join(ROOT, 'assets/blender_src');
 const OUT_DIR = path.join(ROOT, 'assets/models/enemies');
 
 const COMP_SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
@@ -420,9 +421,26 @@ async function compressMeshopt(json, bin) {
   return finalBin;
 }
 
-async function transfer(name) {
-  const target = readGlb(path.join(RAW_DIR, `raw_${name}.glb`));
-  const source = readGlb(path.join(OLD_DIR, `${name}.glb`));
+function resolveExisting(candidates, label) {
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  throw new Error(`Missing ${label}; checked:\n  ${candidates.filter(Boolean).join('\n  ')}`);
+}
+
+async function transfer(name, { rawDir = null, donorDir = null } = {}) {
+  const rawPath = resolveExisting([
+    rawDir && path.join(rawDir, `raw_${name}.glb`),
+    path.join(RAW_DIR, `raw_${name}.glb`),
+    path.join(SRC_DIR, `raw_${name}.glb`),
+  ], `raw GLB for ${name}`);
+  const donorPath = resolveExisting([
+    donorDir && path.join(donorDir, `${name}.glb`),
+    path.join(OLD_DIR, `${name}.glb`),
+    path.join(OUT_DIR, `${name}.glb`),
+  ], `clip donor GLB for ${name}`);
+  const target = readGlb(rawPath);
+  const source = readGlb(donorPath);
   target.bin = compactCoreAttributes(target.json, target.bin);
   target.bin = await compressMeshopt(target.json, target.bin);
 
@@ -492,7 +510,24 @@ async function transfer(name) {
   console.log(`[OK] ${name}.glb: ${(bytes / 1024).toFixed(1)} KB, ${target.json.animations.length} clips transferred.`);
 }
 
-const targets = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+let rawDir = null;
+let donorDir = null;
+const targets = [];
+for (let i = 0; i < rawArgs.length; i++) {
+  const a = rawArgs[i];
+  if (a === '--raw-dir' && rawArgs[i + 1]) {
+    rawDir = path.resolve(rawArgs[++i]);
+  } else if (a === '--donor-dir' && rawArgs[i + 1]) {
+    donorDir = path.resolve(rawArgs[++i]);
+  } else if (a.startsWith('--raw-dir=')) {
+    rawDir = path.resolve(a.slice('--raw-dir='.length));
+  } else if (a.startsWith('--donor-dir=')) {
+    donorDir = path.resolve(a.slice('--donor-dir='.length));
+  } else {
+    targets.push(a);
+  }
+}
 for (const name of (targets.length ? targets : ['wax_servant', 'vesper_stalker', 'wing_warden'])) {
-  await transfer(name);
+  await transfer(name, { rawDir, donorDir });
 }
