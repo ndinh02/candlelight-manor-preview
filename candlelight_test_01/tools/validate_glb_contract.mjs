@@ -64,40 +64,75 @@ function parseGlb(buf) {
 const COMP_SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
-function readAccessor(json, bin, idx) {
+let _meshoptDecoderPromise = null;
+async function getMeshoptDecoder() {
+  if (!_meshoptDecoderPromise) {
+    _meshoptDecoderPromise = import('../engine/node_modules/meshoptimizer/meshopt_decoder.mjs').then(async (m) => {
+      await m.MeshoptDecoder.ready;
+      return m.MeshoptDecoder;
+    });
+  }
+  return _meshoptDecoderPromise;
+}
+
+async function resolveBufferViewBytes(json, bin, bvIdx, bvCache) {
+  if (bvCache.has(bvIdx)) return bvCache.get(bvIdx);
+  const bv = json.bufferViews?.[bvIdx];
+  if (!bv) return null;
+  const ext = bv.extensions?.EXT_meshopt_compression;
+  if (ext) {
+    const decoder = await getMeshoptDecoder();
+    const srcOff = ext.byteOffset || 0;
+    const src = new Uint8Array(bin.buffer, bin.byteOffset + srcOff, ext.byteLength);
+    const out = new Uint8Array(ext.count * ext.byteStride);
+    decoder.decodeGltfBuffer(out, ext.count, ext.byteStride, src, ext.mode, ext.filter || 'NONE');
+    const resolved = { bytes: Buffer.from(out.buffer, out.byteOffset, out.byteLength), baseOffset: 0 };
+    bvCache.set(bvIdx, resolved);
+    return resolved;
+  }
+  const resolved = { bytes: bin, baseOffset: bv.byteOffset || 0 };
+  bvCache.set(bvIdx, resolved);
+  return resolved;
+}
+
+async function readAccessor(json, bin, idx, bvCache) {
   if (idx == null || !bin) return null;
   const acc = json.accessors?.[idx];
   if (!acc || acc.bufferView == null) return null;
   const bv = json.bufferViews?.[acc.bufferView];
   if (!bv) return null;
+  const resolved = await resolveBufferViewBytes(json, bin, acc.bufferView, bvCache);
+  if (!resolved) return null;
+  const viewBuf = resolved.bytes;
   const compSize = COMP_SIZE[acc.componentType];
   const nComp = TYPE_COUNT[acc.type];
   const stride = bv.byteStride || compSize * nComp;
-  const base = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+  const base = resolved.baseOffset + (acc.byteOffset || 0);
   const out = new Float64Array(acc.count * nComp);
   for (let i = 0; i < acc.count; i++) {
     const p = base + i * stride;
     for (let c = 0; c < nComp; c++) {
       const o = p + c * compSize;
-      if (o + compSize > bin.length) return null;
-      if (acc.componentType === 5126) out[i * nComp + c] = bin.readFloatLE(o);
-      else if (acc.componentType === 5125) out[i * nComp + c] = bin.readUInt32LE(o);
-      else if (acc.componentType === 5123) out[i * nComp + c] = bin.readUInt16LE(o);
-      else if (acc.componentType === 5121) out[i * nComp + c] = bin.readUInt8(o);
-      else if (acc.componentType === 5122) out[i * nComp + c] = bin.readInt16LE(o);
-      else out[i * nComp + c] = bin.readInt8(o);
+      if (o + compSize > viewBuf.length) return null;
+      if (acc.componentType === 5126) out[i * nComp + c] = viewBuf.readFloatLE(o);
+      else if (acc.componentType === 5125) out[i * nComp + c] = viewBuf.readUInt32LE(o);
+      else if (acc.componentType === 5123) out[i * nComp + c] = viewBuf.readUInt16LE(o);
+      else if (acc.componentType === 5121) out[i * nComp + c] = viewBuf.readUInt8(o);
+      else if (acc.componentType === 5122) out[i * nComp + c] = viewBuf.readInt16LE(o);
+      else out[i * nComp + c] = viewBuf.readInt8(o);
     }
   }
   return { count: acc.count, nComp, data: out };
 }
 
-function checkWinding(json, bin) {
+async function checkWinding(json, bin) {
   let checked = 0, inward = 0;
+  const bvCache = new Map();
   for (const mesh of json.meshes ?? []) {
     for (const prim of mesh.primitives ?? []) {
-      const pos = readAccessor(json, bin, prim.attributes?.POSITION);
-      const nrm = readAccessor(json, bin, prim.attributes?.NORMAL);
-      const idx = prim.indices != null ? readAccessor(json, bin, prim.indices) : null;
+      const pos = await readAccessor(json, bin, prim.attributes?.POSITION, bvCache);
+      const nrm = await readAccessor(json, bin, prim.attributes?.NORMAL, bvCache);
+      const idx = prim.indices != null ? await readAccessor(json, bin, prim.indices, bvCache) : null;
       if (!pos || !nrm || pos.nComp !== 3 || nrm.nComp !== 3) continue;
       const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
       for (let t = 0; t < triCount; t++) {
@@ -127,7 +162,7 @@ function checkWinding(json, bin) {
   return { checked, inward };
 }
 
-function validateFile(filePath, forcedKind = 'auto') {
+async function validateFile(filePath, forcedKind = 'auto') {
   const buf = fs.readFileSync(filePath);
   const { json, bin } = parseGlb(buf);
   const base = path.basename(filePath);
@@ -157,7 +192,7 @@ function validateFile(filePath, forcedKind = 'auto') {
   const textures = json.textures?.length ?? 0;
   const materials = json.materials?.length ?? 0;
   const sizeMB = +(buf.length / (1024 * 1024)).toFixed(2);
-  const winding = checkWinding(json, bin);
+  const winding = await checkWinding(json, bin);
 
   const triMin = kind === 'hand' ? 1000 : 6000;
   const triMax = kind === 'hand' ? 16000 : 24000;
@@ -189,6 +224,6 @@ if (!args.length) {
 }
 let bad = 0;
 for (const f of args) {
-  try { if (!validateFile(f, forcedKind)) bad++; } catch (err) { bad++; console.log(`FAIL  ${f}: ${err.message}`); }
+  try { if (!(await validateFile(f, forcedKind))) bad++; } catch (err) { bad++; console.log(`FAIL  ${f}: ${err.message}`); }
 }
 process.exit(bad ? 1 : 0);

@@ -141,6 +141,17 @@ const TAPER_OFFSETS = TAPERS.map(([b, x, y, z, h]) => {
   return [b, x - o[0], y + h + 0.004 - o[1], z - o[2]];
 });
 
+/** Candle wick-tip offsets for the 2048px WebP TRELLIS.2 wax_servant.glb (chest at (0,1.28,0), head at (0,1.54,0.055)). */
+const GLB_TAPER_OFFSETS = [
+  ['chest', -0.1822, 0.2830, 0.0245], // shoulder_r_0 (front-outer right)
+  ['chest', -0.1485, 0.3024, -0.0574], // shoulder_r_1 (rear-inner right)
+  ['chest', 0.1516, 0.2987, -0.0583], // shoulder_l_0 (rear-inner left)
+  ['chest', 0.1355, 0.2966, 0.0212], // shoulder_l_1 (front-outer left)
+  ['head', -0.0416, 0.2505, 0.0809], // crown_r
+  ['head', 0.0490, 0.2345, 0.0208], // crown_l
+];
+export const MAX_TAPERS = Math.max(TAPERS.length, GLB_TAPER_OFFSETS.length);
+
 function mixed(a, b, k) { return () => mix(a, b, k); }
 
 // ----------------------------------------------------------------------------------------------------------- clips
@@ -221,7 +232,7 @@ export function createFlameBatchGeometry(maxFlames) {
 }
 
 /** Writes this servant's 5 taper flames into a batched position/normal buffer. Returns number of flames written. */
-function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, worldPos = null, worldYaw = 0) {
+function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, worldPos = null, worldYaw = 0, taperOffsets = TAPER_OFFSETS) {
   if (glow <= 0.05) return 0;
   const base = flameGeometry(), bp = base.attributes.position, bn = base.attributes.normal;
   const vCount = bp.count;
@@ -229,8 +240,8 @@ function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, world
   const useWorld = !!worldPos;
   if (useWorld) _rootM.makeRotationY(worldYaw).setPosition(worldPos[0], 0, worldPos[1]);
   let chestReady = false, headReady = false;
-  for (let i = 0; i < TAPER_OFFSETS.length; i++) {
-    const [b, ox, oy, oz] = TAPER_OFFSETS[i];
+  for (let i = 0; i < taperOffsets.length; i++) {
+    const [b, ox, oy, oz] = taperOffsets[i];
     if (b === 'chest' && !chestReady) {
       localMat(bones.chest, root, _boneMats.chest);
       if (useWorld) _boneMats.chest.premultiply(_rootM);
@@ -258,7 +269,7 @@ function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, world
       nrmArr[o] = tx / l; nrmArr[o + 1] = ty / l; nrmArr[o + 2] = tz / l;
     }
   }
-  return TAPER_OFFSETS.length;
+  return taperOffsets.length;
 }
 
 // ----------------------------------------------------------------------------------------------------------- model
@@ -271,7 +282,7 @@ export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
       const bones = { chest: bone('chest'), head: bone('head') };
       let flameMesh = null, flameBatch = null;
       if (!opts.batchFlames) {
-        flameBatch = createFlameBatchGeometry(TAPER_OFFSETS.length);
+        flameBatch = createFlameBatchGeometry(GLB_TAPER_OFFSETS.length);
         flameMesh = new THREE.Mesh(flameBatch.geo, m.warmEmitter);
         flameMesh.name = 'taper-flames';
         flameMesh.frustumCulled = false;
@@ -279,7 +290,7 @@ export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
       }
       return {
         onUpdate: flameMesh ? (glow, time) => {
-          const wrote = writeTapers(bones, root, flameBatch.geo.attributes.position.array, flameBatch.geo.attributes.normal.array, 0, glow, time);
+          const wrote = writeTapers(bones, root, flameBatch.geo.attributes.position.array, flameBatch.geo.attributes.normal.array, 0, glow, time, null, 0, GLB_TAPER_OFFSETS);
           flameMesh.visible = wrote > 0;
           if (wrote > 0) {
             flameBatch.geo.attributes.position.needsUpdate = true;
@@ -289,7 +300,7 @@ export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
         } : null,
         dispose: flameBatch ? () => flameBatch.geo.dispose() : undefined,
         writeFlames: (wrapped) => (posArr, nrmArr, flameOffset, time, worldPos, worldYaw) =>
-          writeTapers(bones, root, posArr, nrmArr, flameOffset, wrapped.glow, time, worldPos, worldYaw),
+          writeTapers(bones, root, posArr, nrmArr, flameOffset, wrapped.glow, time, worldPos, worldYaw, GLB_TAPER_OFFSETS),
       };
     },
   });

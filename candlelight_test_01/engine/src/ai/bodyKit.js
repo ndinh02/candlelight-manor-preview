@@ -271,6 +271,8 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
   const tip = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), mid = new THREE.Vector3(), q = new THREE.Quaternion(), size = new THREE.Vector3();
   const shadow = {
     parts: caps.map(([, , r]) => r),
+    mesh: null,
+    root,
     /** Matrices for unit spheres/cylinders, one per part. */
     pose(i, m) {
       const [a, b, r] = caps[i];
@@ -555,6 +557,7 @@ export function fromFile(file, prefix, opts = {}) {
   // If GLTFLoader split a multi-material mesh into sibling SkinnedMeshes, merge once (cached)
   // into a single multi-material SkinnedMesh named `meshName` so verify/ray checks resolve cleanly.
   const skinned = [];
+  let skinnedTarget = null;
   cloned.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
   if (skinned.length > 1) {
     let cached = glbMergeCache.get(file);
@@ -586,8 +589,10 @@ export function fromFile(file, prefix, opts = {}) {
       root.updateMatrixWorld(true);
       const bones = cached.jointNames.map((n) => cloned.getObjectByName(n));
       combined.bind(new THREE.Skeleton(bones, cached.inverses));
+      skinnedTarget = combined;
     } else {
       for (const m of skinned) m.frustumCulled = false;
+      skinnedTarget = skinned[0];
     }
   } else if (skinned.length === 1) {
     if (meshName) {
@@ -595,6 +600,7 @@ export function fromFile(file, prefix, opts = {}) {
       skinned[0].name = meshName;
     }
     skinned[0].frustumCulled = false;
+    skinnedTarget = skinned[0];
   }
 
   const bone = (n) => root.getObjectByName(n);
@@ -603,6 +609,7 @@ export function fromFile(file, prefix, opts = {}) {
   if (hook?.onUpdate) wrapOpts.onUpdate = hook.onUpdate;
   if (hook?.dispose) wrapOpts.dispose = hook.dispose;
   const wrapped = wrap({ root, bone, animations: Object.fromEntries(file.animations.map((c) => [c.name, c])), prefix, ...wrapOpts });
+  if (skinnedTarget) wrapped.shadow.mesh = skinnedTarget;
   if (hook?.writeFlames) wrapped.writeFlames = hook.writeFlames(wrapped);
   return wrapped;
 }

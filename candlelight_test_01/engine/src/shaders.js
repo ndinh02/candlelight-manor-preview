@@ -618,6 +618,94 @@ function sameTexture(a, b) {
  * Pointing aoMap, roughnessMap and metalnessMap at one texture is not enough for that: three would still declare and
  * bind three samplers. The chunks below read the packed texture once, so the other two never become active.
  */
+const _detailMicroCache = new Map();
+const _DETAIL_PRESETS = {
+  wax_skin: { uvScale: 14.0, strength: 0.36, roughMod: 0.12, aoMod: 0.16 },
+  fabric: { uvScale: 42.0, strength: 0.48, roughMod: 0.12, aoMod: 0.14 },
+  metal: { uvScale: 18.0, strength: 0.56, roughMod: 0.20, aoMod: 0.20 },
+  leather: { uvScale: 28.0, strength: 0.42, roughMod: 0.15, aoMod: 0.14 },
+};
+function _tileHash(x, y, s, p) {
+  const xx = ((x % p) + p) % p, yy = ((y % p) + p) % p;
+  let h = (xx * 374761393 + yy * 668265263 + s * 1442695041) | 0;
+  h = ((h ^ (h >> 13)) * 1274126177) | 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+function _tileValueNoise(u, v, p, s) {
+  const x = u * p, y = v * p;
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = _tileHash(ix, iy, s, p), b = _tileHash(ix + 1, iy, s, p);
+  const c = _tileHash(ix, iy + 1, s, p), d = _tileHash(ix + 1, iy + 1, s, p);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+function getDetailMicroTexture(spec) {
+  const kind = typeof spec === 'string' ? spec : (spec?.kind || 'fabric');
+  const preset = _DETAIL_PRESETS[kind] ?? _DETAIL_PRESETS.fabric;
+  const cfg = typeof spec === 'object' ? { ...preset, ...spec, kind } : { ...preset, kind };
+  if (_detailMicroCache.has(kind)) return { ...cfg, map: _detailMicroCache.get(kind) };
+  const S = 256;
+  const h = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const v = y / S;
+    for (let x = 0; x < S; x++) {
+      const u = x / S;
+      let val = 0.5;
+      if (kind === 'fabric') {
+        const warp = Math.sin(u * Math.PI * 64) * 0.5 + 0.5;
+        const weft = Math.sin(v * Math.PI * 64) * 0.5 + 0.5;
+        const twill = Math.sin((u + v) * Math.PI * 32) * 0.5 + 0.5;
+        val = 0.35 * warp * (1 - 0.5 * weft) + 0.35 * weft * (1 - 0.5 * warp) + 0.22 * twill + 0.16 * _tileValueNoise(u, v, 32, 17);
+      } else if (kind === 'metal') {
+        const n1 = _tileValueNoise(u, v, 8, 3);
+        const n2 = _tileValueNoise(u, v, 16, 11);
+        const n3 = _tileValueNoise(u, v, 48, 29);
+        const pit = Math.pow(n2, 2.2) * 0.55;
+        val = 0.55 * n1 - pit + 0.30 * n3 + 0.35;
+      } else if (kind === 'leather') {
+        const n1 = _tileValueNoise(u, v, 20, 7);
+        const n2 = _tileValueNoise(u, v, 40, 19);
+        const pebble = Math.sin(n1 * Math.PI * 2) * 0.22 + (1 - Math.abs(n2 * 2 - 1)) * 0.45;
+        val = 0.30 + pebble * 0.65 + 0.14 * _tileValueNoise(u, v, 64, 41);
+      } else {
+        // wax_skin: fine organic pores + gentle cooled wax micro-crackle
+        const n1 = _tileValueNoise(u, v, 12, 5);
+        const n2 = _tileValueNoise(u, v, 32, 23);
+        const crack = Math.abs(_tileValueNoise(u, v, 16, 37) - 0.5);
+        const pore = Math.pow(_tileValueNoise(u, v, 64, 53), 2.5) * 0.32;
+        val = 0.45 * n1 + 0.25 * n2 - pore + Math.min(0.2, crack * 0.5) + 0.12;
+      }
+      h[y * S + x] = val;
+    }
+  }
+  const data = new Uint8Array(S * S * 4);
+  const bump = kind === 'fabric' ? 2.4 : kind === 'metal' ? 2.8 : kind === 'leather' ? 2.2 : 1.9;
+  for (let y = 0; y < S; y++) {
+    const ym = (y + S - 1) % S, yp = (y + 1) % S;
+    for (let x = 0; x < S; x++) {
+      const xm = (x + S - 1) % S, xp = (x + 1) % S;
+      const dx = (h[y * S + xp] - h[y * S + xm]) * bump;
+      const dy = (h[yp * S + x] - h[ym * S + x]) * bump;
+      const o = (y * S + x) * 4;
+      data[o] = Math.max(0, Math.min(255, Math.round(128 - dx * 127)));
+      data[o + 1] = Math.max(0, Math.min(255, Math.round(128 - dy * 127)));
+      data[o + 2] = Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, h[y * S + x])) * 255)));
+      data[o + 3] = Math.max(140, Math.min(255, Math.round(145 + Math.max(0, Math.min(1, h[y * S + x])) * 110)));
+    }
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  _detailMicroCache.set(kind, tex);
+  return { ...cfg, map: tex };
+}
+
 export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   const isFloor = !!opts.isFloor;
   const reveal = opts.reveal || null;
@@ -626,11 +714,16 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   const brushed = opts.brushed || null, sss = opts.sssWrap || 0;
   const ormolu = opts.ormolu || null; // 'gold' | 'iron' | null
   const beeswax = !!opts.beeswax;
+  const detail = opts.detail ? getDetailMicroTexture(opts.detail) : null;
 
   const extra = {};
   if (brushed) mat.defines = { ...mat.defines, MANOR_BRUSHED: '' };
   if (sss > 0 && !isMetal) mat.defines = { ...mat.defines, MANOR_SSS: Math.min(1, sss).toFixed(3) };
   if (isViewmodel) mat.defines = { ...mat.defines, MANOR_VM: '' };
+  if (detail) {
+    extra.uDetailMap = { value: detail.map };
+    extra.uDetailParams = { value: new THREE.Vector4(detail.uvScale, detail.strength, detail.roughMod, detail.aoMod) };
+  }
   if (isFloor) {
     extra.uRubbleAlbedo = { value: opts.rubbleAlbedo };
     extra.uRubbleNormalRough = { value: opts.rubbleNormalRough };
@@ -657,6 +750,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
     const v = variant();
     return [
       isFloor && 'floor', reveal && 'reveal', ormolu && (ormolu === 'iron' ? 'ormoluIron' : 'ormolu'), beeswax && 'beeswax',
+      detail && `det_${detail.kind}`,
       mat.clearcoat > 0 && 'coat', mat.sheen > 0 && 'sheen',
       isViewmodel && 'vm', isMetal && 'metal', mat.iridescence > 0 && 'film', brushed && `brushed${[brushed.amount, !!brushed.lathe, ...brushed.axis].join(',')}`, sss && `wax${sss}`, v.orm ? 'orm' : v.roughMetal && 'rm', v.rawAlbedo && 'raw',
     ].filter(Boolean).join('+') || 'std';
@@ -707,6 +801,7 @@ varying float vBeeswaxHeight;` : '';
       varying vec3 vManorPos;
       ${brushed ? 'varying vec3 vManorAxis;' : ''}
       ${beeswax ? 'varying float vBeeswaxLocalY;\nvarying float vBeeswaxPhase;\nvarying float vBeeswaxHeight;' : ''}
+      ${detail ? 'uniform sampler2D uDetailMap;\nuniform vec4 uDetailParams;' : ''}
       ${COMMON_LIGHTING_GLSL}
       ${MANOR_ROOM_LIGHT_GLSL}
       ${isFloor ? FLOOR_DECL : ''}
@@ -717,6 +812,18 @@ varying float vBeeswaxHeight;` : '';
       chunk('metalnessmap_fragment', 'float metalnessFactor = metalness * manorOrm.b;');
     }
     if (isFloor) chunk('normal_fragment_maps', FLOOR_NORMAL_BODY);
+    else if (detail) chunk('normal_fragment_maps', /* glsl */ `
+      float manorDetFade = smoothstep(6.5, 1.2, length(vViewPosition));
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+        vec4 manorDetS = texture2D(uDetailMap, vNormalMapUv * uDetailParams.x);
+        vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+        mapN.xy *= normalScale;
+        mapN.xy += (manorDetS.xy * 2.0 - 1.0) * (uDetailParams.y * manorDetFade);
+        normal = normalize(tbn * mapN);
+      #else
+        vec4 manorDetS = vec4(0.5, 0.5, 0.5, 1.0);
+      #endif
+    `);
     // Only the frame that three's clearcoat code reads afterwards; the loops over THREE lights are gone.
     chunk('lights_fragment_begin', /* glsl */ `
       vec3 geometryPosition = -vViewPosition;
@@ -727,7 +834,7 @@ varying float vBeeswaxHeight;` : '';
         geometryClearcoatNormal = clearcoatNormal;
       #endif`);
     chunk('lights_fragment_maps', '');
-    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm, brushed, sss, ormolu, beeswax }));
+    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm, brushed, sss, ormolu, beeswax, detail: !!detail }));
     chunk('aomap_fragment', ''); // the occlusion is already in manorColor
     chunk('opaque_fragment', 'outgoingLight = manorColor;\n#include <opaque_fragment>');
   };
@@ -797,7 +904,7 @@ const FLOOR_NORMAL_BODY = /* glsl */ `
   normal = normalize(tbn * mapN);
 `;
 
-function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, sss, ormolu, beeswax }) {
+function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, sss, ormolu, beeswax, detail = false }) {
   return /* glsl */ `
       vec3 manorColor;
       {
@@ -812,6 +919,9 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
         #ifdef USE_AOMAP
           ao = (${orm ? 'manorOrm.r' : 'texture2D(aoMap, vAoMapUv).r'} - 1.0) * aoMapIntensity + 1.0;
         #endif
+        ${detail ? `
+        rough = clamp(rough + (manorDetS.z - 0.5) * uDetailParams.z * manorDetFade, 0.07, 0.98);
+        ao *= mix(1.0, manorDetS.w, uDetailParams.w * manorDetFade);` : ''}
         ${isFloor ? 'ao *= fData.g;' : ''}
         float NoV = max(dot(N, V), 1e-4);
         ${ormolu || beeswax ? `float reliefH = ${orm ? 'manorOrm.a' : '0.5'};` : ''}
@@ -2212,13 +2322,19 @@ export function createShadowDepthMaterial() {
       uPack16: { value: 0.0 }, // 1: write the depth as 16 bits into both RG and BA (the caller masks one pair off)
     },
     vertexShader: /* glsl */ `
+      #include <skinning_pars_vertex>
       out vec3 vWorldPos;
       void main() {
+        vec3 transformed = vec3(position);
+        #ifdef USE_SKINNING
+          #include <skinbase_vertex>
+          #include <skinning_vertex>
+        #endif
         vec4 wp;
         #ifdef USE_INSTANCING
-          wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
         #else
-          wp = modelMatrix * vec4(position, 1.0);
+          wp = modelMatrix * vec4(transformed, 1.0);
         #endif
         vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;

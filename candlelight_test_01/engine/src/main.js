@@ -1817,6 +1817,7 @@ async function init() {
   // ---------------------------------------------------------------------------------------------------- the household
   const nav = createNav({ portals, walkMap });
   const bodyProxies = new Map();
+  const skinnedShadows = new Map();
   const proxyGeo = new THREE.SphereGeometry(1, 12, 8);
   const proxyCap = 64;
   const proxyInst = new THREE.InstancedMesh(proxyGeo, shadowDepthMat, proxyCap);
@@ -1826,9 +1827,17 @@ async function init() {
   proxyInst.userData.regions = [0, -1]; // two entries keep it out of the room lights' maps, which are drawn once and kept
   handShadowScene.add(proxyInst);
   const _proxyMat = new THREE.Matrix4();
+  const enemyMaterialOpts = (mat) => {
+    const n = (mat.name || '').toLowerCase();
+    if (n.includes('wax_skin')) return { sssWrap: 0.72, detail: 'wax_skin' };
+    if (n.includes('brocade_coat')) return { detail: 'fabric' };
+    if (n.includes('corroded_iron')) return { isMetal: true, detail: 'metal' };
+    if (n.includes('worn_leather')) return { detail: 'leather' };
+    return {};
+  };
   enemies = createEnemies({
     scene: opaqueScene, materials, sharedUniforms, full: fullCampaign, rapier,
-    assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms }) : null]))),
+    assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms, materialOpts: enemyMaterialOpts }) : null]))),
     physics, nav, portals, sound, combat, progress, save: puzzle.save,
     openDoor: (id) => wing2.openBy(id), rattleDoor: (id) => wing2.rattle(id),
     onHurt: (n) => {
@@ -1837,8 +1846,31 @@ async function init() {
       defeat.flash(hp);
       if (hp <= 0) defeat.fall();
     },
-    addShadow: (shadow, room) => { bodyProxies.set(shadow, room); },
-    removeShadow: (shadow) => { bodyProxies.delete(shadow); },
+    addShadow: (shadow, room) => {
+      if (shadow.mesh?.isSkinnedMesh) {
+        const sm = new THREE.SkinnedMesh(shadow.mesh.geometry, shadowDepthMat);
+        sm.skeleton = shadow.mesh.skeleton;
+        sm.bindMatrix.copy(shadow.mesh.bindMatrix);
+        sm.bindMatrixInverse.copy(shadow.mesh.bindMatrixInverse);
+        sm.matrixAutoUpdate = false;
+        sm.frustumCulled = false;
+        sm.visible = false;
+        sm.userData.regions = [0, -1];
+        sm.userData.isSkinnedShadow = true;
+        handShadowScene.add(sm);
+        skinnedShadows.set(shadow, { mesh: sm, src: shadow.mesh, root: shadow.root, room });
+      } else {
+        bodyProxies.set(shadow, room);
+      }
+    },
+    removeShadow: (shadow) => {
+      bodyProxies.delete(shadow);
+      const entry = skinnedShadows.get(shadow);
+      if (entry) {
+        handShadowScene.remove(entry.mesh);
+        skinnedShadows.delete(shadow);
+      }
+    },
   });
   let calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
   /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
@@ -2681,7 +2713,20 @@ async function init() {
         }
         proxyInst.count = proxyCount;
         if (proxyCount > 0) proxyInst.instanceMatrix.needsUpdate = true;
-        for (const m of handShadowScene.children) m.visible = m === proxyInst ? proxyCount > 0 : m.userData.regions.some((q) => lit.has(q));
+        for (const entry of skinnedShadows.values()) {
+          const vis = lit.has(REGION[entry.room()]) && entry.root.visible;
+          entry.mesh.visible = vis;
+          if (vis) {
+            entry.root.updateMatrixWorld(true);
+            entry.src.skeleton.update();
+            entry.mesh.matrix.copy(entry.src.matrixWorld);
+            entry.mesh.matrixWorld.copy(entry.src.matrixWorld);
+          }
+        }
+        for (const m of handShadowScene.children) {
+          if (m.userData?.isSkinnedShadow) continue;
+          m.visible = m === proxyInst ? proxyCount > 0 : m.userData.regions.some((q) => lit.has(q));
+        }
         let litMask = 0;
         for (const r of lit) litMask |= (1 << r);
         staticShadowUnion?.setMask(litMask);

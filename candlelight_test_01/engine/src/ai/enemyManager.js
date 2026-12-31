@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ARCHETYPES, HOUSEHOLD, ZONES } from './archetypes.js';
 import { createSoundBus } from './soundBus.js';
-import { createFlameBatchGeometry, TAPERS } from './waxPlaceholder.js';
+import { createFlameBatchGeometry, MAX_TAPERS } from './waxPlaceholder.js';
 import { createEnemyBT } from './enemyBT.js';
 
 /**
@@ -32,7 +32,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   let time = 0, turn = 0, lastSting = -99, tension = 0, darkFor = 0, nextId = 1;
   const player = { x: 0, y: 0, z: 0, eye: 1.6, crouching: false, held: null, room: 'zone_a', out: true };
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), dir = [0, 0];
-  const flameBatch = createFlameBatchGeometry(MAX_ACTIVE * TAPERS.length);
+  const flameBatch = createFlameBatchGeometry(MAX_ACTIVE * MAX_TAPERS);
   const flameMesh = new THREE.Mesh(flameBatch.geo, materials.warmEmitter);
   flameMesh.name = 'taper-flames';
   flameMesh.userData.everywhere = true;
@@ -471,9 +471,9 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
 
   function updateFlameBatch(awake) {
     let flames = 0;
-    const maxFlames = MAX_ACTIVE * TAPERS.length;
+    const maxFlames = MAX_ACTIVE * MAX_TAPERS;
     for (const e of awake) {
-      if (!e.model?.writeFlames || !portals.visible.has(e.room) || flames + TAPERS.length > maxFlames) continue;
+      if (!e.model?.writeFlames || !portals.visible.has(e.room) || flames + MAX_TAPERS > maxFlames) continue;
       flames += e.model.writeFlames(flamePos, flameNrm, flames, time, [e.x, e.z], e.yaw);
     }
     flameMesh.visible = flames > 0;
