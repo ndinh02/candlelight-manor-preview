@@ -1,29 +1,62 @@
-# Candlelight Manor — The Frozen Hour (Zones A–I)
+<div align="center">
 
-**Live Interactive WebGL2 Preview:** [https://ndinh02.github.io/candlelight-manor-preview/](https://ndinh02.github.io/candlelight-manor-preview/)
+# 🕯️ Candlelight Manor: The Frozen Hour
 
-A real-time **3-wing / 9-room** first-person WebGL2 survival-horror game set in **Palazzo Bellamore**, frozen at **11:47 PM**: **Three.js** + **`three-mesh-bvh`** + **native C++20 4-bounce multi-room L1-SH GI baker** + **custom GLSL WebGL2** shaders (Cook-Torrance multi-scatter GGX, analytical doorway portals, parallax-corrected `RGBA16F` PMREM room probes, Baroque Ormolu metalwork, Beer-Lambert melted beeswax SSS, blackbody fire, two-pass refractive cut crystal, POM/RNM bullet decals, pooled combat VFX, Dual-Kawase bloom + AgX filmic tone mapping) + native Web Audio HRTF/`ConvolverNode` spatial audio.
+**A survival-horror game that runs in your browser. It is 11:47 PM in Palazzo Bellamore, and it has been for a long time.**
 
-Dual-Kelvin lighting rule: **Wing 1** is 100% firelight (`1820K–2400K`); **Wings 2 & 3** introduce cold `7000K` moonlight only at exterior apertures (`zone_f` atelier slit and `zone_h` conservatory glasshouse):
-- **Wing 1 (Default Demo):** `zone_a` Grand Baroque Hall, `zone_b` Library Study & Hearth, `zone_c` Parlor Alcove & Portrait
-- **Wing 2 (`?wing2=1` / `?mode=full`):** `zone_d` Servants' Cloister, `zone_e` Steward's Hearth (**Safe Room**, Ledger & Trunk), `zone_f` Mason's Atelier (`7000K` slit, slate & mold)
-- **Wing 3 (`?mode=full`):** `zone_g` Clockwork & Bell Rotunda, `zone_h` Moonlit Conservatory (`7000K` dominant, cistern & bells), `zone_i` Horologist's Reliquary (climax altar)
+[**▶ Play it now**](https://ndinh02.github.io/candlelight-manor-preview/) · [Controls](#controls) · [Run it yourself](#run-it-yourself) · [Design bible](candlelight_test_01/BIBLE.md)
 
-**Verified Build (`b9c977e`):** `29.96 MB` full `dist/` (`< 35.00 MB` cap) · `7.02 MB` Wing 1 boot (`< 12.00 MB` cap) · `9` MikkTSpace `.glb` models (`3.87 MB`, all `inward=0`) · `124` audio files / `91` events (`6.69 MB`) · `118` / `154` / `84` draw calls (`wing1` / `wing2` / `rotunda`) · `167` / `179` draw calls w/ 1–4 active `wax_servant`s (`< 180` cap) · `18/18` `verify_engine.mjs` PASS · `17/17` `test_weapons.mjs` PASS.
+![The Wax-Bound Servant, lit only by the candles melted onto his head and shoulders](docs/screenshots/hero_wax_servant.jpg)
 
----
+*The Wax-Bound Servant. Every light on him comes from his own candles.*
 
-## Preview Captures
+</div>
 
-| Zone A · Grand Baroque Hall | Zone B · Library Study & Hearth | Zone C · Parlor Alcove & Portrait |
+You walk nine candlelit rooms with a lantern, three old guns and not enough ammunition. The clocks have stopped, the servants have not. It is built with Three.js and WebGL2, and nothing needs installing.
+
+All pictures on this page are taken in the game, except the grey studio strip of his walk and attack.
+
+## The house
+
+| Grand Baroque Hall | Library Study | Cut crystal and candle wax |
 |---|---|---|
-| ![Wide Hall](candlelight_test_01/audit_phase3/p3_01_zone_a_hall.png) | ![Library Study](candlelight_test_01/audit_phase3/p3_02_zone_b_study.png) | ![Parlor Alcove](candlelight_test_01/audit_phase3/p3_03_zone_c_parlor.png) |
+| ![A fallen chandelier burning in the hall](docs/screenshots/hall.jpg) | ![The study by firelight](docs/screenshots/library.jpg) | ![Crystal drops and a melting candle, close up](docs/screenshots/crystal.jpg) |
 
-| Doorway Portal (Hall → Study) | Melted Wax, Fire & Ormolu Rims | Two-Pass Refractive Cut Crystals |
+| Clockwork Rotunda | Moonlit Conservatory | Steward's Hearth, the safe room |
 |---|---|---|
-| ![Doorway Portal](candlelight_test_01/audit_phase3/p3_04_doorway_portal.png) | ![Candle & Ormolu Macro](candlelight_test_01/audit_v3/v3_02_macro_candles_ormolu.png) | ![Crystal Macro](candlelight_test_01/audit_v3/v3_03_macro_crystals.png) |
+| ![The stopped clockwork under a vaulted dome](docs/screenshots/rotunda.jpg) | ![Moonlight through the glasshouse windows](docs/screenshots/conservatory.jpg) | ![A fire burning in the safe room](docs/screenshots/safe_room.jpg) |
 
----
+| Wing | Rooms | Light |
+|---|---|---|
+| **1** (default demo) | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
+| **2** (`?wing2=1`) | Servants' Cloister, Steward's Hearth, Mason's Atelier | firelight, and cold moonlight in the atelier |
+| **3** (`?mode=full`) | Clockwork Rotunda, Moonlit Conservatory, Horologist's Reliquary | firelight, and 7000 K moonlight in the conservatory |
+
+## Who else is in it
+
+| Enemy | How it hunts | State |
+|---|---|---|
+| **Wax-Bound Servant** | slow and limping, until he sees you | rebuilt from its design sheet, with recorded walking and a coat that swings |
+| **Vesper Choir Stalker** | nearly blind, hunts by sound | being rebuilt |
+| **Wing Warden** | armoured, follows with a cracked bell | first version |
+
+| By lantern | By candle |
+|---|---|
+| ![The servant in lantern light](docs/screenshots/servant_lantern.jpg) | ![The servant in candlelight](docs/screenshots/servant_candle.jpg) |
+
+![Six frames of his limping walk, then six of his attack](docs/screenshots/servant_motion.jpg)
+
+*Top: his walk, from a motion recording of a limping person. Bottom: his attack, posed by hand.*
+
+## Under the hood
+
+- **Light:** four-bounce global illumination, baked by a C++20 tool, for all nine rooms. Doorways let light from one room into the next.
+- **Materials:** custom GLSL for wax that light passes through, gilded metal, refracting crystal and fire.
+- **Characters:** mocap walking, planted feet, a simulated coat, and candles that light whoever wears them.
+- **Sound:** 3D audio with a different echo in each room. Enemies hear you through walls and doors.
+- **Size:** the whole built game is 43 MB.
+
+The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, review and blind tests.
 
 ## Controls
 
@@ -41,17 +74,20 @@ Dual-Kelvin lighting rule: **Wing 1** is 100% firelight (`1820K–2400K`); **Win
 | `H` | Toggle HUD panel |
 | `Alt+` chords | Dev overlays (`G` GI, `V` pass inspector, `[` / `]` exposure EV, camera presets) |
 
----
+## Run it yourself
 
-## Local Run, Build & Re-Baking GI
+Needs Node 20 or newer.
 
 ```bash
-# Run or build with Vite (Node 20+)
 cd candlelight_test_01/engine
 npm ci
 npm run dev                     # http://localhost:5173/ with hot reload
 npm run build && npm run preview  # http://localhost:4173/, built site from dist/
+```
 
+Run everything below from the repository root:
+
+```bash
 # Re-generate scene layout & re-bake C++20 4-bounce L1-SH GI for all nine rooms
 python3 candlelight_test_01/tools/generate_scene_spec.py
 g++ -O3 -std=c++20 -fopenmp candlelight_test_01/engine/cpp_gi/gi_baker.cpp -o candlelight_test_01/engine/cpp_gi/gi_baker
@@ -64,7 +100,11 @@ node candlelight_test_01/tools/test_weapons.mjs
 node candlelight_test_01/tools/verify_engine.mjs
 ```
 
+The last command drives the built game in a headless browser, so keep `npm run preview` running. It needs Playwright installed.
+
 Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to `main` builds and publishes via `.github/workflows/pages.yml` (Settings > Pages > Source: "GitHub Actions"). Master design docs live in [`candlelight_test_01/BIBLE.md`](candlelight_test_01/BIBLE.md).
+
+### URL switches
 
 | URL switch | What it does |
 |---|---|
@@ -75,11 +115,22 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 | `?depthfirst=0` | Skips the depth-only pre-pass before room lighting, to compare speed |
 | `?testSkin=1` | Shows the 2-bone skinned-hand fixture in the viewmodel pass |
 
+### Settings worth knowing
+
 On a slow graphics card the game automatically lowers render sharpness (down to half resolution) before dropping frames; the FPS line in the control panel shows the current sharpness, and **Speed** sets it manually (`autoSharp` / `sharpness`). **Camera > Head movement** scales walking/breathing camera motion from `0` (off) to `1` (full stride), defaulting to `0.25`.
 
 For looking round, **Inspect** in the panel has *No enemies* and *Unlock every door*. Neither is saved. **Lighting > Lights in the house** sets how strongly the house's own lamps burn (0.5 to begin with), **Your own light** how strong yours is.
 
-Lamps with `"power": 0` in `scene_spec.json` are burnt out. Change them in `tools/generate_scene_spec.py`, then run the generator and the light baker again (below).
+Lamps with `"power": 0` in `scene_spec.json` are burnt out. Change them in `tools/generate_scene_spec.py`, then run the generator and the light baker again (above).
 
 The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 
+## Tests
+
+197 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
+
+## Credits
+
+- Walking, running and standing motion: [The 100STYLE Dataset - Ian Mason](https://zenodo.org/records/8127870), CC BY 4.0.
+- Furniture and surface scans: [Poly Haven](https://polyhaven.com), CC0.
+- Every asset and its source: [PROVENANCE.md](candlelight_test_01/assets/PROVENANCE.md).

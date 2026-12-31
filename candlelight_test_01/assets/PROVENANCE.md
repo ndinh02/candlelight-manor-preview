@@ -21,3 +21,10 @@ All third-party scans below were fetched offline via `threejs-skills/threejs-pho
 | `aged_stucco_rubble` | [damaged_plaster](https://polyhaven.com/a/damaged_plaster) | CC0 1.0 | 1024×1024 PNG, tint `(0.76, 0.72, 0.66)`, unpacked ARM → AO/Roughness |
 | `aged_hardwood_planks` | [diagonal_parquet](https://polyhaven.com/a/diagonal_parquet) | CC0 1.0 | 1024×1024 PNG, tint `(0.64, 0.56, 0.48)`, unpacked ARM → AO/Roughness |
 | `tufted_oxblood_leather` | [brown_leather](https://polyhaven.com/a/brown_leather) | CC0 1.0 | 1024×1024 PNG, tint `(0.62, 0.24, 0.22)`, unpacked ARM → AO/Roughness |
+
+## Motion (`models/enemies/wax_servant.glb`)
+
+| Clips | Source | License | Modifications |
+| --- | --- | --- | --- |
+| `wax_idle`, `wax_investigate`, `wax_walk`, `wax_chase` | [The 100STYLE Dataset - Ian Mason](https://zenodo.org/records/8127870): `DragRightLeg_ID`, `LimpRight_FW`, `Zombie_FR` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Short loops cut out, moved onto the servant's skeleton, stooped, feet held to the floor, played at the game's speeds, head turns added (`tools/build_wax_clips.mjs`, `tools/wax_mocap.json`) |
+| the other eight `wax_*` clips | posed for this game in `tools/build_wax_clips.mjs` | own work | none |

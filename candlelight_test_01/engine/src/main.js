@@ -1829,7 +1829,7 @@ async function init() {
   const _proxyMat = new THREE.Matrix4();
   const enemyMaterialOpts = (mat) => {
     const n = (mat.name || '').toLowerCase();
-    if (n.includes('wax_skin')) return { sssWrap: 0.72, detail: 'wax_skin' };
+    if (n.includes('wax_skin')) return { sssWrap: 0.3, detail: 'wax_skin' }; // more, and a near candle floods the face flat orange
     if (n.includes('brocade_coat')) return { detail: 'fabric' };
     if (n.includes('corroded_iron')) return { isMetal: true, detail: 'metal' };
     if (n.includes('worn_leather')) return { detail: 'leather' };

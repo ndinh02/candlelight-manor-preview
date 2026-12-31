@@ -7,3 +7,5 @@ candlelight_test_01/audit_v2/
 *.log
 candlelight_test_01/engine/dist/
 candlelight_test_01/engine/public/basis/
+candlelight_test_01/.scratch/
+__pycache__/

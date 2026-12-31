@@ -30,7 +30,7 @@ const TIER_BUDGETS = {
   props: { maxTris: 25000, maxBytes: 2.2 * MB, maxBones: 0 }, // hero ceiling (std props target <= 5K / 500 KB)
   pickups: { maxTris: 4500, maxBytes: 650 * KB, maxBones: 0 },
   viewmodel: { maxTris: 32000, maxBytes: 2.8 * MB, maxBones: 32 },
-  enemies: { maxTris: 24000, maxBytes: 2.4 * MB, maxBones: 32 },
+  enemies: { maxTris: 24000, maxBytes: 2.4 * MB, maxBones: 32, maxCoatBones: 32 }, // coat_* bones carry simulated cloth and are counted apart
 };
 
 const DIST_TOTAL_CAP = 55 * MB;
@@ -165,7 +165,9 @@ function validateModel(filePath, modelsDir, strict) {
     }
   }
 
-  const bones = Math.max(0, ...(gltf.skins || []).map((s) => (s.joints || []).length));
+  const coat = (s) => (s.joints || []).filter((j) => /^coat_/.test(gltf.nodes[j].name ?? '')).length;
+  const coatBones = Math.max(0, ...(gltf.skins || []).map(coat));
+  const bones = Math.max(0, ...(gltf.skins || []).map((s) => (s.joints || []).length - coat(s)));
 
   if (!isCollision) {
     if (missingNormal > 0) errors.push(`${missingNormal} prim(s) missing NORMAL`);
@@ -177,6 +179,7 @@ function validateModel(filePath, modelsDir, strict) {
     if (tris > budget.maxTris) errors.push(`tris ${tris} > ${tier} cap ${budget.maxTris}`);
     if (bytes > budget.maxBytes) errors.push(`size ${(bytes / KB).toFixed(1)} KB > ${tier} cap ${(budget.maxBytes / KB).toFixed(1)} KB`);
     if (budget.maxBones > 0 && bones > budget.maxBones) errors.push(`bones ${bones} > ${tier} cap ${budget.maxBones}`);
+    if (coatBones > (budget.maxCoatBones ?? 0)) errors.push(`coat bones ${coatBones} > ${tier} cap ${budget.maxCoatBones ?? 0}`);
 
     const hasTextures = (gltf.textures || []).length > 0;
     if (hasTextures && !exts.has('KHR_texture_basisu')) {

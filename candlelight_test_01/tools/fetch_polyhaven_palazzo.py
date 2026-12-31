@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,9 +22,17 @@ CONVERT_PY = ROOT / "tools/blender_convert_polyhaven.py"
 WIRE_AO = ROOT / "tools/wire_glb_ao.mjs"
 PROPS_OUT = ROOT / "assets/models/props"
 TEX_OUT = ROOT / "textures"
-SCRATCH = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/polyhaven_raw")
+SCRATCH = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch")) / "polyhaven_raw"
 SCRATCH.mkdir(parents=True, exist_ok=True)
 PROPS_OUT.mkdir(parents=True, exist_ok=True)
+
+
+def find_blender():
+    for b in (os.environ.get("BLENDER"), shutil.which("blender"), "/Applications/Blender.app/Contents/MacOS/Blender"):
+        if b and Path(b).exists():
+            return b
+    sys.exit("Blender not found: set BLENDER to its executable")
+
 
 # (asset_id, out_file, max_tris, extra_blender_args)
 MODELS = [
@@ -196,6 +205,7 @@ def main():
         "| --- | --- | --- | --- | --- |",
     ]
 
+    blender = find_blender()
     blender_env = {**os.environ, "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
     blender_env.pop("PYENV_VERSION", None)
 
@@ -211,7 +221,7 @@ def main():
             model_gltf = matches[0]
         out_glb = PROPS_OUT / out_file
         subprocess.run([
-            "blender", "-b", "--factory-startup", "-t", "2", "--python-exit-code", "1",
+            blender, "-b", "--factory-startup", "-t", "2", "--python-exit-code", "1",
             "-P", str(CONVERT_PY), "--", str(model_gltf), str(out_glb), str(max_tris), *extra_args,
         ], check=True, env=blender_env)
         recompress_glb_jpegs(out_glb, quality=74, max_kb=180)

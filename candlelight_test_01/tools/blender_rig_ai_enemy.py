@@ -70,6 +70,7 @@ def parse_args():
     p.add_argument("--out", required=True)
     p.add_argument("--stats-json", default=None)
     p.add_argument("--max-raw-mb", type=float, default=3.10)
+    p.add_argument("--no-gates", action="store_true", help="report failed limits without stopping")
     args = p.parse_args(argv)
     if args.no_wax_details:
         args.add_wax_details = False
@@ -84,6 +85,14 @@ def parse_args():
     elif args.cloth_sim is None:
         args.cloth_sim = (args.enemy == "wax_servant")
     return args
+
+
+def gate(args, **limits):
+    """Stops the run when a limit is broken. Each value is (measured, ok). Run Blender with --python-exit-code 1."""
+    bad = [f"{name}={value}" for name, (value, ok) in limits.items() if not ok]
+    print(f"[GATE] {'FAIL ' + ', '.join(bad) if bad else 'ok ' + ', '.join(limits)}", flush=True)
+    if bad and not args.no_gates:
+        raise RuntimeError(f"limit broken: {', '.join(bad)}")
 
 
 def g2b(v):
@@ -846,7 +855,8 @@ def assign_four_materials(obj, bones):
         elif n == "brocade_coat":
             bsdf.inputs["Sheen Weight"].default_value = 0.55
             bsdf.inputs["Sheen Roughness"].default_value = 0.74
-            bsdf.inputs["Sheen Tint"].default_value = (0.76, 0.74, 0.62, 1.0)
+            # The glTF exporter writes the tint and drops the weight, so the tint has to carry it.
+            bsdf.inputs["Sheen Tint"].default_value = (0.76 * 0.55, 0.74 * 0.55, 0.62 * 0.55, 1.0)
         elif n == "worn_leather":
             bsdf.inputs["Coat Weight"].default_value = 0.16
             bsdf.inputs["Coat Roughness"].default_value = 0.48
@@ -1002,7 +1012,8 @@ def unwrap_subset_atlas(proxy_obj, hero_face_fn=None, hero_scale=1.35, label="A"
         print(f"[UV_{label}] Scaled {scaled} hero islands by {hero_scale:.2f}x", flush=True)
     for fc in bm.faces:
         for l in fc.loops:
-            l[uvl].select = True
+            if bpy.app.version < (5, 0):  # 5.0 dropped this flag; select_all below covers it
+                l[uvl].select = True
     bm.to_mesh(proxy_obj.data)
     bm.free()
 
@@ -1036,6 +1047,7 @@ def unwrap_subset_atlas(proxy_obj, hero_face_fn=None, hero_scale=1.35, label="A"
         if gy >= 1.50 and gz >= 0.01:
             face_uv += a
     print(f"[UV_{label}] tot_uv={tot_uv:.3f} face_px_2048={(face_uv * 2048 * 2048) ** 0.5:.0f}px tris={len(me.polygons)}", flush=True)
+    return tot_uv
 
 
 def make_subset_proxy(src_obj, name, allowed_slots):
@@ -1873,6 +1885,7 @@ def verify_and_fix_weights(obj, bones):
             for gid, wt in gs:
                 obj.vertex_groups[gid].add([v.index], wt / s, "REPLACE")
     print(f"[WEIGHTS] Final check: fixed_residual={still_bad}, total_verts={total}", flush=True)
+    return still_bad
 
 
 def main():
@@ -2081,6 +2094,7 @@ def main():
     bm.free()
     final_tris = len(obj.data.polygons)
     print(f"[RETOPO] orig_tris={orig_tris} -> final_tris={final_tris} verts={len(obj.data.vertices)} boundary={bd_cnt} non_manifold={nm_cnt}", flush=True)
+    mesh_limits = dict(final_tris=(final_tris, final_tris < 23800), boundary=(bd_cnt, bd_cnt == 0), non_manifold=(nm_cnt, nm_cnt == 0))
 
     # Fast 30-second cloth & eye geometry visual QA gate (skips Cycles baking!)
     if args.preview_cloth_only:
@@ -2131,7 +2145,9 @@ def main():
             export_draco_mesh_compression_enable=False,
         )
         print(f"[PREVIEW_CLOTH] Exported {out_path} ({out_path.stat().st_size / 1024:.1f} KB, tris={final_tris})", flush=True)
+        gate(args, **mesh_limits)  # after the export, so a failed preview can still be looked at
         return
+    gate(args, **mesh_limits)  # before the slow bake
 
     textures = {
         "brocade": load_detail_tex_np(args.detail_brocade),
@@ -2154,8 +2170,9 @@ def main():
         proxy_a = make_subset_proxy(obj, "_BakeObjA", {0, 1})
         proxy_b = make_subset_proxy(obj, "_BakeObjB", {2, 3})
 
-        unwrap_subset_atlas(proxy_a, hero_face_fn=lambda f: f.calc_center_median().z >= 1.50 and (-f.calc_center_median().y) >= 0.01, hero_scale=1.55, label="A")
-        unwrap_subset_atlas(proxy_b, hero_face_fn=None, hero_scale=1.0, label="B", keep_cloth_pattern_uv=args.cloth_sim)
+        uv_a = unwrap_subset_atlas(proxy_a, hero_face_fn=lambda f: f.calc_center_median().z >= 1.50 and (-f.calc_center_median().y) >= 0.01, hero_scale=1.55, label="A")
+        uv_b = unwrap_subset_atlas(proxy_b, hero_face_fn=None, hero_scale=1.0, label="B", keep_cloth_pattern_uv=args.cloth_sim)
+        gate(args, uv_area_a=(round(uv_a, 3), uv_a < 0.85), uv_area_b=(round(uv_b, 3), uv_b < 0.85))
 
         copy_proxy_uvs_to_main(obj, proxy_a)
         copy_proxy_uvs_to_main(obj, proxy_b)
@@ -2225,7 +2242,8 @@ def main():
         mod = obj.modifiers.new("Armature", "ARMATURE")
         mod.object = arm
 
-    verify_and_fix_weights(obj, bones)
+    residual = verify_and_fix_weights(obj, bones)
+    gate(args, fixed_residual=(residual, residual == 0))
     print(f"[TIME] rigging={time.time() - t0:.1f}s", flush=True)
 
     bpy.ops.object.select_all(action="DESELECT")

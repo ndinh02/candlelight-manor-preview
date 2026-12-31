@@ -430,11 +430,13 @@ void evalStudyParlorLights(
   if (uMuzzleCol.r > 0.001) {
     evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uMuzzlePos, uMuzzleCol, 0.05, outDiff, outSpec);
   }
+  #ifndef MANOR_WICK // whoever wears the candles is lit by each of them, in manorShadeBody
   if (uTaperCol.r > 0.001) {
     // Three stubs on a shoulder: nothing past four metres, and not through a wall.
     float reach = 1.0 - smoothstep(2.4, 4.0, distance(worldPos, uTaperPos));
     if (reach > 0.001) evalPointBRDF(worldPos, N, V, albedo, roughness, metallic, F0, uTaperPos, uTaperCol * reach, 0.035, outDiff, outSpec);
   }
+  #endif
   if (uMoonEnabled > 0.001) {
     float m = moonMask(worldPos + N * 0.01) * uMoonEnabled;
     if (uKeySlotLight == ${MOON_KEY} && uMoonBars > 1.5) m *= parlorShad;
@@ -714,12 +716,17 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   const brushed = opts.brushed || null, sss = opts.sssWrap || 0;
   const ormolu = opts.ormolu || null; // 'gold' | 'iron' | null
   const beeswax = !!opts.beeswax;
+  const wick = opts.wick || null; // { value: 0..1 }: the wearer's own candles, see wearCandles()
   const detail = opts.detail ? getDetailMicroTexture(opts.detail) : null;
 
   const extra = {};
   if (brushed) mat.defines = { ...mat.defines, MANOR_BRUSHED: '' };
   if (sss > 0 && !isMetal) mat.defines = { ...mat.defines, MANOR_SSS: Math.min(1, sss).toFixed(3) };
   if (isViewmodel) mat.defines = { ...mat.defines, MANOR_VM: '' };
+  if (wick) {
+    mat.defines = { ...mat.defines, MANOR_WICK: '' };
+    extra.uWickGlow = wick;
+  }
   if (detail) {
     extra.uDetailMap = { value: detail.map };
     extra.uDetailParams = { value: new THREE.Vector4(detail.uvScale, detail.strength, detail.roughMod, detail.aoMod) };
@@ -749,7 +756,7 @@ export function patchManorPhysicalMaterial(mat, sharedUniforms, opts = {}) {
   const flags = () => {
     const v = variant();
     return [
-      isFloor && 'floor', reveal && 'reveal', ormolu && (ormolu === 'iron' ? 'ormoluIron' : 'ormolu'), beeswax && 'beeswax',
+      isFloor && 'floor', reveal && 'reveal', ormolu && (ormolu === 'iron' ? 'ormoluIron' : 'ormolu'), beeswax && 'beeswax', wick && 'wick',
       detail && `det_${detail.kind}`,
       mat.clearcoat > 0 && 'coat', mat.sheen > 0 && 'sheen',
       isViewmodel && 'vm', isMetal && 'metal', mat.iridescence > 0 && 'film', brushed && `brushed${[brushed.amount, !!brushed.lathe, ...brushed.axis].join(',')}`, sss && `wax${sss}`, v.orm ? 'orm' : v.roughMetal && 'rm', v.rawAlbedo && 'raw',
@@ -781,7 +788,7 @@ varying float vBeeswaxHeight;` : '';
         #endif` : '';
 
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vManorPos;${brushed ? '\nvarying vec3 vManorAxis;' : ''}${beeswaxVertDecl}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vManorPos;${brushed ? '\nvarying vec3 vManorAxis;' : ''}${beeswaxVertDecl}${wick ? '\nattribute vec4 aWick;\nattribute float aWickAll;\nvarying vec4 vWick;\nvarying float vWickAll;' : ''}`)
       .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
         vec4 manorPos = vec4(transformed, 1.0);
         #ifdef USE_BATCHING
@@ -790,7 +797,13 @@ varying float vBeeswaxHeight;` : '';
         #ifdef USE_INSTANCING
           manorPos = instanceMatrix * manorPos;
         #endif
-        vManorPos = (modelMatrix * manorPos).xyz;${brushed ? `\nvManorAxis = mat3(modelMatrix) * vec3(${brushed.axis.map((x) => x.toFixed(3)).join(', ')});` : ''}${beeswaxVertBody}`);
+        vManorPos = (modelMatrix * manorPos).xyz;${brushed ? `\nvManorAxis = mat3(modelMatrix) * vec3(${brushed.axis.map((x) => x.toFixed(3)).join(', ')});` : ''}${beeswaxVertBody}${wick ? /* glsl */ `
+        vWick = aWick;
+        vWickAll = aWickAll;
+        #ifdef USE_SKINNING
+          vWick.xyz = mat3(skinMatrix) * vWick.xyz;
+        #endif
+        vWick.xyz = mat3(modelMatrix) * vWick.xyz;` : ''}`);
 
     const chunk = (name, code) => {
       const tag = `#include <${name}>`;
@@ -802,6 +815,7 @@ varying float vBeeswaxHeight;` : '';
       ${brushed ? 'varying vec3 vManorAxis;' : ''}
       ${beeswax ? 'varying float vBeeswaxLocalY;\nvarying float vBeeswaxPhase;\nvarying float vBeeswaxHeight;' : ''}
       ${detail ? 'uniform sampler2D uDetailMap;\nuniform vec4 uDetailParams;' : ''}
+      ${wick ? 'varying vec4 vWick;\nvarying float vWickAll;\nuniform float uWickGlow;' : ''}
       ${COMMON_LIGHTING_GLSL}
       ${MANOR_ROOM_LIGHT_GLSL}
       ${isFloor ? FLOOR_DECL : ''}
@@ -813,7 +827,7 @@ varying float vBeeswaxHeight;` : '';
     }
     if (isFloor) chunk('normal_fragment_maps', FLOOR_NORMAL_BODY);
     else if (detail) chunk('normal_fragment_maps', /* glsl */ `
-      float manorDetFade = smoothstep(6.5, 1.2, length(vViewPosition));
+      float manorDetFade = smoothstep(6.5, 1.2, length(vViewPosition)) * smoothstep(0.14, 0.24, roughnessFactor); // no pores on a wet eye
       #ifdef USE_NORMALMAP_TANGENTSPACE
         vec4 manorDetS = texture2D(uDetailMap, vNormalMapUv * uDetailParams.x);
         vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
@@ -834,7 +848,7 @@ varying float vBeeswaxHeight;` : '';
         geometryClearcoatNormal = clearcoatNormal;
       #endif`);
     chunk('lights_fragment_maps', '');
-    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm, brushed, sss, ormolu, beeswax, detail: !!detail }));
+    chunk('lights_fragment_end', manorShadeBody({ isFloor, reveal: !!reveal, isViewmodel, isMetal, orm: v.orm, brushed, sss, ormolu, beeswax, detail: !!detail, wick }));
     chunk('aomap_fragment', ''); // the occlusion is already in manorColor
     chunk('opaque_fragment', 'outgoingLight = manorColor;\n#include <opaque_fragment>');
   };
@@ -845,10 +859,49 @@ varying float vBeeswaxHeight;` : '';
     uniforms: { value: sharedUniforms, configurable: true },
     isManorPhysical: { value: true, configurable: true },
     manorFlags: { get: flags, configurable: true },
+    manorOpts: { value: opts, configurable: true },
   });
   mat.needsUpdate = true;
   return mat;
 }
+
+/**
+ * Lights a body by the candles it wears. `wicks`: [bone, x, y, z] in bone space; `glow()`: 0..1, read every frame.
+ * The mesh gets its own copies of its materials (same shader programs), because every wearer burns and goes out alone.
+ */
+export function wearCandles(mesh, wicks, glow, sharedUniforms) {
+  const geo = mesh.geometry;
+  if (!geo.attributes.aWick) { // shared by all who wear this mesh
+    const { bones, boneInverses } = mesh.skeleton, pos = geo.attributes.position, out = new Float32Array(pos.count * 4), all = new Float32Array(pos.count);
+    const at = wicks.map(([name, x, y, z]) => {
+      const toBone = boneInverses[bones.findIndex((b) => b.name === name)].clone().multiply(mesh.bindMatrix);
+      return { p: new THREE.Vector3(x, y, z).applyMatrix4(toBone.clone().invert()), metres: toBone.getMaxScaleOnAxis() };
+    });
+    const v = new THREE.Vector3(), d = new THREE.Vector3(), sum = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      sum.set(0, 0, 0);
+      let near = 1;
+      for (const { p, metres } of at) {
+        const dist = d.subVectors(p, v).length() * metres;
+        near = Math.min(near, dist);
+        const fall = WICK_FLUX / (dist * dist + 0.006);
+        all[i] += fall;
+        sum.addScaledVector(d, fall / Math.max(dist, 1e-3)); // still in mesh units: skinning scales it to metres
+      }
+      sum.toArray(out, i * 4);
+      out[i * 4 + 3] = near;
+    }
+    geo.setAttribute('aWick', new THREE.BufferAttribute(out, 4));
+    geo.setAttribute('aWickAll', new THREE.BufferAttribute(all, 1));
+  }
+  const wick = { get value() { return glow(); } };
+  const own = (m) => patchManorPhysicalMaterial(m.clone(), sharedUniforms, { ...m.manorOpts, wick });
+  const mats = [mesh.material].flat().map(own);
+  mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+  return () => mats.forEach((m) => m.dispose());
+}
+const WICK_FLUX = 0.09;
 
 /** Everything direct except the held light: chandelier (shadowed), study, parlor, banker lamp, muzzle flash. */
 const MANOR_ROOM_LIGHT_GLSL = /* glsl */ `
@@ -904,7 +957,7 @@ const FLOOR_NORMAL_BODY = /* glsl */ `
   normal = normalize(tbn * mapN);
 `;
 
-function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, sss, ormolu, beeswax, detail = false }) {
+function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, sss, ormolu, beeswax, detail = false, wick = null }) {
   return /* glsl */ `
       vec3 manorColor;
       {
@@ -976,6 +1029,23 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
           ${isMetal ? 'vec3 ms = multiScatter(F0, NoV, rough); directSpec *= ms;' : ''}
           vec3 directTotal = (directDiff + directSpec * specGain${isFloor ? ' * floorSpecBoost' : ''}) * ${isMetal ? '(0.28 + 0.72 * ao)' : beeswax ? '(0.45 + 0.55 * ao)' : '(0.35 + 0.65 * ao)'};
 
+          ${wick ? /* glsl */ `
+          // His own candles, worked out per vertex at rest and turned with the bones: the summed direction, and the total whatever
+          // its direction, so that a face between two flames is not left dark because they cancel out.
+          float wickE = length(vWick.xyz);
+          if (uWickGlow > 0.001 && wickE > 1e-4) {
+            vec3 wickL = vWick.xyz / wickE, wickH = normalize(wickL + V);
+            float wickRaw = dot(N, wickL), wickNoL = max(wickRaw, 0.0);
+            vec3 wickRad = vec3(1.0, 0.50, 0.17) * wickE * uWickGlow;
+            vec3 wickWrap = vec3(0.26, 0.09, 0.045) * ${(sss || 0).toFixed(2)};
+            directTotal += (1.0 - metal) * albedo / PI * wickRad * clamp((vec3(wickRaw) + wickWrap) / (1.0 + wickWrap), 0.0, 1.0) * ao;
+            directTotal += mix(albedo, F0 * 1.6, metal) / PI * vec3(1.0, 0.50, 0.17) * uWickGlow * 0.085 * vWickAll * (0.75 + 0.25 * wickRaw) * ao * ao;
+            float wickA = max(rough < 0.2 ? 0.03 : 0.09, rough * rough); // several flames, not a point; an eye keeps its glint
+            directTotal += manorD_GGX(max(dot(N, wickH), 0.0), wickA) * V_SmithGGX(NoV, wickNoL, wickA) * F_Schlick(max(dot(V, wickH), 0.0), F0) * wickRad * wickNoL * ao;
+            ${sss ? `
+            // The wax under each flame lets its light through, by nearly the law of the room candles: red travels farthest.
+            directTotal += sqrt(albedo) * exp(-vWick.w * vec3(46.0, 64.0, 115.0)) * vec3(3.4, 1.85, 0.46) * 0.6 * uWickGlow * (0.72 + 0.45 * (1.0 - NoV));` : ''}
+          }` : ''}
           ${isFloor ? /* glsl */ `
           // Projected shimmering crystal caustics on the diamond stone floor
           if (caustic > 0.001) {
@@ -1015,12 +1085,13 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
             ${sss ? `
             // Wax: light creeps past the edge of the shadow, and through whatever stands between it and the eye.
             vec3 wl = uHandPos - P; float w2 = dot(wl, wl); wl *= inversesqrt(w2 + 1e-5);
-            vec3 fall = uHandCol * handCone(P) * doorwayVisibility(P, uHandPos) / (w2 + 0.020);
+            vec3 fall = uHandCol * handCone(P) * doorwayVisibility(P, uHandPos) / (w2 + ${isViewmodel ? '0.020' : '0.080'})${isViewmodel ? '' : ' * mix(0.15, 1.0, handShad)'}; // not through a door
             handDiff += albedo / PI * fall * ${sss.toFixed(2)} * (max(0.0, (dot(N, wl) + 0.55) / 1.55) - max(dot(N, wl), 0.0)) * vec3(1.0, 0.55, 0.25);
-            handDiff += fall * ${sss.toFixed(2)} * 0.05 * pow(clamp(dot(V, -wl), 0.0, 1.0), 3.0) * vec3(1.0, 0.42, 0.08);` : ''}
+            handDiff += fall * ${sss.toFixed(2)} * 0.05 * pow(clamp(dot(V, -wl), 0.0, 1.0), 3.0) * vec3(1.0, 0.42, 0.08)${isViewmodel ? '' : ' * sqrt(albedo) * 1.15'};` : ''}
           }
           ${isMetal ? 'handSpec *= ms;' : ''}
           vec3 handTotal = handDiff + handSpec + evalHandheldVPL(P, N, albedo, metal) * ao;
+          ${wick ? '// The lantern is set for walls metres away. On him it would bleach the coat white, so he gets less of it and its brightest part is rolled off.\n          handTotal *= mix(1.0, 0.1, uHandSpot) / (1.0 + 0.8 * dot(handTotal, vec3(0.2126, 0.7152, 0.0722)));' : ''}
 
           manorColor = directTotal + giTotal + handTotal${beeswax ? ' + ownFlameSSS * (0.65 + 0.35 * ao)' : ''};
 

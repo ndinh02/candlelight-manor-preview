@@ -461,7 +461,7 @@ Every archetype reacts specifically to **candlelight vs darkness** and **footste
 | **Unique Diegetic Tell** | Wet wax cracking + faint warm orange glow drifting ahead around corners | Dry scraping fingernails + irregular whispering pitch rising with suspicion | Rhythmic heavy stone bootsteps + muted cracked bronze bell toll (`10–18 m` audible warning!) |
 
 **Enemy Blender Animation Clips (uniform naming per `<arch>` ∈ `{wax, vesper, warden}`):**
-`<arch>_idle`, `<arch>_walk`, `<arch>_investigate`, `<arch>_chase`, `<arch>_attack_windup`, `<arch>_attack_strike`, `<arch>_stagger_head`, `<arch>_stagger_leg`, `<arch>_blind_recoil` *(wax/vesper)*, `<arch>_kneel_loop` *(warden)*, `<arch>_down_loop`, `<arch>_death`, `<arch>_open_door` *(warden/wax)*. Target **18–32 bones/enemy**, `30 FPS`, root motion disabled (AI steering owns transform).
+`<arch>_idle`, `<arch>_walk`, `<arch>_investigate`, `<arch>_chase`, `<arch>_attack_windup`, `<arch>_attack_strike`, `<arch>_stagger_head`, `<arch>_stagger_leg`, `<arch>_blind_recoil` *(wax/vesper)*, `<arch>_kneel_loop` *(warden)*, `<arch>_down_loop`, `<arch>_death`, `<arch>_open_door` *(warden/wax)*. Target **18–32 bones/enemy**, plus up to 32 `coat_*` bones where a coat is simulated (`engine/src/ai/coatSim.js`), `30 FPS`, root motion disabled (AI steering owns transform).
 
 ---
 

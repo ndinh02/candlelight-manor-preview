@@ -1,4 +1,6 @@
-# Adding sounds
+# 🔔 Candlelight Manor: Adding Sounds
+
+![The Moonlit Conservatory, where the bells hang](../../docs/screenshots/conservatory.jpg)
 
 1. Put the audio file in this folder (`.mp3`, `.wav` or `.ogg`).
 2. Add it to `sounds.json` under the event that should play it.
