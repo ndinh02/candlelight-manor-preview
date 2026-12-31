@@ -45,7 +45,7 @@ async function boot(query = '', { size = [480, 270], storage = null, route = nul
   page.on('response', (r) => { if (r.status() >= 400) page.problems.push(`${r.status()} ${r.url()}`); });
   if (route) await page.route(...route);
   await page.addInitScript((saved) => {
-    if (saved && !sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem(/mode=full|campaign=full/.test(location.search) ? 'manor-progress-full' : 'manor-progress', JSON.stringify(saved)); }
+    if (saved && !sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('manor-progress-full', JSON.stringify(saved)); }
     let queue = [];
     let now = 5000;
     window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
@@ -69,7 +69,7 @@ const grab = async (page) => {
 };
 const kinds = (list) => list.filter((w) => !/GPU stall|GL Driver Message|wound against their own normals/i.test(w));
 
-/** Boots with the west door open, and the hands to play with. */
+/** Boots with the west door open (another `mode` leaves it locked), and the hands to play with. */
 /** `calm` leaves the household out, so that a test about rooms is not interrupted. */
 async function bootWing2(calm = true, { mode = 'wing2=1', storage = null } = {}) {
   const page = await boot(`?capture=1&${mode}${calm ? '&calm=1' : ''}`, { size: [640, 360], storage });
@@ -231,16 +231,15 @@ const sections = {
 
     const heal = await page.evaluate(() => { const M = window.__MANOR__; M.giveItem('laudanum_tonic'); M.combat.setHp(30); const ok = M.combat.drinkTonic(); return { ok, hp: M.combat.hp(), bag: M.interact().bag }; });
     check('tonic gives 55 health back and the empty slot goes', heal.ok && heal.hp === 85 && !heal.bag.includes('laudanum_tonic'), heal);
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress')));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress-full')));
     check('rounds, spares and health are saved', saved.guns.revolver_webley.loaded === 4 && saved.stacks.ammo_revolver_455 === 6 && saved.hp === 85, { guns: saved.guns, stacks: saved.stacks });
     check('no console errors', !page.problems.length, page.problems);
     await page.context().close();
   },
 
-  /** The opening: a fresh game wakes on the floor; it can be skipped, plays once, and shortens for reduced motion. */
   /** What bullets leave behind, and what polished things reflect. */
   async damage() {
-    const page = await boot('?capture=1&calm=1&mode=full', { size: [640, 360] });
+    const page = await boot('?capture=1&calm=1', { size: [640, 360] });
     const run = (fn, arg) => page.evaluate(fn, arg);
     await run(() => { // everything that is made once is made here: the hall, its reflection, the first hole
       const M = window.__MANOR__, V = M.scene.position.constructor;
@@ -340,8 +339,9 @@ const sections = {
     await page.context().close();
   },
 
+  /** The opening: a fresh game wakes on the floor; it can be skipped, plays once, and shortens for reduced motion. */
   async intro() {
-    const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress')));
+    const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('manor-progress-full')));
     const cam = (page) => page.evaluate(() => { const p = window.__MANOR__.getPlayer(); return { ...window.__MANOR__.intro(), x: p.x, y: p.y, z: p.z, yaw: p.yaw, posed: p.posed, held: window.__MANOR__.interact().held, left: window.__MANOR__.fpRig.left.root.visible }; });
     const page = await boot('', { size: [640, 360] });
     await page.step(1);
@@ -367,7 +367,7 @@ const sections = {
     await quick.keyboard.press('Escape'); await quick.step(2);
     const skipped = await cam(quick);
     check('Esc ends it at once, standing', !skipped.active && Math.abs(skipped.y - 1.6) < 0.05 && (await saved(quick)).introSeen, skipped);
-    await quick.evaluate(() => localStorage.removeItem('manor-progress'));
+    await quick.evaluate(() => localStorage.removeItem('manor-progress-full'));
     await quick.emulateMedia({ reducedMotion: 'reduce' });
     await quick.reload();
     await quick.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
@@ -425,13 +425,12 @@ const sections = {
     await M(() => window.__MANOR__.resetWorldEvent('EVT_MOONLIGHT_THRESHOLD')); await page.step(5);
     check('and put away without a trace', (await state()).moon === 0 && (await M(() => window.__MANOR__.sharedUniforms.uMoonEnabled.value)) === 0);
 
-    const kept = await M(() => Object.keys(JSON.parse(localStorage.getItem('manor-progress')).worldEvents).sort());
+    const kept = await M(() => Object.keys(JSON.parse(localStorage.getItem('manor-progress-full')).worldEvents).sort());
     check('the four that happened are saved', kept.join() === 'EVT_CHAIN_GROAN,EVT_DOOR_FOOTSTEPS,EVT_HEARTH_FLARE,EVT_PORTRAIT_WHISPER', kept);
     check('no console errors', !page.problems.length, page.problems);
     await page.context().close();
   },
 
-  /** The whole escape with the mouse and keyboard, from the letter to the open door. */
   /** Head movement stays gentle, and the picture gets softer rather than slower. */
   async comfort() {
     const { createResolutionGovernor } = await import('../engine/src/resolution.js');
@@ -464,6 +463,7 @@ const sections = {
     await page.close();
   },
 
+  /** The first act with the mouse and keyboard, from the letter to the open west door. */
   async playthrough() {
     const page = await boot('?capture=1', { size: [960, 540] });
     const M = (fn, arg) => page.evaluate(fn, arg);
@@ -542,10 +542,14 @@ const sections = {
     await press('Take'); await page.step(20, 30);
     check('the key is taken', (await puzzle()).bag.includes('key'));
 
+    const doors = () => M(() => window.__MANOR__.portalState());
     await use('Brass key', 'Lock', [-0.1, 0.1, -1.1]);
-    await page.step(80, 30); await page.waitForTimeout(2600);
-    const end = await puzzle();
-    check('the key opens the door and the end card comes up', end.doorOpen && end.doorLeafAngle !== 0 && await button('Play again').isVisible(), { open: end.doorOpen, angle: end.doorLeafAngle });
+    const refused = await puzzle();
+    check('the brass key does not open the front door, and is kept', !refused.doorOpen && refused.bag.includes('key') && (await doors()).portal_ad === 'locked' && !await button('Play again').isVisible(), refused.bag);
+    await escape();
+    await use('Brass key', 'West door', [1.3, 0.2, 0]);
+    await page.step(80, 30);
+    check('it opens the west door, and the house goes on', (await doors()).portal_ad === 'open' && !(await puzzle()).doorOpen, await doors());
     await page.shot('playthrough-end');
     check('no console errors', !page.problems.length, page.problems);
     await page.context().close();
@@ -713,7 +717,7 @@ const sections = {
 
   /** The lamp burns from the start, stays lit beside a gun, and lights the way. */
   async lamp() {
-    const page = await boot('?capture=1&skipIntro=1&mode=full&calm=1', { size: [640, 360] });
+    const page = await boot('?capture=1&skipIntro=1&calm=1', { size: [640, 360] });
     const M = (fn, arg) => page.evaluate(fn, arg);
     const now = () => M(() => { const m = window.__MANOR__; return { held: m.interact().held, light: m.combat.state().light, vis: m.combat.lightVisibility() }; });
     /** Mean brightness of the middle of the picture. */
@@ -756,7 +760,7 @@ const sections = {
 
   /** The control panel's Inspect switches: nobody about and nothing locked, without touching the save. */
   async inspect() {
-    const page = await boot('?capture=1&skipIntro=1&mode=full', { size: [640, 360] });
+    const page = await boot('?capture=1&skipIntro=1', { size: [640, 360] });
     const M = (fn, arg) => page.evaluate(fn, arg);
     const tick = (key, on) => M(([k, v]) => { const c = document.querySelector(`[data-key="${k}"]`); c.checked = v; c.dispatchEvent(new Event('change')); }, [key, on]);
     const look = () => M(() => {
@@ -766,7 +770,7 @@ const sections = {
     await M(() => window.__MANOR__.setRenderEnabled(false));
     await page.step(5, 16);
     const gun = await M(() => window.__MANOR__.interact().targets.find((t) => /Webley/.test(t.name))?.center);
-    check('in the whole house the revolver lies in the study from the start', gun?.[0] > 3.9 && gun[2] < -6, gun);
+    check('the revolver lies in the study from the start', gun?.[0] > 3.9 && gun[2] < -6, gun);
 
     const before = await look();
     await tick('unlockDoors', true);
@@ -807,8 +811,8 @@ const sections = {
     check('the requisition slate is noted', (await state()).puzzle.notes.some((n) => n.id === 'workman-fled'), (await state()).puzzle.notes.map((n) => n.id));
     await click('Walnut cabinet', [1.1, 0.2, 0]);
     await page.step(50, 30);
-    const cab = await M(() => window.__MANOR__.interact().targets.find((t) => /Webley/.test(t.name))?.center);
-    check('the cabinet holds the revolver', (await state()).wing2.cabinet && cab?.[0] < -4, { open: (await state()).wing2.cabinet, cab });
+    const cab = await M(() => window.__MANOR__.interact().targets.find((t) => /Revolver cartridges/.test(t.name))?.center);
+    check('the cabinet holds the revolver\'s spare cartridges', (await state()).wing2.cabinet && cab?.[0] < -4, { open: (await state()).wing2.cabinet, cab });
     await page.shot('wing2-cabinet');
 
     await go('zone_f');
@@ -855,7 +859,7 @@ const sections = {
     await click('Steward\'s ledger', [0, 0.6, -0.5]);
 
     // The ledger survives a reload, and the player wakes beside it with everything they had.
-    await M(() => { const s = JSON.parse(localStorage.getItem('manor-progress')); s.introSeen = true; localStorage.setItem('manor-progress', JSON.stringify(s)); });
+    await M(() => { const s = JSON.parse(localStorage.getItem('manor-progress-full')); s.introSeen = true; localStorage.setItem('manor-progress-full', JSON.stringify(s)); });
     await page.goto(`${base}?wing2=1&calm=1`);
     await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
     await page.step(4, 16);
@@ -886,8 +890,8 @@ const sections = {
       await page.step(2, 16);
     };
 
-    const both = await M(() => window.__MANOR__.enemies().map((e) => [e.room, e.state]));
-    check('one servant keeps the cloister and one the atelier', both.length === 2 && both[0][0] === 'zone_d' && both[1][0] === 'zone_f', both);
+    const all = await M(() => window.__MANOR__.enemyManager.raw().map((e) => [e.archId, e.room]));
+    check('one servant keeps the cloister, one the atelier, and the stalker the glasshouse', all.map((e) => e.join(':')).join() === 'wax_servant:zone_d,wax_servant:zone_f,vesper_stalker:zone_h', all);
 
     const routes = await M(() => {
       const { nav, setPortalState } = window.__MANOR__, ids = ['zone_a', 'zone_b', 'zone_c', 'zone_d', 'zone_f'];
@@ -1023,7 +1027,7 @@ const sections = {
     await page.context().close();
   },
 
-  /** Without ?wing2=1 the west door is shut and the first act plays as it always did. */
+  /** A new game: the whole house is there, and the west door is shut. */
   async wing1() {
     const page = await boot('?capture=1', { size: [480, 270] });
     const M = (fn, arg) => page.evaluate(fn, arg);
@@ -1095,7 +1099,7 @@ const sections = {
   },
   /** The whole house: nine rooms, and Act III from the mason's key to the front door, everything found, taken and opened by hand. */
   async act3() {
-    const { page, M, go, state, click, press, escape } = await bootWing2(true, { mode: 'mode=full&skipIntro=1' });
+    const { page, M, go, state, click, press, escape } = await bootWing2(true, { mode: 'skipIntro=1' });
     const plan = await M(async () => {
       const spec = await (await fetch('./data/scene_spec.json')).json();
       const rooms = Array.isArray(spec.rooms) ? spec.rooms : Object.entries(spec.rooms).map(([id, r]) => ({ id, ...r }));
@@ -1186,7 +1190,7 @@ const sections = {
     check('the lever opens the bookcase, and the study is beyond it', (await doors()).portal_bi === 'open' && await walk([8.82, -12.6], [8.82, -10.4]) === 'zone_b', await doors());
 
     // Everything so far is still so after a reload.
-    await page.goto(`${base}?capture=1&mode=full&calm=1&skipIntro=1`);
+    await page.goto(`${base}?capture=1&calm=1&skipIntro=1`);
     await page.waitForFunction(() => document.getElementById('loading-overlay')?.classList.contains('done'), null, { timeout: 240000, polling: 300 });
     await page.step(4, 16);
     const back = await wing3(), kept = await doors();
@@ -1197,20 +1201,17 @@ const sections = {
     check('the watch runs to midnight and gives up the last key', (await wing3()).watch && await take('hare_signet_key', 'Hare signet key', [0, 0.45, 0.75]), await bag());
     await go('zone_a');
     await use('hare_signet_key', 'door'); await wait(5);
+    await page.waitForTimeout(2600); // the end card comes in on the browser's own clock
     const end = await M(() => document.querySelector('.pz-end')?.textContent ?? '');
-    check('the front door opens on the morning', /morning/i.test(end), end.slice(0, 90));
+    check('the front door opens on the morning, and the end card offers another game', /morning/i.test(end) && await page.getByRole('button', { name: 'Play again', exact: true }).isVisible(), end.slice(0, 90));
     await page.shot('wing3-morning');
-    check('and the demo\'s own save was never touched', await M(() => localStorage.getItem('manor-progress') === null));
     check('no errors', !page.problems.length, page.problems);
     await page.context().close();
   },
 
-  /** The two who only walk the whole house: the blind penitent and the majordomo. */
+  /** The two of the third act: the blind penitent and the majordomo. */
   async household() {
-    const small = await bootWing2(false);
-    check('the first two wings keep their two servants', await small.M(() => window.__MANOR__.enemies().map((e) => e.arch ?? e.archId).join()) === 'wax_servant,wax_servant', await small.M(() => window.__MANOR__.enemies()));
-    await small.page.context().close();
-    const { page, M, go } = await bootWing2(false, { mode: 'mode=full&skipIntro=1' });
+    const { page, M, go } = await bootWing2(false, { mode: 'skipIntro=1' });
     const sim = (s) => page.step(Math.round(s / 0.033), 33);
     const one = () => M(() => { const e = window.__MANOR__.enemyManager.raw()[0]; return e && { state: e.state, clip: e.clip, hp: e.hp, S: e.S, x: e.x, z: e.z, room: e.room, dist: e.dist, stagger: e.stagger, t: e.t }; });
     await M(() => { const m = window.__MANOR__; for (const p of ['portal_dg', 'portal_ad', 'portal_gh', 'portal_ag']) m.setPortalState(p, 'open'); });

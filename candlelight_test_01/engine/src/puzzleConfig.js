@@ -6,9 +6,6 @@
 /** The box's four-digit code: the time the pocket watch stopped (11:47). */
 export const CODE = '1147';
 
-/** 'demo': the brass key opens the hall's front door and that is the end. 'full' (?mode=full): it opens the west door, and the front door wants another key. */
-export const CAMPAIGN_MODE = 'demo';
-
 /** Item ids (the `id` of an item def in items.js). */
 export const ITEM = {
   key: 'key',

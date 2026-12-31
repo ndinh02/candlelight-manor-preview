@@ -27,7 +27,7 @@ export function visibilityOf({ ambient, held, hood, crouching, toEnemy }) {
   return clamp(ambient + light, 0.06, 1.25) * (crouching ? 0.58 : 1);
 }
 
-export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, full = false, addShadow, removeShadow, onKill, rapier = null }) {
+export function createEnemies({ scene, materials, sharedUniforms, assets, physics, nav, portals, sound, combat, progress, save, openDoor, rattleDoor, onHurt, addShadow, removeShadow, onKill, rapier = null }) {
   const list = [];
   let time = 0, turn = 0, lastSting = -99, tension = 0, darkFor = 0, nextId = 1;
   const player = { x: 0, y: 0, z: 0, eye: 1.6, crouching: false, held: null, room: 'zone_a', out: true };
@@ -135,7 +135,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
   function staff() {
     if (closed || away) return;
     for (const h of HOUSEHOLD) {
-      if ((h.full && !full) || (h.after && !progress.worldEvents?.[h.after]) || list.some((e) => e.id === h.id)) continue;
+      if ((h.after && !progress.worldEvents?.[h.after]) || list.some((e) => e.id === h.id)) continue;
       // Nobody appears in the player's room, or in one they can see into.
       const at = h.route.find(([x, z]) => { const r = nav.locate(x, z); return r !== player.room && !portals.visible.has(r); });
       if (h.after && !at) continue;

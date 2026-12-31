@@ -27,7 +27,7 @@ Bones, clips and triangle counts say a model will load. They do not say it looks
 3. **`validate_glb_contract.mjs` passes**, with `--strict` for enemies (otherwise inward faces are only a warning). Hands go without `--strict`, since their optional clips count as warnings.
 4. **It beats the version it replaces in a blind test** (see the review reference).
 5. **It moves like a person in its clothes**: `review_motion.mjs` passes, and you looked at film strips of every clip ([Motion Reference](./references/motion-and-coat.md)).
-6. **It holds up in the game**, in the 6 in-engine shots.
+6. **It holds up in the game**, in the 6 in-engine shots. A hand also has to hold every item convincingly ([Hands and Grips Reference](./references/hands-and-grips.md)).
 
 Report each as pass, fail or **not measured**. Never report a check as met if it did not run.
 
@@ -50,7 +50,9 @@ SHEET=candlelight_test_01/sheets/08_wax_servant_enemy_turnaround.jpg
 SCR=candlelight_test_01/.scratch  RAW_OUT=$SCR/raw/raw_wax_servant.glb
 ```
 
-For another character, get a raw TRELLIS.2 mesh first (step 1 has no script) and save it in `assets/blender_src/`.
+For another character, get a raw TRELLIS.2 mesh first (step 1 has no script) and save it in `assets/blender_src/`, next to the front view it was made from (`vesper_stalker_front.png`). `blender_bake_from_sheet.py` and `register_sheet_views.py` are still written for the servant: eyes, hollows, insets and view boxes are constants at the top that need values for the new character.
+
+The public TRELLIS.2 pages give a visitor without an account only a few runs, then answer "ZeroGPU runs limit", and Microsoft's own page refuses the long export step to visitors. Say so to the user and wait or ask; do not look for a way round it. Meanwhile do the motion: clips are matched by bone name, so they carry over to the new body.
 
 ## Track Selector
 
@@ -73,16 +75,28 @@ Best for flagship enemies (e.g., `wax_servant`) needing character-sheet fidelity
    - Procedural mipmapped micro-detail textures (`wax_skin`, `fabric`, `metal`, `leather`) in `shaders.js`, per-material dispatch via `enemyMaterialOpts` in `main.js`, and live `SkinnedMesh` shadow casters via `createShadowDepthMaterial()` + `skinnedShadows` + `bodyKit.js`.
    - Budgets, compression, shaders, and test setup: [Contracts, Compression & Shaders Reference](./references/contracts-compression-and-shaders.md).
 
-### Track B — Seamless SDF Humanoids & First-Person Hands
-Best for fast, zero-external-account anatomical meshes and articulated hands (`fp_hand_rig.glb`, `vesper_stalker.glb`, `wing_warden.glb`).
+### Track B — First-Person Hands and SDF Humanoids
 
-1. Extract seamless SDF base OBJs in pure Node.js using `threejs-skills/people` (`implicit.js`, `anatomy.js`, `face.js`):
+**The player's hands** (`fp_hand_rig.glb`, `fp_hand_left.glb`) use the sheet bake, without a scan, because a glove is simple enough to build from its outline and its bones:
+
+1. Build both raw hands. The bones live in `blender_build_fp_hands.py`, the glove in `blender_fp_glove.py`, the cuff and sleeve in `blender_fp_sleeve.py`:
    ```bash
-   node candlelight_test_01/tools/extract_sdf_bases.mjs
+   "$BLENDER" -b --python-exit-code 1 --python $T/blender_build_fp_hands.py -- --out <raw>
    ```
-2. Sculpt/rig/bake in Blender using `candlelight_test_01/tools/blender_build_fp_hands.py` or `candlelight_test_01/tools/blender_build_enemies.py`.
-3. Wire ORM occlusion with `node candlelight_test_01/tools/wire_glb_ao.mjs <out.glb>` and validate with `--kind hand` or `--kind enemy`.
-4. These builders make primitives and SDF shapes, so likeness is the weak point. Compare with the sheet on the **clay** renders before any texture work.
+2. For each hand, wire, pack and check:
+   ```bash
+   node $T/wire_glb_ao.mjs <raw>/fp_hand_rig.glb
+   node $T/attach_enemy_clips.mjs fp_hand_rig --pack --raw <raw>/fp_hand_rig.glb --out candlelight_test_01/assets/models/viewmodel/fp_hand_rig.glb
+   node $T/validate_glb_contract.mjs --kind hand candlelight_test_01/assets/models/viewmodel/fp_hand_rig.glb
+   ```
+3. Judge them in the game, with every item held. A hand sits centimetres from a flame, so light that suits a room burns leather to the colour of skin.
+
+- Which grasp fits which thing, how to find it with `solve_grip.mjs`, and how to measure it in the game with `grip_lab.mjs`: [Hands and Grips Reference](./references/hands-and-grips.md). Do this again whenever a held object changes shape.
+- Never move a bone: `fpRig.js` holds the grips. The fingers therefore lie parallel, unlike on the sheet.
+- The left hand has no pictures on purpose. It takes the right hand's materials by **name**, so both need the same names and the same UV atlas.
+- Glove, bare wrist, cuff and sleeve are separate shells with real gaps. That gap is what reads as clothing.
+
+**SDF humanoids** (`vesper_stalker.glb`, `wing_warden.glb` today) come from `node $T/extract_sdf_bases.mjs` and `blender_build_enemies.py`. Likeness is their weak point: compare **clay** renders with the sheet before any texture work, and prefer Track A.
 
 ### Track C — Poly Haven CC0 Palazzo Props & Surfaces
 Best for realistic 18th/19th-century palazzo furniture, vessels, and PBR room surfaces.
@@ -92,6 +106,14 @@ Best for realistic 18th/19th-century palazzo furniture, vessels, and PBR room su
    python3 candlelight_test_01/tools/fetch_polyhaven_palazzo.py
    ```
 2. For single custom scans, invoke `candlelight_test_01/tools/blender_convert_polyhaven.py` directly (`--keep-objects`, `--strip-materials`, max triangle target) and finish with `wire_glb_ao.mjs`.
+3. When a prop "does not belong", look for these causes first. Each one was found in this house:
+   - **Wet or mirror-like wood:** measure the roughness picture before touching clearcoat. `aged_hardwood_planks_roughness.png` is nearly flat at 0.10, so `darkWood`, `agedOak` and `hardwoodFloor` need a `roughScale` of 3 to 6.
+   - **Tinsel or crumpled foil on small parts:** the texture shows a whole wall (`walnutBoiserie`, `carvedLimestone`, the fresco) and a small box shows a sliver of it. Use `agedOak`, `darkWood` or `carvedStone` for anything smaller than a panel.
+   - **Pale "black" holes:** a lit black surface goes grey under a lamp. `darkVoid` is unlit on purpose.
+   - **Black after a colour change:** do not `clone()` a house material. The copy loses the baked light. Change the loaded one once.
+   - **Black back of a door:** light is split between rooms at the middle of the wall. The face must lie on the side it is seen from.
+   - **Crowding:** one or two of a kind per shelf run, and nothing that crosses a pilaster, a door swing or the camera's path.
+   Photograph every room from fixed cameras before and after, and put the pairs side by side.
 
 ---
 

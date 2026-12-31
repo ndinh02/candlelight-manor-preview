@@ -5,7 +5,7 @@
 | Asset Kind | Hard Limits | Required Structure |
 |---|---|---|
 | **Enemy (`--kind enemy`)** | `< 24,000` tris (`< 23,800` bake target), `<= 2.40 MB` packaged GLB, `<= 5` materials (4 standard: `wax_skin`, `corroded_iron`, `brocade_coat`, `worn_leather`) | `21` bones (17 core humanoid + collar/toe), `12` clips (`idle`, `walk`, `chase`, `investigate`, `attack_windup`, `attack_strike`, `stagger_head`, `stagger_leg`, `open_door`, `death`, `down_loop`, plus `kneel_loop` for warden or `blind_recoil` otherwise), `boundary=0`, `non_manifold=0`, `inward 0/<tris>`, `fixed_residual=0` |
-| **FP Hand (`--kind hand`)** | Rigged viewmodel budget | `1,000-16,000` tris; `25` bones (`rig_root`..`pinky_03`, `socket_prop`, `prop_part_a/b`, `prop_hammer`, `socket_fx`). Clips are optional: `fpRig.js` fills in missing ones, and the shipped hands carry none |
+| **FP Hand (`--kind hand`)** | Rigged viewmodel budget | `1,000-20,000` tris; `25` bones (`rig_root`..`pinky_03`, `socket_prop`, `prop_part_a/b`, `prop_hammer`, `socket_fx`). Clips are optional: `fpRig.js` fills in missing ones, and the shipped hands carry none |
 | **Runtime / `dist/`** | `TOTAL dist/ < 55.00 MB`, `four - one < 60` draw calls, hall `<= 180` draw calls | `0` console/page/HTTP errors across `enemies`, `wing1`, `techstack` |
 
 MB here means MiB (1024 x 1024), as in the validators. `bible/03` and `bible/06` still quote older limits (35 MB `dist/`, KTX2, 17 bones, other hand budgets); where they differ, the validators and this table win.
@@ -17,7 +17,7 @@ MB here means MiB (1024 x 1024), as in the validators. `bible/03` and `bible/06`
 | `wing_warden` | Does not match sheet 11. Helmet floats 55 mm clear, no neck; no cuirass, belt or keys; 224 open and 10 non-manifold edges; 10 inward faces |
 | `vesper_stalker` | Does not match sheet 10. No shroud over the face, no rags or folds; hood floats 10.5 mm clear; 169 open and 11 non-manifold edges; 13 inward faces |
 | `wax_servant` | Rebaked from sheet 08. Close to it from front, back and side; limits are in the Sheet Bake Reference |
-| `fp_hand_rig`, `fp_hand_left` | Bare hand shape, not the stitched glove of sheet 07. The left has no textures on purpose: `fpRig.js` shares the right hand's |
+| `fp_hand_rig`, `fp_hand_left` | Rebuilt from sheet 07: 19,466 triangles each, 1.73 MB and 0.54 MB. Fingers lie parallel (bone positions), sleeve folds are softer than drawn. The left has no textures on purpose: `fpRig.js` shares the right hand's |
 | `bullseye_lantern` | 64 px textures; 20 zero-area faces |
 
 `wax_servant.glb` now: `2.22 MiB`, `23,192` tris, `4` mats, `12` tex, `12` clips, `inward 0`, `dist/ 42.98 MB`.

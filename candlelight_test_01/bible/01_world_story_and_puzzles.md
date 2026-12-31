@@ -124,16 +124,14 @@ All portals are axis-aligned rectangles suited directly for **analytical doorway
 | `portal_fh` | `zone_f ↔ zone_h` | Z-normal, `z_wall = -11.52` | `X ∈ [-11.00, -9.90]`, `Y ∈ [0.00, 2.30]` | `1.10 × 2.30 m` | **Bolted** *(from `zone_h` side)* | **Shortcut 3:** Closes full West outer ring (`zone_h → zone_f → zone_e`) |
 | `portal_gi` | `zone_g ↔ zone_i` | X-normal, `x_wall = +3.92` | `Z ∈ [-16.20, -14.80]`, `Y ∈ [0.00, 2.60]` | `1.40 × 2.60 m` | **Sealed** *(Dual Relic Door)* | Requires `escapement_wheel` + `chime_clapper` |
 | `portal_bi` | `zone_b ↔ zone_i` | Z-normal, `z_wall = -11.52` | `X ∈ [8.32, 9.32]`, `Y ∈ [0.00, 2.25]` | `1.00 × 2.25 m` | **Hidden** *(from `zone_i` side)* | **Shortcut 4:** Revolving east bay behind Study north bookcase (clears fireplace flue by `1.48 m`) |
-| `portal_exit` | `zone_a → Exterior` | Z-normal, `z_wall = 0.00` | `X ∈ [-0.52, +0.52]`, `Y ∈ [0.00, 2.28]` | `1.04 × 2.28 m` | **Locked** *(existing `DOOR`)* | **v1 Demo:** `key`. **Full Campaign:** `hare_signet_key` |
+| `portal_exit` | `zone_a → Exterior` | Z-normal, `z_wall = 0.00` | `X ∈ [-0.52, +0.52]`, `Y ∈ [0.00, 2.28]` | `1.04 × 2.28 m` | **Locked** *(existing `DOOR`)* | `hare_signet_key` |
 
 ---
 
 ## 3. Interlocking Puzzle & Progression Graph
 
-### 3.1 Preserving Wing 1 Demo Mode vs. Full Campaign Mode
-To keep the existing WebGL2 preview (`PUZZLE.md`) 100% playable without altering its shipped test hooks (`__MANOR__.puzzleState()`, `localStorage['manor-progress']`), add a single mode flag in future integration (`CAMPAIGN_MODE = 'demo' | 'full'`):
-- **`'demo'` (current shipped behavior):** `key` opens `portal_exit` directly → white light flood → end card.
-- **`'full'` (multi-wing campaign):** `portal_exit` displays three dormant **brass seal pins** above its double-bow plate (*"Three brass seals clamp the bolt from within. One small key will not move them."*). Meanwhile, `portal_ad` (West Hall dark doorway) bears the matching single **double-bow hare escutcheon**—so `key` cleanly unlocks **Wing 2** (`consume: false` on reusable wing keys; no item can ever be wasted).
+### 3.1 One Game: the Whole House
+There is one campaign and no separate short game. `portal_exit` carries three **brass seal pins** above its lock plate (*"Three brass seals clamp the bolt from within. One small key will not move them."*). `portal_ad` (West Hall dark doorway) bears the matching single **double-bow hare escutcheon**, so `key` unlocks **Wing 2** (`consume: false` on reusable wing keys; no item can ever be wasted). Progress is saved in `localStorage['manor-progress-full']`.
 
 ### 3.2 Full Acyclic Progression Flowchart
 
@@ -147,9 +145,7 @@ flowchart TD
   StudyTools --> PortraitRake["zone_c: Glancing beam on portrait → 1 1 4 7 (clue: portrait-digits)"]
   PortraitRake --> BoxOpen["zone_b: Enter 1147 → take key (Brass double-bow key)"]
   DrawerOpen --> BoxOpen
-  BoxOpen --> DemoExit{"Mode?"}
-  DemoExit -- "demo (v1)" --> EndV1["Use key on portal_exit → End Card"]
-  DemoExit -- "full (Act I→II)" --> Wing2Open["Use key on portal_ad → Enter zone_d (Cloister)"]
+  BoxOpen --> Wing2Open["Use key on portal_ad → Enter zone_d (Cloister)"]
 
   Wing2Open --> SafeRoom["zone_e: Steward's Hearth (Save Ledger + Trunk)"]
   Wing2Open --> Atelier["zone_f: Enter Mason's Atelier → unbolt shortcut portal_ef"]
@@ -178,14 +174,14 @@ flowchart TD
 #### Act I — Wing 1 (Exact Existing 8-Step Chain, Preserved)
 | # | Room | Action | Feedback / Clue ID |
 |---|---|---|---|
-| 1 | `zone_a` | Inspect `portal_exit` (or `portal_ad` in full mode) | Plain line + `CLUE.door` (`door-lock`). |
+| 1 | `zone_a` | Inspect `portal_exit` or `portal_ad` | Plain line + `CLUE.door` (`door-lock`). |
 | 2 | `zone_c` | Read `letter` at `[5.25, 0.668, -2.05]` | Poetic pointers to bust, portrait, and mantel watch (`CLUE.letter`). |
 | 3 | `zone_b` | Take `flashlight` (Bull's-eye lantern, `[7.20, 0.787, -7.93]`) & `lantern` (`[6.55, 0.786, -8.52]`); examine `watch` (`[6.52, 1.526, -11.04]`) | `CLUE.watch` (`watch-time`). |
 | 4 | `zone_b` | Examine leaning faceless bust (north bookcase, bay 0, shelf 1) and **tumble 180°** | Reads etched base + peels paper tape → `manor:give { id: 'pick' }` (`CLUE.bust`). |
 | 5 | `zone_b` | Use `pick` on centre desk drawer (`[6.95, 0.65, -7.84]`) | Drawer slides `0.30 m` → reveals Brass Box with 4 rotating digit wheels. |
 | 6 | `zone_c` | Stand to the side of `OBJ_11` (frame `[6.65, 2.18, -0.07]`, canvas plane `Z = -0.095`) and skim **Bull's-eye lantern** (`held === 'flashlight' \|\| held === 'bullseye_lantern'`) across canvas for `0.7 s` at `reveal > 0.6` | Numerals `1 1 4 7` emerge in the glaze (`CLUE.portrait`). Triggers `EVT_PORTRAIT_WHISPER`. *(After 3 wrong box tries, `CLUE.box` poetic nudge lands in Notes.)* |
 | 7 | `zone_b` | Set dials to `1 1 4 7` → `Try` | Lid lifts → take `key` (Brass double-bow key). Triggers `EVT_DOOR_FOOTSTEPS` on approach to `portal_ad` / `EVT_CHAIN_GROAN` upon returning to `zone_a`. |
-| 8 | `zone_a` | **Demo:** `key` on `portal_exit`. **Full:** `key` on `portal_ad`. | Unlocks end card (demo) or Wing 2 (full). |
+| 8 | `zone_a` | `key` on `portal_ad`. | Unlocks Wing 2. |
 
 #### Act II — Wing 2 (*The Atelier Raking-Light & Tumble Puzzle*)
 - **Optional Survival Cache (`zone_d`):** Inside a walnut wainscot cabinet at `[-6.95, 1.05, -6.40]` rests the period **`revolver_webley`** sidearm (see `02_gameplay_ai_and_feel.md`) alongside spare tallow/cartridges (strictly optional to solve puzzles; players may sneak using the Bull's-eye lantern shutter).
@@ -318,7 +314,7 @@ The existing item in `items.js` (`id: 'flashlight'`, currently named `'Brass tor
 | `letter` | Sealed letter | Existing | Yes | `zone_c` tea table `[5.25, 0.668, -2.05]` | Clue `letter` |
 | `watch` | Pocket watch (`11:47`) | Existing (`ITEM.watch`) | Placed in climax | `zone_b` mantel `[6.52, 1.526, -11.04]` | Clue `watch-time` → `target_cradle` (`zone_i`) |
 | `pick` | Brass pick | Existing (`ITEM.pick`) | Yes | `zone_b` leaning bust underside | `drawer` (`zone_b`) |
-| `key` | Brass key (double-bow) | Existing (`ITEM.key`) | Yes (demo consumes on exit) | `zone_b` brass box (`1147`) | Demo: `portal_exit`; Full: `portal_ad` |
+| `key` | Brass key (double-bow) | Existing (`ITEM.key`) | Yes | `zone_b` brass box (`1147`) | `portal_ad` |
 | `mason_key` | Mason's iron key | **New** | Yes | `zone_f` cracked hare bust mold | `portal_dg` (`zone_d → zone_g`) |
 | `winch_crank` | Iron winch crank | **New** | Yes | `zone_h` tool rail `[-8.10, 1.15, -12.30]` | `target_winch` (`zone_g`) |
 | `crystal_prism` | Lead-crystal tear | **New** | Slotted | `zone_h` potting bench `[-12.60, 0.92, -13.10]` | `target_heliostat` (`zone_h`) |

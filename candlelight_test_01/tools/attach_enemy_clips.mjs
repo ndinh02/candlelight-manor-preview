@@ -8,6 +8,7 @@
  *
  * --raw-dir and --donor-dir also work: they look for raw_<enemy>.glb and <enemy>.glb in a folder.
  * --donor defaults to the shipped GLB of that enemy, whose clips are what you normally want to keep.
+ * --pack leaves the clips out and only packs and compresses: for the player's hands, whose clips are in fpRig.js.
  * --out defaults to the scratch folder, so a shipped model is only replaced when you name it.
  */
 import fs from 'node:fs';
@@ -423,6 +424,13 @@ async function compressMeshopt(json, bin) {
   return finalBin;
 }
 
+async function pack({ raw, out }) {
+  const { json, bin } = readGlb(raw);
+  const packed = await compressMeshopt(json, compactCoreAttributes(json, bin));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  console.log(`[OK] ${out}: ${(writeGlb(out, json, packed) / 1024).toFixed(1)} KB, packed without clips.`);
+}
+
 async function transfer(name, { raw, donor, out }) {
   const target = readGlb(raw);
   const source = readGlb(donor);
@@ -503,6 +511,7 @@ async function transfer(name, { raw, donor, out }) {
 
 const argv = process.argv.slice(2);
 const opt = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+const packOnly = argv.includes('--pack') && argv.splice(argv.indexOf('--pack'), 1).length;
 const rawDir = opt('--raw-dir');
 const donorDir = opt('--donor-dir');
 const rawFile = opt('--raw');
@@ -512,7 +521,8 @@ const [name] = argv;
 const raw = rawFile ?? (rawDir && path.join(rawDir, `raw_${name}.glb`));
 const donor = donorFile ?? (donorDir && path.join(donorDir, `${name}.glb`));
 if (!name || !raw || argv.length > 1) {
-  console.error('Usage: node attach_enemy_clips.mjs <enemy> --raw <baked.glb> [--donor <with-clips.glb>] [--out <final.glb>]');
+  console.error('Usage: node attach_enemy_clips.mjs <enemy> --raw <baked.glb> [--donor <with-clips.glb>] [--out <final.glb>] [--pack]');
   process.exit(2);
 }
-await transfer(name, { raw, donor: donor ?? path.join(SHIPPED, `${name}.glb`), out: out ?? path.join(SCRATCH, 'final_enemies', `${name}.glb`) });
+if (packOnly) await pack({ raw, out: out ?? path.join(SCRATCH, 'final_hands', `${name}.glb`) });
+else await transfer(name, { raw, donor: donor ?? path.join(SHIPPED, `${name}.glb`), out: out ?? path.join(SCRATCH, 'final_enemies', `${name}.glb`) });

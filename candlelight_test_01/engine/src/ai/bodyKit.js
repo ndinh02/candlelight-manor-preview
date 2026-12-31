@@ -18,9 +18,8 @@ const MANOR_BONES = Object.freeze({
   thighL: 'thigh_l', shinL: 'shin_l', footL: 'foot_l', toeL: 'toe_l',
   thighR: 'thigh_r', shinR: 'shin_r', footR: 'foot_r', toeR: 'toe_r',
 });
-/** Bodies that walk by calculation. The wax servant is not here: it walks and runs on recorded motion (tools/build_wax_clips.mjs). */
+/** Bodies that walk by calculation. The wax servant and the vesper stalker are not here: their clips are recorded motion (tools/build_enemy_clips.mjs). */
 const GAIT_STYLES = Object.freeze({
-  vesper: { bounce: 0.85, arms: 0.90, lean: 0.22, width: -0.015, hips: 1.05, cadence: 1.08, elbow: 0.55 },
   warden: { bounce: 0.55, arms: 0.55, lean: 0.04, width: 0.045, hips: 0.72, cadence: 0.78, elbow: 0.42 },
 });
 const D = Math.PI / 180;

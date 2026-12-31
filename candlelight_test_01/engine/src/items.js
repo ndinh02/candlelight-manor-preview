@@ -156,7 +156,6 @@ function buildWatch(m, faceMat) {
 /** Where the light leaves the bull's-eye, from the middle of its foot. The beam runs along +X. */
 export const BULLSEYE_LENS = new THREE.Vector3(0.086, 0.094, 0);
 /** The two wire handles at its back, where the fingers go. */
-export const BULLSEYE_GRIP = new THREE.Vector3(-0.083, 0.094, 0);
 
 /**
  * Brass bull's-eye lantern, 1880s police pattern: a drum on an oil font with one thick lens. Stands on y = 0, looks
@@ -193,7 +192,7 @@ export function buildFlashlight(m, sharedUniforms, lit = false) {
   g.add(lens);
   // Two folding wire handles behind, and the belt hook between them.
   for (const s of [-1, 1]) {
-    const pts = [[-0.044, 0.030, s * 0.016], [-0.066, 0.031, s * 0.020], [-0.084, 0.018, s * 0.021], [-0.086, 0, s * 0.021], [-0.084, -0.018, s * 0.021], [-0.066, -0.031, s * 0.020], [-0.044, -0.030, s * 0.016]];
+    const pts = [[-0.044, 0.030, s * 0.016], [-0.072, 0.037, s * 0.020], [-0.100, 0.024, s * 0.021], [-0.102, 0, s * 0.021], [-0.100, -0.024, s * 0.021], [-0.072, -0.037, s * 0.020], [-0.044, -0.030, s * 0.016]];
     const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y + Y, z)));
     g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.0026, 8), m.wroughtIron));
   }
@@ -222,6 +221,21 @@ export function flashlightFromModel(scene) {
   const pivot = scene.getObjectByName('shutter');
   if (!pivot) { console.warn('[items] the lantern model has no `shutter` node. Using the built-in one.'); return null; }
   Object.defineProperty(scene.userData, 'shutterPivot', { value: pivot });
+  // Its wire handles lay so close to the hot drum that no gloved finger fitted through: drawn out by 16 mm, and taller.
+  scene.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), toScene = scene.matrixWorld.clone().invert();
+  scene.traverse((o) => {
+    if (!o.isMesh || !/iron/.test(o.material?.name ?? '') || o.parent === pivot || o === pivot) return;
+    const p = o.geometry.attributes.position, m = toScene.clone().multiply(o.matrixWorld), back = m.clone().invert();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m);
+      const out = Math.min(1, (-0.0585 - v.x) / 0.012);
+      if (out <= 0 || Math.abs(v.z) < 0.014 || Math.abs(v.z) > 0.03) continue; // the belt clip between them stays
+      v.x -= 0.016 * out; v.y = 0.094 + (v.y - 0.094) * (1 + 0.22 * out);
+      v.applyMatrix4(back); p.setXYZ(i, v.x, v.y, v.z);
+    }
+    p.needsUpdate = true;
+  });
   return scene;
 }
 
@@ -329,6 +343,8 @@ function createLanternFlameMaterial(sharedUniforms) {
  * `flameY` is the height of the flame's centre, where the held light sits.
  */
 export const LANTERN_FLAME_Y = 0.112;
+/** The middle of the grip on its wire handle, where the fist is. */
+export const LANTERN_BAIL_Y = 0.322;
 export function buildLantern(m, sharedUniforms, lit = false) {
   const g = new THREE.Group();
   const lathe = (pts, mat, seg = 36) =>
@@ -373,9 +389,10 @@ export function buildLantern(m, sharedUniforms, lit = false) {
     [0.030, 0.208], [0.041, 0.210], [0.041, 0.217], [0.036, 0.222], [0.028, 0.234], [0.018, 0.246],
     [0.013, 0.250], [0.013, 0.258], [0.019, 0.262], [0.0, 0.262],
   ], m.antiqueBrass));
-  const bail = mesh(new THREE.TorusGeometry(0.040, 0.0034, 6, 28, Math.PI), m.wroughtIron, [0, 0.222, 0]);
-  bail.scale.y = 1.5;
-  g.add(bail);
+  // It stands high enough for four gloved fingers, with a turned wooden grip so that the wire does not cut the hand.
+  const wire = new THREE.CatmullRomCurve3([[-0.040, 0.222], [-0.050, 0.262], [-0.051, 0.300], [-0.046, LANTERN_BAIL_Y], [0.046, LANTERN_BAIL_Y], [0.051, 0.300], [0.050, 0.262], [0.040, 0.222]].map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'catmullrom', 0.2);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(wire, 48, 0.0026, 8), m.wroughtIron));
+  g.add(mesh(lathe([[0, -0.042], [0.0065, -0.042], [0.0082, -0.034], [0.0090, 0], [0.0082, 0.034], [0.0065, 0.042], [0, 0.042]], m.agedOak, 16).geometry, m.agedOak, [0, LANTERN_BAIL_Y, 0], [0, 0, Math.PI / 2]));
   for (const sx of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.0062, 8, 6), m.antiqueBrass, [sx * 0.040, 0.222, 0]));
 
   // Flame. Additive, so it is drawn after the glass.
@@ -418,7 +435,7 @@ function restingSide(gun) {
 }
 
 /** `places`: { id: { pos, rotY } } moves an item from its usual spot. */
-export function buildItems(materials, sharedUniforms, candleSource, places = {}, { full = false } = {}) {
+export function buildItems(materials, sharedUniforms, candleSource, places = {}) {
   const faceMat = buildWatchFaceMaterial(sharedUniforms);
   const defs = [
     {
@@ -514,7 +531,7 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
     {
       id: 'laudanum_tonic', name: 'Laudanum tonic', stack: STACKS.laudanum_tonic,
       text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
-      object: buildTonic(materials), place: { pos: [4.95, 0.668, -1.94], rotY: 0.4 }, view: { yaw: 0.4, pitch: 0.2 },
+      object: buildTonic(materials), place: { pos: [5.08, 0.668, -1.94], rotY: 0.4 }, view: { yaw: 0.4, pitch: 0.2 },
     },
     // Additional Wing 2/3 pickups (share existing bag stack slots via `stackId`, tracked individually in progress.taken).
     {
@@ -537,8 +554,6 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
       text: 'Brown glass, a cork, a chemist\'s label. A mouthful steadies the hands and dulls the rest.',
       object: buildTonic(materials), view: { yaw: 0.4, pitch: 0.2 },
     },
-  ];
-  if (full) defs.push(
     {
       id: ITEM.winch_crank, name: 'Iron crank',
       text: 'A crank with a square end and a grip worn to the shape of one man\'s hand. It has been carried a long way from whatever it turned.',
@@ -564,7 +579,7 @@ export function buildItems(materials, sharedUniforms, candleSource, places = {},
       text: 'A heavy brass key. The bow is a leaping hare, and the house\'s seal is cut into the end of the shaft.',
       object: buildSignetKey(materials), view: { yaw: 0.3, pitch: 0.2 },
     },
-  );
+  ];
   for (const def of defs) {
     if (places[def.id]) def.place = places[def.id];
     if (!def.place) continue;

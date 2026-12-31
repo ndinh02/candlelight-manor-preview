@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Writes the wax servant's 12 clips into one GLB that attach_enemy_clips.mjs takes as --donor.
+ * Writes an enemy's 12 clips into one GLB that attach_enemy_clips.mjs takes as --donor.
  *
- *   node tools/build_wax_clips.mjs --rig <baked.glb> --mocap <folder with 100STYLE .bvh files> --out <clips.glb>
+ *   node tools/build_enemy_clips.mjs <wax|vesper> --rig <baked.glb> --mocap <folder with 100STYLE .bvh files> --out <clips.glb>
  *
- * Walking, chasing and waiting are recorded motion (100STYLE by Ian Mason, CC BY 4.0). Actions the recordings lack are posed here:
+ * What each one does is in tools/clips/<name>.mjs. Walking, chasing and waiting are recorded motion (100STYLE by Ian Mason, CC BY 4.0).
+ * Actions the recordings lack are posed:
  * every bone has its own delay, so the hips start a movement and the hand ends it, and feet stay where they were put down.
  * The coat is not in the clips. engine/src/ai/coatSim.js moves it in the game.
  */
@@ -17,8 +18,10 @@ import { readGlbSkeleton, retargetBvhToClip } from './retarget_bvh.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const THREE = await import(pathToFileURL(createRequire(path.join(HERE, '../engine/package.json')).resolve('three')).href);
 const arg = (k) => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; };
-const rigFile = arg('--rig'), mocap = arg('--mocap'), outFile = arg('--out');
-if (!rigFile || !mocap || !outFile) { console.error('Usage: node build_wax_clips.mjs --rig <baked.glb> --mocap <folder> --out <clips.glb>'); process.exit(2); }
+const prefix = process.argv[2], rigFile = arg('--rig'), mocap = arg('--mocap'), outFile = arg('--out');
+const whoFile = path.join(HERE, 'clips', `${prefix}.mjs`);
+if (!rigFile || !mocap || !outFile || !fs.existsSync(whoFile)) { console.error('Usage: node build_enemy_clips.mjs <wax|vesper> --rig <baked.glb> --mocap <folder> --out <clips.glb>'); process.exit(2); }
+const who = await import(pathToFileURL(whoFile).href);
 
 const FPS = 30, D = Math.PI / 180;
 const rig = readGlbSkeleton(rigFile);
@@ -28,15 +31,9 @@ const REST = Object.fromEntries(NAMES.map((n) => [n, V(rig.bones[n].worldPos)]))
 const LOCAL = Object.fromEntries(NAMES.map((n) => [n, V(rig.bones[n].localPos)]));
 
 // ------------------------------------------------------------------------------------------------------------ recorded
-/**
- * Straight stretches whose first and last frame match, found by comparing poses and speeds over the whole recording.
- * `look` turns the head on top of a recording: [seconds, degrees to his left, degrees down].
- */
-const RECORDED = JSON.parse(fs.readFileSync(path.join(HERE, 'wax_mocap.json'), 'utf8'));
-
-function recorded(name, { file, from, length, stoop = 0, speed = 0, mirror = false, look = null }) {
+function recorded(name, { file, from, length, stoop = 0, speed = 0, mirror = false, look = null, hold = null, sink = 0 }) {
   const { clip, stats } = retargetBvhToClip({
-    bvhText: fs.readFileSync(path.join(mocap, file), 'utf8'), glb: rig, name: `wax_${name}`,
+    bvhText: fs.readFileSync(path.join(mocap, file), 'utf8'), glb: rig, name: `${prefix}_${name}`,
     fromSec: from, toSec: from + length, fps: 60, loop: true, exact: true, inPlace: speed > 0, stoopDeg: stoop, mirror, feet: false, rotTolDeg: 0, posTolM: 0,
   });
   // One row per frame again, played at the speed at which he moves through the house.
@@ -56,21 +53,24 @@ function recorded(name, { file, from, length, stoop = 0, speed = 0, mirror = fal
   const drift = frames[n].at.clone().sub(frames[0].at);
   frames.forEach((f, i) => f.at.addScaledVector(drift, -i / n));
   frames[n] = { ...frames[0], t: seconds };
+  if (hold) for (const f of frames.slice(0, n)) for (const [bone, [x, y, z, stays]] of Object.entries(hold)) {
+    f.local[bone].slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(x * D, y * D, z * D, 'YXZ')), 1 - stays);
+  }
   if (look) for (const f of frames.slice(0, n)) for (const [bone, share, late] of [['spine', 0.12, 0.16], ['chest', 0.22, 0.10], ['neck', 0.28, 0.04], ['head', 0.38, 0]]) {
     // The eyes find it first and the shoulders follow.
     const t = (f.t - late + seconds) % seconds, [yaw, pitch] = [1, 2].map((k) => curve(look.map((l) => l[0]), look.map((l) => l[k]), t));
     f.local[bone].multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * share * D, yaw * share * D, 0, 'YXZ')));
   }
-  const held = plant(frames, seconds, speed);
-  if (speed) console.log(`  wax_${name}: recorded at ${stats.meanSpeed.toFixed(2)} m/s, played ${faster.toFixed(2)} times as fast, cycle ${seconds.toFixed(2)} s, step ${(speed * seconds / 2).toFixed(2)} m, on the floor left ${held.l} right ${held.r}`);
-  return toClip(`wax_${name}`, seconds, frames);
+  const held = plant(frames, seconds, speed, sink);
+  if (speed) console.log(`  ${prefix}_${name}: recorded at ${stats.meanSpeed.toFixed(2)} m/s, played ${faster.toFixed(2)} times as fast, cycle ${seconds.toFixed(2)} s, step ${(speed * seconds / 2).toFixed(2)} m, on the floor left ${held.l} right ${held.r}`);
+  return toClip(`${prefix}_${name}`, seconds, frames);
 }
 
 /**
  * Holds the ball of each foot to the floor for as long as it carries weight. The floor runs backwards at `speed`, since the clip walks on
- * the spot. What has to be corrected at the end of one step turns gradually into what the next step needs, so no joint jumps.
+ * the spot. `sink` lowers the hips by so many metres, for longer steps than the legs can make: a leg pulled straight snaps at the knee. What has to be corrected at the end of one step turns gradually into what the next step needs, so no joint jumps.
  */
-function plant(frames, seconds, speed) {
+function plant(frames, seconds, speed, sink) {
   const n = frames.length - 1, dt = seconds / n, held = {};
   const at = (i) => ((i % n) + n) % n;
   const rows = frames.slice(0, n).map((f) => pose(f.local, f.at));
@@ -123,11 +123,13 @@ function plant(frames, seconds, speed) {
     for (const s of ['l', 'r']) {
       const knee = pos[`shin_${s}`].clone().sub(pos[`thigh_${s}`]), foot = world[`foot_${s}`].clone();
       const goal = pos[`foot_${s}`].clone().add(fix[s][i]);
+      pos[`thigh_${s}`].y -= sink;
       leg(s, goal, local, world, pos, knee);
       local[`foot_${s}`] = world[`shin_${s}`].clone().invert().multiply(foot);
     }
   }
-  frames[n].local = frames[0].local;
+  for (const f of frames.slice(0, n)) f.at.y -= sink; // the last frame is the first one again
+  frames[n] = { ...frames[0], t: seconds };
   return held;
 }
 
@@ -210,7 +212,7 @@ function posed(name, seconds, base, keys, { order = WILL, loop = false, breath =
     frames.push({ t, local, at });
   }
   if (loop) { frames[n].local = frames[0].local; frames[n].at = frames[0].at; }
-  return toClip(`wax_${name}`, seconds, frames);
+  return toClip(`${prefix}_${name}`, seconds, frames);
 }
 
 /** Lifts elbows and hands that would reach through the floor. */
@@ -275,103 +277,17 @@ function toClip(name, duration, frames) {
 }
 
 // ------------------------------------------------------------------------------------------------------------- the acting
-const STOOP = {
-  at: [-0.012, -0.022, 0.01], hips: [4, 0, 1.5], spine: [8, 0, 1], chest: [10, 0, -3], neck: [6, 0, 4], head: [-8, -3, 7],
-  upper_arm_l: [-6, 0, 7], forearm_l: [-20, 0, 0], hand_l: [-6, 0, 0], upper_arm_r: [-10, 0, -9], forearm_r: [-32, 0, 0], hand_r: [-12, 0, 0],
-  foot_l: [0.01, 0, 0.05, 0, 8], foot_r: [-0.015, 0, -0.07, 0, 16],
-};
-const s = (o) => ({ ...STOOP, ...o });
-
-// The game throws him 0.19 m forward in the last quarter of the windup and 0.17 m in the first 0.14 s of the strike, so a foot that
-// stands still slides back by as much here. The left foot takes the step, the lame right one is dragged after.
-const LOADED = s({
-  at: [-0.045, -0.075, -0.06], hips: [2, -16, 3], spine: [-2, -14, -3], chest: [-4, -20, -5], neck: [8, 24, 2], head: [0, 22, 4],
-  collar_r: [0, 0, -12], upper_arm_r: [-122, 6, -34], forearm_r: [-78, 0, 0], hand_r: [-26, 0, 0],
-  upper_arm_l: [-48, 0, 14], forearm_l: [-42, 0, 0], hand_l: [12, 0, 0], foot_l: [0.02, 0.05, 0.10, 14, 4], foot_r: [-0.02, 0, -0.26, 10, 22],
-});
-// The hips are already on their way while the arm is still going back.
-const DRIVE = { ...LOADED, at: [-0.02, -0.085, -0.02], hips: [6, -4, 1], spine: [2, -9, -2] };
-const HIT = s({
-  at: [0.03, -0.125, 0.10], hips: [12, 14, -2], spine: [18, 14, 2], chest: [18, 20, 3], neck: [-10, -18, 0], head: [-16, -16, 3],
-  collar_r: [0, 14, 4], upper_arm_r: [-66, 0, 20], forearm_r: [-14, 0, 0], hand_r: [22, 0, 0],
-  upper_arm_l: [12, 0, 24], forearm_l: [-46, 0, 0], foot_l: [0.02, 0, 0.27, 0, 6], foot_r: [-0.02, 0.02, -0.42, 24, 20],
-});
-const SPENT = s({
-  at: [0.04, -0.14, 0.11], hips: [16, 22, -4], spine: [24, 16, 6], chest: [22, 18, 6], neck: [-4, -14, 0], head: [-8, -14, 6],
-  upper_arm_r: [-34, 0, 32], forearm_r: [-24, 0, 0], hand_r: [10, 0, 0], upper_arm_l: [16, 0, 20], forearm_l: [-34, 0, 0],
-  foot_l: [0.02, 0, 0.27, 0, 6], foot_r: [-0.02, 0.02, -0.40, 34, 20],
-});
-const HEAD_HIT = s({
-  at: [-0.02, -0.03, -0.09], hips: [-5, 6, 2], spine: [-10, 8, 5], chest: [-13, 10, 6], neck: [-18, 14, 8], head: [-24, 18, 14],
-  upper_arm_l: [-26, 0, 30], forearm_l: [-52, 0, 0], upper_arm_r: [-14, 0, -34], forearm_r: [-58, 0, 0], foot_r: [-0.05, 0, -0.24, 6, 20],
-});
-const KNEEL = s({
-  at: [-0.02, -0.425, 0.03], hips: [10, 0, 5], spine: [20, 0, 4], chest: [16, 0, 0], neck: [10, 0, 4], head: [6, 0, 6],
-  upper_arm_l: [-46, 0, 8], forearm_l: [-40, 0, 0], hand_l: [20, 0, 0], upper_arm_r: [-16, 0, -20], forearm_r: [-20, 0, 0],
-  foot_l: [0.02, 0, 0.32, 0, 8], foot_r: [-0.02, 0.025, -0.36, 62, 6],
-});
-const SHIELD = s({
-  at: [-0.02, -0.055, -0.08], hips: [0, -10, 2], spine: [2, -14, 0], chest: [4, -18, 0], neck: [12, -18, 0], head: [16, -24, 8],
-  upper_arm_r: [-104, 0, 24], forearm_r: [-104, 0, 0], hand_r: [-22, 0, 0], upper_arm_l: [-74, 0, -6], forearm_l: [-88, 0, 0], foot_r: [-0.04, 0, -0.20, 4, 22],
-});
-const DOWN = {
-  at: [0.02, -0.775, 0.30], hips: [84, 0, 6], spine: [2, 0, 4], chest: [-4, 0, 6], neck: [-14, 30, 0], head: [-6, 38, 0],
-  upper_arm_l: [-122, 0, 34], forearm_l: [-30, 0, 0], hand_l: [20, 0, 0], upper_arm_r: [-14, 0, -30], forearm_r: [-20, 0, 0],
-  foot_l: [0.10, -0.02, -0.50, 158, 14], foot_r: [-0.06, -0.02, -0.54, 162, 24],
-};
-const FOLD = s({
-  at: [0.01, -0.50, 0.10], hips: [34, 4, 8], spine: [30, 2, 8], chest: [22, 0, 6], neck: [16, 8, 4], head: [14, 12, 8],
-  upper_arm_l: [-84, 0, 14], forearm_l: [-30, 0, 0], hand_l: [40, 0, 0], upper_arm_r: [-34, 0, -22], forearm_r: [-26, 0, 0],
-  foot_l: [0.02, 0.02, -0.26, 60, 4], foot_r: [-0.02, 0.025, -0.34, 62, 6],
-});
-const PUSH = s({ at: [0, -0.04, 0.05], hips: [10, 0, 1], spine: [14, 0, 0], chest: [12, 0, 0], neck: [-6, 0, 2], head: [-8, 0, 4], upper_arm_l: [-74, 0, 2], forearm_l: [-30, 0, 0], hand_l: [-34, 0, 0], upper_arm_r: [-62, 0, 0], forearm_r: [-44, 0, 0], hand_r: [-30, 0, 0], foot_l: [0.01, 0, 0.16, 0, 6] });
-
 const mixed = (a, b, k) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((n) => {
   const p = a[n] ?? b[n], q = b[n] ?? a[n];
   return [n, Array.isArray(p) ? Array.from({ length: Math.max(p.length, q.length) }, (_, i) => (p[i] ?? 0) + ((q[i] ?? 0) - (p[i] ?? 0)) * k) : p + (q - p) * k];
 }));
 
-const clips = [
-  ...Object.entries(RECORDED).map(([name, r]) => recorded(name, r)),
-  posed('attack_windup', 0.62, STOOP, [
-    [0, s({ upper_arm_r: [-46, 0, -6], upper_arm_l: [-34, 0, 8] })],
-    [0.16, s({ at: [-0.03, -0.05, 0.0], hips: [6, -6, 2], spine: [10, -4, 0], upper_arm_r: [-30, 0, -20], forearm_r: [-60, 0, 0], foot_r: [-0.02, 0, -0.07, 0, 20] })],
-    [0.46, mixed(STOOP, { ...LOADED, foot_l: [0.02, 0.0, 0.05, 0, 6], foot_r: [-0.02, 0, -0.07, 0, 22] }, 0.92)],
-    [0.62, DRIVE],
-  ]),
-  posed('attack_strike', 0.99, STOOP, [
-    [0, DRIVE], [0.11, HIT], [0.30, SPENT],
-    [0.52, mixed(SPENT, STOOP, 0.25)],
-    [0.74, mixed(SPENT, { ...STOOP, foot_l: [0.01, 0.03, 0.14, 4, 8], foot_r: [-0.02, 0.005, -0.18, 14, 18] }, 0.78)],
-    [0.99, STOOP],
-  ], { order: { ...WILL, spine: 0.01, chest: 0.035, neck: 0.02, head: 0.02, collar_r: 0.045, upper_arm_r: 0.05, forearm_r: 0.075, hand_r: 0.10 } }),
-  posed('stagger_head', 1.9, STOOP, [
-    [0, STOOP], [0.16, HEAD_HIT], [0.42, mixed(HEAD_HIT, s({ at: [-0.05, -0.06, -0.10], head: [14, 10, 10], neck: [14, 8, 6] }), 0.7)],
-    [0.85, s({ at: [0.02, -0.055, -0.03], spine: [16, -4, -3], chest: [16, -4, -4], neck: [16, 0, -2], head: [16, -6, -8], upper_arm_l: [-30, 0, 16], forearm_l: [-60, 0, 0], upper_arm_r: [-8, 0, -18], foot_r: [-0.04, 0, -0.24, 4, 20] })],
-    [1.3, s({ at: [0.01, -0.04, 0], spine: [12, 2, 0], neck: [12, 2, 2], head: [4, -2, 4], foot_r: [-0.03, 0.012, -0.15, 8, 18] })],
-    [1.9, STOOP],
-  ], { order: BLOW }),
-  posed('stagger_leg', 2.4, STOOP, [
-    [0, STOOP], [0.14, s({ at: [-0.05, -0.13, 0.02], hips: [8, 6, 8], spine: [14, 0, -4], upper_arm_l: [-24, 0, 34], upper_arm_r: [-20, 0, -40], foot_l: [0.02, 0.02, 0.16, 0, 8], foot_r: [-0.02, 0.02, -0.18, 26, 12] })],
-    [0.36, KNEEL], [0.62, { ...KNEEL, at: [-0.03, -0.44, 0.05], spine: [27, 0, 5], chest: [22, 0, 0], head: [16, 0, 8] }],
-    [1.35, { ...KNEEL, at: [-0.01, -0.425, 0.04], spine: [22, 0, 3], head: [-4, 0, 5] }],
-    [1.62, { ...KNEEL, at: [0.03, -0.39, 0.11], hips: [22, 0, 2], spine: [28, 0, 0], upper_arm_l: [-58, 0, 6], foot_r: [-0.02, 0.03, -0.32, 62, 8] }],
-    [2.05, s({ at: [0.02, -0.12, 0.06], hips: [16, 0, 0], spine: [20, 0, 0], chest: [12, 0, 0], foot_l: [0.02, 0, 0.20, 0, 8], foot_r: [-0.02, 0.03, -0.18, 26, 14] })],
-    [2.4, STOOP],
-  ]),
-  posed('blind_recoil', 0.8, STOOP, [[0, STOOP], [0.28, SHIELD], [0.52, { ...SHIELD, at: [-0.03, -0.07, -0.09], head: [20, -28, 8] }], [0.8, mixed(SHIELD, STOOP, 0.55)]], { order: { head: 0, neck: 0.01, chest: 0.03, spine: 0.04, hips: 0.05, upper_arm_r: 0.02, forearm_r: 0.04, hand_r: 0.06, upper_arm_l: 0.06, forearm_l: 0.08, hand_l: 0.10 } }),
-  posed('down_loop', 2.0, DOWN, [[0, DOWN], [2, DOWN]], { loop: true, breath: 0.25 }),
-  posed('death', 1.8, STOOP, [
-    [0, STOOP], [0.17, mixed(STOOP, HEAD_HIT, 0.75)], [0.55, { ...KNEEL, at: [-0.01, -0.40, -0.02], spine: [6, 0, 4], neck: [18, 0, 2], head: [18, 0, 4], foot_l: [0.02, 0.025, -0.28, 58, 6] }],
-    [0.86, FOLD], [1.32, DOWN], [1.44, { ...DOWN, at: [0.02, -0.762, 0.30], neck: [-10, 30, 0] }], [1.8, DOWN],
-  ], { order: BLOW }),
-  posed('open_door', 1.2, STOOP, [[0, STOOP], [0.40, PUSH], [0.78, { ...PUSH, at: [0, -0.05, 0.10], hips: [14, 0, 1], spine: [18, 0, 0], forearm_l: [-10, 0, 0], forearm_r: [-20, 0, 0] }], [1.2, STOOP]]),
-];
+const clips = [...Object.entries(who.recorded).map(([name, r]) => recorded(name, r)), ...who.acted({ posed, mixed, WILL, BLOW })];
 
 // ---------------------------------------------------------------------------------------------------------------- the file
 const chunks = [];
 let size = 0;
-const json = { asset: { version: '2.0', generator: 'build_wax_clips.mjs' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [], animations: [], accessors: [], bufferViews: [], buffers: [] };
+const json = { asset: { version: '2.0', generator: 'build_enemy_clips.mjs' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [], animations: [], accessors: [], bufferViews: [], buffers: [] };
 const index = Object.fromEntries(NAMES.map((n, i) => [n, i]));
 for (const n of NAMES) {
   const kids = NAMES.filter((k) => rig.bones[k].parent === n).map((k) => index[k]);

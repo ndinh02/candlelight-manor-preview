@@ -8,12 +8,11 @@ import { buildDrawer, DESK } from './puzzleProps.js';
  * (see puzzleConfig.js); this file never decides what lights up a painting.
  */
 
-let STORE = 'manor-progress'; // the full campaign keeps a save of its own: 'manor-progress-full'
+const STORE = 'manor-progress-full'; // the name is from when there was a short game too; kept, so that nobody loses a save
 const VERSION = 1;
 
 /** What the player reads. Plain and short for mechanics (see PUZZLE.md); the one poetic line is the nudge. */
 const TEXT = {
-  doorLocked: 'The door is locked. The keyhole has a double bow.',
   drawerLocked: 'Locked. A small, plain lock.',
   pickDoor: 'The pick is too slight for this lock.',
   noFit: 'It does not fit.',
@@ -22,8 +21,6 @@ const TEXT = {
   drawerAlready: 'The drawer is already open.',
   boxWrong: 'Nothing gives.',
   boxOpened: 'The lid lifts. A key lies inside.',
-  doorTitle: 'Locked door',
-  doorNote: 'The keyhole has a double bow.',
   nudgeTitle: 'The four wheels',
   nudge: 'Four wheels wait for the number the house paints but never says. The lady in the parlour keeps it. She shows it to a hard light that comes at her sideways, and to nothing gentler.',
   doorSealed: 'Three brass seals clamp the bolt from within.',
@@ -31,20 +28,21 @@ const TEXT = {
   masonOnDoor: 'It turns nothing. This lock is waiting for finer work.',
   sealedTitle: 'Sealed front door',
   sealedNote: 'Three brass seals clamp the front door\'s bolt from within. The plate over the lock is cut with a leaping hare.',
-  endFull: 'Midnight has been and gone. Behind you, one after another, the clocks begin to go. It is getting light.',
-  end: 'You step out. The house lets its breath go.',
+  end: 'Midnight has been and gone. Behind you, one after another, the clocks begin to go. It is getting light.',
 };
 
 /** The use rules: item id, then target id. A function runs the effect; a string is the one line why not. */
 function makeRules(actions) {
   return {
     [ITEM.pick]: { [TARGET.drawer]: actions.openDrawer, [TARGET.door]: TEXT.pickDoor, [TARGET.box]: TEXT.noFit },
-    [ITEM.key]: { [TARGET.door]: actions.openDoor, [TARGET.drawer]: TEXT.noFit, [TARGET.box]: TEXT.noFit },
+    // The brass key belongs to the west door (main.js adds that rule), the hare signet key to this one.
+    [ITEM.key]: { [TARGET.door]: TEXT.keyTooSmall, [TARGET.drawer]: TEXT.noFit, [TARGET.box]: TEXT.noFit },
+    [ITEM.masonKey]: { [TARGET.door]: TEXT.masonOnDoor },
+    [ITEM.hare_signet_key]: { [TARGET.door]: actions.openDoor },
   };
 }
 
-export function loadProgress(full = false) {
-  STORE = full ? 'manor-progress-full' : 'manor-progress';
+export function loadProgress() {
   const fresh = { v: VERSION, bag: [], drawerOpen: false, boxOpen: false, wrongTries: 0, nudged: false, notes: [], doorOpen: false, endSeen: false, taken: [], stacks: {}, guns: {}, hp: 100, introSeen: false, worldEvents: {}, portals: {}, wing2: {}, wing3: {}, ledger: null };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || 'null');
@@ -65,7 +63,7 @@ function el(tag, cls, text) {
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export function createPuzzle({ scene, hud, interact, bag, sound, items, door, materials, progress, full = false }) {
+export function createPuzzle({ scene, hud, interact, bag, sound, items, door, materials, progress }) {
   const state = progress;
   const byId = (id) => items.find((d) => d.id === id);
   const keyDef = byId(ITEM.key);
@@ -108,8 +106,8 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   // The door, its lock and its knocker. Door and lock answer with a line; the knocker has an examine card.
   function inspectDoor() {
     sound.play('door-locked');
-    say(full ? TEXT.doorSealed : TEXT.doorLocked);
-    announceClue(CLUE.door, full ? TEXT.sealedTitle : TEXT.doorTitle, full ? TEXT.sealedNote : TEXT.doorNote);
+    say(TEXT.doorSealed);
+    announceClue(CLUE.door, TEXT.sealedTitle, TEXT.sealedNote);
     return true;
   }
   const doorDef = { name: 'Door', verb: 'Inspect', targetId: TARGET.door, text: '', activate: inspectDoor, view: { yaw: 0.4, pitch: 0.2 } };
@@ -336,13 +334,6 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   // ---------------------------------------------------------------- use mode
   let using = null; // the item def being used
   const rules = makeRules({ openDrawer, openDoor });
-  if (full) {
-    // The brass key still belongs to a door, only not to this one.
-    door.setFull();
-    rules[ITEM.key][TARGET.door] = TEXT.keyTooSmall;
-    rules[ITEM.masonKey] = { [TARGET.door]: TEXT.masonOnDoor };
-    rules[ITEM.hare_signet_key] = { [TARGET.door]: openDoor };
-  }
   const hasUse = (id) => !!rules[id];
 
   /** Apply `itemId` to `targetId` (either may be unknown). Returns { ok, message }. Also what a touch or gamepad UI should call. */
@@ -388,9 +379,6 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   const againBtn = el('button', 'ix-btn primary', 'Play again');
   const stayBtn = el('button', 'ix-btn', 'Stay and look around');
   againBtn.type = stayBtn.type = 'button';
-  const houseBtn = el('button', 'ix-btn', 'Enter the whole house');
-  houseBtn.type = 'button';
-  houseBtn.addEventListener('click', () => { const u = new URL(location.href); u.search = '?mode=full'; location.href = u; });
   againBtn.addEventListener('click', () => newGame());
   stayBtn.addEventListener('click', () => {
     endCard.classList.remove('on');
@@ -399,8 +387,7 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
     stayBtn.blur();
   });
   endActions.append(againBtn, stayBtn);
-  if (!full) endActions.append(houseBtn);
-  endCard.append(el('h2', '', full ? 'Morning' : 'Out'), el('p', '', full ? TEXT.endFull : TEXT.end), endActions);
+  endCard.append(el('h2', '', 'Morning'), el('p', '', TEXT.end), endActions);
   hud.append(endCard);
 
   function retireDoorTargets() {
@@ -410,16 +397,17 @@ export function createPuzzle({ scene, hud, interact, bag, sound, items, door, ma
   function openDoor() {
     if (state.doorOpen) return false;
     state.doorOpen = true;
-    const used = full ? byId(ITEM.hare_signet_key) : keyDef;
+    const used = byId(ITEM.hare_signet_key);
     if (used) bag.remove(used);
     save();
     sound.play('key-turn');
     retireDoorTargets();
     const fast = reduceMotion();
     setTimeout(() => sound.play('door-open'), fast ? 0 : 500);
-    // Swing, then a warm white flood that settles while the end card comes in.
+    // The seals draw back, the door swings, then a grey white flood that settles while the end card comes in.
     const swing = () => tween(1.6, (t) => door.setOpen(t));
-    if (full) { sound.play('door-bolt', { pitch: 1.3 }); tween(0.9, (t) => door.setSeals(t), swing); flood.classList.add('dawn'); } else swing();
+    sound.play('door-bolt', { pitch: 1.3 });
+    tween(0.9, (t) => door.setSeals(t), swing);
     if (fast) { showEnd(); return true; }
     flood.style.transition = 'opacity 1.4s ease-in';
     setTimeout(() => { flood.style.opacity = '0.96'; }, 450);

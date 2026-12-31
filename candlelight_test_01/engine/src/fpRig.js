@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { createGrip, sampleContact } from 'threejs-skills/contact';
 import { patchManorPhysicalMaterial, createPackedORMFromMaps } from './shaders.js';
 import { hasModel } from './loaders.js';
 
@@ -48,16 +47,31 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const POSES = {
   open:    { index: [6, 10, 6], middle: [8, 12, 8], ring: [12, 14, 10], pinky: [16, 18, 12], thumb: [0, 0, 8, 6] },
   rest:    { index: [22, 30, 18], middle: [30, 36, 22], ring: [36, 40, 24], pinky: [40, 44, 26], thumb: [10, -8, 16, 12] },
-  grip:    { index: [72, 88, 48], middle: [76, 92, 50], ring: [76, 92, 50], pinky: [76, 92, 50], thumb: [26, -30, 30, 26] },
-  // The gun: three fingers round the butt, the first along the frame or on the trigger.
-  gun:     { index: [8, 14, 8], middle: [80, 92, 50], ring: [80, 94, 50], pinky: [80, 94, 52], thumb: [12, -16, -20, -14] },
-  trigger: { index: [34, 52, 26], middle: [80, 92, 50], ring: [80, 94, 50], pinky: [80, 94, 52], thumb: [12, -16, -20, -14] },
-  pull:    { index: [38, 68, 34], middle: [81, 94, 52], ring: [81, 96, 52], pinky: [81, 96, 54], thumb: [12, -16, -20, -14] },
-  hook:    { index: [66, 92, 50], middle: [70, 94, 52], ring: [70, 94, 52], pinky: [68, 90, 50], thumb: [24, -34, 34, 30] },
+  // Holding things: found by tools/solve_grip.mjs, where each finger stops against the real object. A fourth number spreads it.
+  candle:  { index: [0, 30, 20, 6], middle: [7, 30, 23, -5], ring: [28, 48, 32, -5], pinky: [44, 58, 38, -6], thumb: [-12, 0, -10, 20] },
+  bail:    { index: [54, 85, 59], middle: [64, 88, 61], ring: [56, 78, 64], pinky: [39, 58, 56], thumb: [28, 0, 26, 20] },
+  handles: { index: [22, 42, 28], middle: [0, 78, 20], ring: [12, 92, 30], pinky: [0, 103, 57], thumb: [-12, -40, 8, 20] },
+  // The guns: three fingers round the butt, the first along the frame, or on the trigger when it is meant.
+  gun:     { index: [10, 12, 8], middle: [28, 73, 51], ring: [30, 67, 47], pinky: [19, 56, 39], thumb: [12, -24, 8, 0] },
+  trigger: { index: [5, 40, 32, 8] },
+  pull:    { index: [0, 58, 41, 8] },
+  coach_gun: { index: [9, 12, 8], middle: [47, 77, 54], ring: [56, 78, 54], pinky: [66, 84, 54], thumb: [-4, 8, 8, 20] },
+  coach_trigger: { index: [5, 40, 50, 8] },
+  coach_pull: { index: [5, 48, 59, 8] },
+  percussion_gun: { index: [15, 12, 8], middle: [44, 83, 58], ring: [48, 78, 54], pinky: [30, 61, 43], thumb: [-4, 8, 8, 20] },
+  percussion_trigger: { index: [0, 52, 41, 16] },
+  percussion_pull: { index: [-5, 70, 23, 16] },
+  forend:  { index: [12, 25, 17], middle: [16, 30, 21], ring: [22, 37, 53], pinky: [48, 68, 48], thumb: [-18, -2, 40, 16] },
   pinch:   { index: [54, 62, 26], middle: [62, 74, 36], ring: [68, 82, 42], pinky: [72, 86, 46], thumb: [20, -16, 14, 8] },
   palm:    { index: [-10, 6, 4], middle: [-12, 6, 4], ring: [-12, 6, 4], pinky: [-10, 8, 6], thumb: [-14, 12, 4, 2] },
   feed:    { index: [36, 48, 22], middle: [44, 54, 26], ring: [58, 70, 36], pinky: [64, 76, 40], thumb: [16, -14, 18, 14] },
 };
+
+for (const w of ['', 'coach_', 'percussion_']) for (const p of ['trigger', 'pull']) POSES[w + p] = { ...POSES[`${w}gun`], ...POSES[w + p] };
+/** The coach gun and the pistol have butts of their own: their clips use their own version of a pose where there is one. */
+const poseOf = (clip, pose) => POSES[`${/^fp_(coach|percussion)_/.exec(clip)?.[1]}_${pose}`] ?? POSES[pose];
+/** Fingers never close all at once: seconds each one runs behind the first. */
+const LAG = { index: 0, middle: 0.012, ring: 0.026, pinky: 0.040, thumb: 0.008 };
 
 /**
  * Placeholder clips: name -> [seconds, loop, keys]. A key is { t, pose, arm: { p, r }, a, h } where `arm` moves the
@@ -74,9 +88,9 @@ const fire = (sec) => [sec, false, [
 const OPEN = -58;
 const CLIPS = {
   fp_idle_empty: still('rest'),
-  fp_candle_draw: draw('pinch', 0.93), fp_candle_idle: still('pinch'), fp_candle_holster: holster('pinch', 0.6),
-  fp_lantern_draw: draw('hook', 1.0), fp_lantern_idle: still('hook'), fp_lantern_holster: holster('hook', 0.67),
-  fp_bullseye_draw: draw('grip', 0.8), fp_bullseye_idle: still('grip'), fp_bullseye_holster: holster('grip', 0.6),
+  fp_candle_draw: draw('candle', 0.93), fp_candle_idle: still('candle'), fp_candle_holster: holster('candle', 0.6),
+  fp_lantern_draw: draw('bail', 1.0), fp_lantern_idle: still('bail'), fp_lantern_holster: holster('bail', 0.67),
+  fp_bullseye_draw: draw('handles', 0.8), fp_bullseye_idle: still('handles'), fp_bullseye_holster: holster('handles', 0.6),
   fp_revolver_draw: draw('gun', 0.8), fp_revolver_idle: still('gun'), fp_revolver_ads_loop: still('trigger'), fp_revolver_holster: holster('gun', 0.6),
   fp_revolver_fire_hip: fire(0.5), fp_revolver_fire_ads: fire(0.5),
   fp_revolver_trigger: [0.08, false, [
@@ -98,11 +112,11 @@ const CLIPS = {
     { t: 0, pose: 'gun', arm: {} }, { t: 0.45, pose: 'gun', arm: { p: [-0.05, -0.02, 0], r: [14, 26, 26] } },
     { t: 1.25, pose: 'gun', arm: { p: [-0.05, -0.018, 0], r: [15, 30, 30] } }, { t: 1.8, pose: 'gun', arm: {} }]],
   // Left hand
-  fp_guard_loop: still('palm'), fp_floor_brace: still('palm'),
+  fp_forend_hold: still('forend'), fp_guard_loop: still('palm'), fp_floor_brace: still('palm'),
   fp_shove_parry: [0.65, false, [
-    { t: 0, pose: 'rest', arm: { p: [-0.02, -0.22, 0.22], r: [-12, 0, -8] } }, { t: 0.10, pose: 'palm', arm: { p: [0, -0.01, 0.10], r: [10, 0, 0] } },
-    { t: 0.18, pose: 'palm', arm: { p: [0, 0.025, -0.13], r: [-6, 4, 0] } }, { t: 0.26, pose: 'palm', arm: { p: [0, 0.025, -0.14], r: [-6, 4, 0] } },
-    { t: 0.65, pose: 'rest', arm: { p: [-0.02, -0.24, 0.22], r: [-10, 0, -6] } }]],
+    { t: 0, pose: 'rest', arm: { p: [-0.02, -0.22, 0.22], r: [-12, 0, -8] } }, { t: 0.08, pose: 'open', arm: { p: [0, -0.015, 0.11], r: [9, 0, 0] } },
+    { t: 0.18, pose: 'palm', arm: { p: [0, 0.025, -0.13], r: [-6, 4, 0] } }, { t: 0.27, pose: 'palm', arm: { p: [0, 0.022, -0.14], r: [-7, 4, 0] } },
+    { t: 0.40, pose: 'open', arm: { p: [-0.01, -0.06, 0.05], r: [-8, 2, -3] } }, { t: 0.65, pose: 'rest', arm: { p: [-0.02, -0.24, 0.22], r: [-10, 0, -6] } }]],
   fp_shove_connect: [0.53, false, [
     { t: 0, pose: 'palm', arm: { p: [0, 0.02, -0.11] } }, { t: 0.05, pose: 'palm', arm: { p: [0, 0.035, -0.04], r: [10, 0, 0] } },
     { t: 0.16, pose: 'palm', arm: { p: [0, 0.02, -0.07] } }, { t: 0.53, pose: 'rest', arm: { p: [-0.02, -0.24, 0.22] } }]],
@@ -149,7 +163,7 @@ for (const [name, def] of Object.entries(CLIPS)) {
 
 const _e = new THREE.Euler(), _q = new THREE.Quaternion();
 const mirrorQ = (q, side) => (side < 0 ? q.set(q.x, -q.y, -q.z, q.w) : q);
-const fingerQ = (deg, side) => mirrorQ(_q.setFromEuler(_e.set(0, deg * D, 0)), side).clone();
+const fingerQ = (deg, side, spread = 0) => mirrorQ(_q.setFromEuler(_e.set(spread * D, deg * D, 0, 'XYZ')), side).clone();
 function thumbQ(pose, joint, side) {
   const [swing, lift, c2, c3] = pose.thumb;
   if (joint === 1) _q.setFromEuler(_e.set(lift * D, swing * D, 0, 'YXZ')).premultiply(THUMB_Q);
@@ -163,8 +177,9 @@ function buildClips(side) {
     const tracks = [];
     const quat = (bone, list) => tracks.push(new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, list.map((k) => k[0]), list.flatMap((k) => k[1].toArray())));
     const posed = keys.filter((k) => k.pose);
-    for (const f of FINGERS) for (let j = 0; j < 3; j++) quat(`${f}_0${j + 1}`, posed.map((k) => [k.t, fingerQ(POSES[k.pose][f][j], side)]));
-    for (let j = 1; j <= 3; j++) quat(`thumb_0${j}`, posed.map((k) => [k.t, thumbQ(POSES[k.pose], j, side)]));
+    const late = (f, i) => { const t = posed[i].t; return i && i < posed.length - 1 ? t + Math.min(LAG[f], (posed[i + 1].t - t) * 0.4) : t; };
+    for (const f of FINGERS) for (let j = 0; j < 3; j++) quat(`${f}_0${j + 1}`, posed.map((k, i) => { const p = poseOf(name, k.pose)[f]; return [late(f, i), fingerQ(p[j], side, j ? 0 : p[3])]; }));
+    for (let j = 1; j <= 3; j++) quat(`thumb_0${j}`, posed.map((k, i) => [late('thumb', i), thumbQ(poseOf(name, k.pose), j, side)]));
     const arms = keys.filter((k) => k.arm);
     if (!arms.length) arms.push({ t: 0, arm: {} });
     quat('sleeve_upper', arms.map((k) => { const r = k.arm.r ?? [0, 0, 0]; return [k.t, mirrorQ(_q.setFromEuler(_e.set(r[0] * D, r[1] * D, r[2] * D)), side).clone()]; }));
@@ -367,58 +382,17 @@ function buildPlaceholder(side, materials) {
   root.add(bones.rig_root, mesh);
   root.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
-  return { root, bones, clips: buildClips(side), palmMesh: mesh };
-}
-
-/** Finds the skinned palm vertex closest to socket_prop with dominant hand_wrist weight (>= 0.5). */
-function findPalmVertex(root, bones, preferredMesh = null) {
-  let mesh = preferredMesh;
-  if (!mesh) {
-    root.traverse((o) => {
-      if (!o.isSkinnedMesh) return;
-      const mName = o.material?.name ?? '';
-      if (/leather|glove/i.test(mName)) mesh = o;
-      else if (!mesh) mesh = o;
-    });
-  }
-  if (!mesh?.isSkinnedMesh || !mesh.skeleton) return { palmMesh: null, palmVertex: -1 };
-  const wristIdx = mesh.skeleton.bones.indexOf(bones.hand_wrist);
-  const posAttr = mesh.geometry.attributes.position;
-  const si = mesh.geometry.attributes.skinIndex;
-  const sw = mesh.geometry.attributes.skinWeight;
-  if (!posAttr || !si || !sw || wristIdx < 0) return { palmMesh: null, palmVertex: -1 };
-
-  root.updateMatrixWorld(true);
-  const target = new THREE.Vector3();
-  bones.socket_prop.getWorldPosition(target);
-  const invMesh = mesh.matrixWorld.clone().invert();
-  target.applyMatrix4(invMesh);
-
-  let best = -1, bestD2 = Infinity;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < posAttr.count; i++) {
-    let wristW = 0;
-    for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === wristIdx) wristW += sw.getComponent(i, k);
-    if (wristW < 0.5) continue;
-    v.fromBufferAttribute(posAttr, i);
-    const d2 = v.distanceToSquared(target);
-    if (d2 < bestD2) { bestD2 = d2; best = i; }
-  }
-  return { palmMesh: best >= 0 ? mesh : null, palmVertex: best };
+  return { root, bones, clips: buildClips(side) };
 }
 
 /** One hand: its scene node, its named bones, contact grip registry and a mixer that knows clips by name. */
-function createHand({ root, bones, clips, palmMesh: hintMesh = null }) {
+function createHand({ root, bones, clips }) {
   const mixer = new THREE.AnimationMixer(root);
   const byName = new Map(clips.map((c) => [c.name, c]));
-  const { palmMesh, palmVertex } = findPalmVertex(root, bones, hintMesh);
-  const grips = new Map();
   let current = null, onEnd = null;
   mixer.addEventListener('finished', (e) => { if (e.action === current?.action && onEnd) { const f = onEnd; onEnd = null; f(); } });
-  const restoreContacts = () => { for (const g of grips.values()) g.restore(); };
   const hand = {
-    root, bones, mixer, palmMesh, palmVertex, grips,
-    restoreContacts,
+    root, bones, mixer,
     playing: () => current?.name ?? null,
     has: (name) => byName.has(name),
     /** Cross-fades to a clip. `then` names the clip that follows a one-shot. */
@@ -437,16 +411,13 @@ function createHand({ root, bones, clips, palmMesh: hintMesh = null }) {
       onEnd = then ? () => hand.play(then) : null;
       return true;
     },
-    update: (dt) => {
-      restoreContacts();
-      mixer.update(dt);
-    },
+    update: (dt) => mixer.update(dt),
   };
   return hand;
 }
 
 /**
- * @returns { right, left, group, usingPlaceholder, setSocketWorld, socketWorld, applyContact, restoreContacts, contactMetrics, getFxWorldTransform, setFx }
+ * @returns { right, left, group, usingPlaceholder, setSocketWorld, socketWorld, getFxWorldTransform, setFx }
  */
 export async function createFpRig({ assets, sharedUniforms }) {
   const group = new THREE.Group();
@@ -459,7 +430,7 @@ export async function createFpRig({ assets, sharedUniforms }) {
       sharedUniforms,
       materialOpts: (m) => ({
         isViewmodel: true,
-        sssWrap: /leather|glove|skin/i.test(m?.name ?? '') ? 0.42 : 0,
+        sssWrap: /skin/i.test(m?.name ?? '') ? 0.35 : 0, // light glows through skin, not through leather
       }),
     });
     if (!glb) return null;
@@ -489,54 +460,6 @@ export async function createFpRig({ assets, sharedUniforms }) {
   group.add(right.root, left.root);
   right.root.visible = left.root.visible = false;
 
-  const latestMetrics = { right: null, left: null };
-  function restoreContacts(hand) { hand?.restoreContacts?.(); }
-  function applyContact(hand, key, prop, config, weight = 1) {
-    if (!hand?.palmMesh || hand.palmVertex < 0 || !prop || !config || weight <= 0.001) return null;
-    if (hand.grips.has(`__warn_${key}`)) return null;
-    const slotKey = hand === left ? 'left' : 'right';
-    try {
-      hand.root.updateMatrixWorld(true);
-      prop.updateMatrixWorld(true);
-      let entry = hand.grips.get(key);
-      if (!entry) {
-        entry = createGrip([{
-          shoulder: hand.bones.sleeve_upper,
-          elbow: hand.bones.forearm_twist,
-          wrist: hand.bones.hand_wrist,
-          mesh: hand.palmMesh,
-          vertex: hand.palmVertex,
-          point: config.point.clone(),
-          normal: config.normal.clone().normalize(),
-          orientation: config.orientation.clone().normalize(),
-          pole: config.pole.clone().normalize(),
-        }]);
-        hand.grips.set(key, entry);
-      }
-      const res = entry.apply(prop, Math.min(1, Math.max(0, weight)));
-      const rec = res?.[0] ?? null;
-      if (rec) {
-        latestMetrics[slotKey] = {
-          key,
-          offsetMm: +(rec.offset * 1000).toFixed(2),
-          gapMm: +(rec.gap * 1000).toFixed(2),
-          penetrationMm: +(rec.penetration * 1000).toFixed(2),
-          slipMm: +(rec.slip * 1000).toFixed(2),
-          clampMm: +(rec.clamp * 1000).toFixed(2),
-          weight: +weight.toFixed(3),
-        };
-      }
-      return latestMetrics[slotKey];
-    } catch (err) {
-      if (!hand.grips.has(`__warn_${key}`)) {
-        hand.grips.set(`__warn_${key}`, { restore() {} });
-        console.warn(`[fpRig] createGrip(${slotKey}:${key}) skipped:`, err.message);
-      }
-      return null;
-    }
-  }
-  const contactMetrics = () => ({ right: latestMetrics.right, left: latestMetrics.left });
-
   const m = new THREE.Matrix4(), inv = new THREE.Matrix4(), fx = { pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1) };
   const handQ = new THREE.Quaternion(), bend = new THREE.Quaternion(), back = new THREE.Vector3();
   // Where the palm is when the hand is at rest, so a tool that is already placed can pull the hand to itself.
@@ -546,6 +469,7 @@ export async function createFpRig({ assets, sharedUniforms }) {
 
   const _toWrist = new THREE.Vector3(), _bendAxis = new THREE.Vector3(), _upperDir = new THREE.Vector3(), _foreDir = new THREE.Vector3();
   const _tPos = new THREE.Vector3(), _aPos = new THREE.Vector3();
+  const _clipPos = new THREE.Vector3(), _clipRot = new THREE.Quaternion(), _sleeveRest = new THREE.Vector3(...BONES.find((b) => b[0] === 'sleeve_upper')[2]);
   const _armRest = new THREE.Vector3(...BONES.find((b) => b[0] === 'forearm_twist')[2]);
   const _wristRest = new THREE.Vector3(...BONES.find((b) => b[0] === 'hand_wrist')[2]);
   const L1 = Math.max(0.05, _armRest.length());
@@ -553,7 +477,6 @@ export async function createFpRig({ assets, sharedUniforms }) {
 
   return {
     right, left, group, usingPlaceholder: !rightSrc,
-    applyContact, restoreContacts, contactMetrics,
     /**
      * Puts the hand so that its palm socket, at rest, sits at `socket` (a world matrix). `forearm` is the world direction
      * from the wrist to the elbow: solved via 2-bone analytic IK (sleeve_upper -> forearm_twist -> hand_wrist) so the
@@ -563,6 +486,11 @@ export async function createFpRig({ assets, sharedUniforms }) {
       m.multiplyMatrices(socket, hand === left ? inv.copy(invRest).premultiply(MIRROR).multiply(MIRROR) : invRest);
       m.decompose(hand.root.position, hand.root.quaternion, hand.root.scale);
       if (!forearm) return;
+      // Solved on the arm at rest. The clip's own movement of the arm (recoil, draw, reaching for a cartridge) comes on top:
+      // solved with it in place, the correction at the end would cancel it.
+      const sleeve = hand.bones.sleeve_upper;
+      _clipPos.copy(sleeve.position); _clipRot.copy(sleeve.quaternion);
+      sleeve.position.copy(_sleeveRest); sleeve.quaternion.identity();
       handQ.copy(hand.root.quaternion);
       back.copy(forearm).normalize();
 
@@ -594,6 +522,7 @@ export async function createFpRig({ assets, sharedUniforms }) {
       _tPos.setFromMatrixPosition(socket);
       hand.bones.socket_prop.getWorldPosition(_aPos);
       hand.root.position.add(_tPos.sub(_aPos));
+      sleeve.position.copy(_clipPos); sleeve.quaternion.copy(_clipRot);
     },
     /** World matrix of the palm socket after animation. */
     socketWorld(hand, out) {

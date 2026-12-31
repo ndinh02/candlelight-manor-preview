@@ -16,6 +16,12 @@ You walk nine candlelit rooms with a lantern, three old guns and not enough ammu
 
 All pictures on this page are taken in the game, except the grey studio strip of his walk and attack.
 
+## How it plays
+
+You wake on the floor of the hall, beside the fallen chandelier. The front door is held shut by three brass seals, and the way to open it runs through the whole house. There is one game, all nine rooms of it: the short first game that used to come before it is gone.
+
+Look closely, read what was left behind, and carry a light. Three weapons can be found: a Webley revolver, a coach gun and a percussion pistol. The game saves in your browser as you go.
+
 ## The house
 
 | Grand Baroque Hall | Library Study | Cut crystal and candle wax |
@@ -28,16 +34,16 @@ All pictures on this page are taken in the game, except the grey studio strip of
 
 | Wing | Rooms | Light |
 |---|---|---|
-| **1** (default demo) | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
-| **2** (`?wing2=1`) | Servants' Cloister, Steward's Hearth, Mason's Atelier | firelight, and cold moonlight in the atelier |
-| **3** (`?mode=full`) | Clockwork Rotunda, Moonlit Conservatory, Horologist's Reliquary | firelight, and 7000 K moonlight in the conservatory |
+| **1** | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
+| **2** | Servants' Cloister, Steward's Hearth, Mason's Atelier | firelight, and cold moonlight in the atelier |
+| **3** | Clockwork Rotunda, Moonlit Conservatory, Horologist's Reliquary | firelight, and 7000 K moonlight in the conservatory |
 
 ## Who else is in it
 
 | Enemy | How it hunts | State |
 |---|---|---|
 | **Wax-Bound Servant** | slow and limping, until he sees you | rebuilt from its design sheet, with recorded walking and a coat that swings |
-| **Vesper Choir Stalker** | nearly blind, hunts by sound | being rebuilt |
+| **Vesper Choir Stalker** | nearly blind, hunts by sound | moves with recorded motion now; its body is still being rebuilt |
 | **Wing Warden** | armoured, follows with a cracked bell | first version |
 
 | By lantern | By candle |
@@ -48,6 +54,12 @@ All pictures on this page are taken in the game, except the grey studio strip of
 
 *Top: his walk, from a motion recording of a limping person. Bottom: his attack, posed by hand.*
 
+## Your own hands
+
+![Gloved hands with a candle, a lantern, a bull's-eye lantern, a coach gun, a revolver being loaded, and pushing away](docs/screenshots/hands.jpg)
+
+*Every finger closes where it meets the real object. Guns kick, cartridges are fetched one at a time, and the left hand shoves.*
+
 ## Under the hood
 
 - **Light:** four-bounce global illumination, baked by a C++20 tool, for all nine rooms. Doorways let light from one room into the next.
@@ -56,7 +68,7 @@ All pictures on this page are taken in the game, except the grey studio strip of
 - **Sound:** 3D audio with a different echo in each room. Enemies hear you through walls and doors.
 - **Size:** the whole built game is 43 MB.
 
-The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, review and blind tests.
+The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, hands and grips, review and blind tests.
 
 ## Controls
 
@@ -108,7 +120,6 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 
 | URL switch | What it does |
 |---|---|
-| `?mode=full` | Launches the full 3-wing / 9-room campaign (default is Wing 1 demo) |
 | `?wing2=1` | Opens the west hall door from the start to explore Wing 2 |
 | `?capture=1` | Keeps `preserveDrawingBuffer` on for automated screenshot capture |
 | `?reflections=0` | Disables room-local PMREM reflections for comparison |
@@ -127,7 +138,7 @@ The standalone material & ballistics lab is at `/lab/material_bullet_lab.html`.
 
 ## Tests
 
-197 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
+196 checks drive the built game in a real browser and pass on this version. Motion, cloth, footwork and weapons have their own test scripts in `candlelight_test_01/tools/`.
 
 ## Credits
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildLeaningBust } from './bustClue.js';
 import {
   buildConsoleTable, buildMantelClock, buildCandelabra, buildCarvedFrame,
-  buildAntiqueUrn, buildBookStack, buildDecanterTray, buildHearthTools,
+  buildAntiqueUrn, buildBookStack, buildHearthTools,
   buildHighBackChair, buildBrassTelescope, buildArmillarySphere,
 } from './antiqueDressing.js';
 
@@ -155,8 +155,8 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
   // Vertical Fluted Pilasters dividing bays
   for (let b = 0; b <= bays; b++) {
     const px = -length * 0.5 + b * bayW;
-    addBox(g, 0.11, usableH, depth + 0.04, [px, baseH + usableH * 0.5, 0.02], materials.walnutBoiserie, 0.5, 0.4);
-    addBox(g, 0.14, 0.08, depth + 0.06, [px, height - topH - 0.04, 0.03], materials.antiqueBrass, 1.0, 1.0);
+    addBox(g, 0.11, usableH, depth + 0.04, [px, baseH + usableH * 0.5, 0.02], materials.darkWood, 0.5, 0.4);
+    addBox(g, 0.14, 0.08, depth + 0.06, [px, height - topH - 0.04, 0.03], materials.darkWood, 1.0, 1.0);
   }
 
   // 3. Populate Shelves with Varied 3D Books + Vintage Curiosities (Globes, Jars, Busts)
@@ -165,7 +165,9 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
 
   const bookMats = [materials.bookSpines, materials.oxbloodLeather, materials.greenLeather, materials.darkWood];
   const globeGeo = new THREE.SphereGeometry(0.105, 16, 12);
-  const jarGeo = new THREE.CylinderGeometry(0.036, 0.042, 0.14, 12);
+  const jarGeo = new THREE.LatheGeometry([[0, 0], [0.045, 0], [0.050, 0.09], [0.022, 0.115], [0.022, 0.13], [0.030, 0.14], [0, 0.14]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
+  const shown = { globe: 0, bust: 0, jars: 0 }; // one or two of each: a shelf full of them looked like a shop
+  const folios = (x, y) => { for (let k = 0; k < 3; k++) addBox(g, 0.21 - k * 0.012, 0.036, 0.25 - k * 0.01, [x, y + 0.018 + k * 0.037, 0.02], bookMats[(k + Math.round(y * 9)) % 3], 1.0, 1.0, [0, 0.05 * (k - 1), 0]); };
   const bustPts = [
     new THREE.Vector2(0.00, 0.00), new THREE.Vector2(0.065, 0.00), new THREE.Vector2(0.042, 0.035),
     new THREE.Vector2(0.088, 0.11), new THREE.Vector2(0.042, 0.17), new THREE.Vector2(0.056, 0.22),
@@ -194,7 +196,8 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
               name: 'Desk globe',
               text: 'A parchment globe on a turned brass stand. The coastlines have faded to nothing.',
             };
-            g.add(globeSet);
+            const kept = length > 5 && !shown.globe++;
+            if (kept) g.add(globeSet); else folios(itemX, sy);
             const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.055, 0.09, 12), materials.antiqueBrass);
             stand.position.set(itemX, sy + 0.045, 0.02);
             globeSet.add(stand);
@@ -202,27 +205,25 @@ function buildBookcaseRun(parent, length, height, depth, bays, pos, rotY, materi
             ring.position.set(itemX, sy + 0.18, 0.02);
             ring.rotation.y = rand() * Math.PI;
             globeSet.add(ring);
-            const globe = new THREE.Mesh(globeGeo, materials.parchment);
+            const globe = new THREE.Mesh(globeGeo, materials.agedOak);
             globe.position.set(itemX, sy + 0.18, 0.02);
             globeSet.add(globe);
           } else if (kind < 0.66) {
             // Classical cream limestone bust
-            const bust = new THREE.Mesh(bustGeo, materials.carvedLimestone);
+            const bust = new THREE.Mesh(bustGeo, materials.carvedStone);
             bust.position.set(itemX, sy, 0.02);
             bust.userData.examine = {
               name: 'Limestone bust',
               text: 'A small classical bust. Whoever it was meant to be, the face was never finished.',
             };
-            g.add(bust);
+            if (length > 2 && shown.bust++ < 1) g.add(bust); else folios(itemX, sy);
           } else {
             // Pair of vintage apothecary jars
-            for (const dx of [-0.048, 0.048]) {
-              const jar = new THREE.Mesh(jarGeo, materials.greenLeather);
-              jar.position.set(itemX + dx, sy + 0.07, 0.03);
+            if (shown.jars++) folios(itemX, sy);
+            else for (const dx of [-0.056, 0.056]) {
+              const jar = new THREE.Mesh(jarGeo, materials.porcelain);
+              jar.position.set(itemX + dx, sy, 0.03);
               g.add(jar);
-              const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.025, 10), materials.antiqueBrass);
-              cap.position.set(itemX + dx, sy + 0.152, 0.03);
-              g.add(cap);
             }
           }
           cursor += 0.28 + rand() * 0.10;
@@ -483,7 +484,7 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   addBox(g, 0.88, 0.13, 0.82, [0, 0.65, 0], materials.walnutBoiserie, 0.5, 0.5);
   addBox(g, 0.88, 0.52, 0.05, [0, 0.33, -0.36], materials.darkWood, 0.5, 0.5);
   addBox(g, 1.88, 0.055, 0.94, [0, 0.752, 0], materials.darkWood, 0.5, 0.5);
-  addBox(g, 1.64, 0.008, 0.74, [0, 0.782, 0], materials.greenLeather, 0.6, 0.6);
+  addBox(g, 1.64, 0.008, 0.74, [0, 0.782, 0], materials.deskBaize, 0.6, 0.6);
 
   // Desk Props: varied leather books, parchment scroll, brass inkwell
   addBox(g, 0.24, 0.042, 0.17, [-0.62, 0.805, 0.18], materials.oxbloodLeather, 1, 1, [0, 0.18, 0]);
@@ -516,10 +517,9 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.013, 0.36, 12), materials.antiqueBrass);
   lampStem.position.set(lx, 0.98, lz);
   lamp.add(lampStem);
-  const domePts = [
-    new THREE.Vector2(0.00, 0.14), new THREE.Vector2(0.05, 0.135),
-    new THREE.Vector2(0.11, 0.105), new THREE.Vector2(0.145, 0.045), new THREE.Vector2(0.15, 0.00),
-  ];
+  // Up the inside and down the outside, so that the shade has both faces.
+  const domePts = [[0.150, 0], [0.145, 0.045], [0.110, 0.105], [0.050, 0.135], [0, 0.140]].map(([x, y]) => new THREE.Vector2(x, y));
+  domePts.unshift(...[[0, 0.137], [0.050, 0.132], [0.108, 0.102], [0.142, 0.045], [0.147, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
   const lampDome = new THREE.Mesh(new THREE.LatheGeometry(domePts, 24), materials.antiqueBrass);
   lampDome.position.set(lx, 1.11, lz);
   lamp.add(lampDome);
@@ -530,43 +530,15 @@ function buildStudyDeskEnsemble(opaqueParent, flameParent, pos, materials) {
   // The bulb lives in the flame scene; examine brings it along. Non-enumerable: clone() JSON-copies userData.
   Object.defineProperty(lamp.userData, 'examineExtras', { value: [lampGlow] });
 
-  // OBJ_06: Sculpted Soft Damask Study Armchair (curved cabriole legs + plump cushions + scrolled arms)
-  const ch = new THREE.Group();
+  // The desk chair.
+  const ch = buildHighBackChair(materials, materials.oxbloodLeather);
   ch.position.set(0.32, 0, -0.82);
   ch.rotation.y = -0.24;
-  const cabGeo = makeCabrioleLeg(0.42, 0.024);
-  for (const [cx, cz, ry] of [[-0.27, -0.25, -2.3], [0.27, -0.25, 2.3], [-0.27, 0.25, -0.8], [0.27, 0.25, 0.8]]) {
-    const leg = new THREE.Mesh(cabGeo, materials.darkWood);
-    leg.position.set(cx, 0, cz);
-    leg.rotation.y = ry;
-    ch.add(leg);
-  }
-  const seatMesh = new THREE.Mesh(makePlumpCushion(0.62, 0.14, 0.58, 2, 2), materials.damaskFabric);
-  seatMesh.position.set(0, 0.46, 0.02);
-  ch.add(seatMesh);
-  const backMesh = new THREE.Mesh(makePlumpCushion(0.60, 0.64, 0.13, 3, 2), materials.damaskFabric);
-  backMesh.position.set(0, 0.82, -0.24);
-  backMesh.rotation.x = -0.10;
-  ch.add(backMesh);
-  // Swept wooden armrests
-  for (const sx of [-0.30, 0.30]) {
-    const armCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx, 0.48, 0.24),
-      new THREE.Vector3(sx * 1.04, 0.64, 0.18),
-      new THREE.Vector3(sx * 1.02, 0.66, -0.06),
-      new THREE.Vector3(sx, 0.64, -0.22),
-    ]);
-    ch.add(new THREE.Mesh(new THREE.TubeGeometry(armCurve, 14, 0.028, 8, false), materials.darkWood));
-  }
   g.add(ch);
 
   const armil = buildArmillarySphere(materials, 0.82);
   armil.position.set(-0.74, 0.78, -0.26);
   g.add(armil);
-  const deskBooks = buildBookStack(materials, 4);
-  deskBooks.position.set(-0.44, 0.78, -0.28);
-  deskBooks.rotation.y = 0.26;
-  g.add(deskBooks);
 
   opaqueParent.add(g);
 }
@@ -699,13 +671,12 @@ export function buildKentiaPalm(parent, pos, materials) {
   const palm = new THREE.Group();
   palm.position.set(...pos);
 
-  // Carved Cream Limestone Urn
-  const urnPts = [
-    new THREE.Vector2(0.00, 0.00), new THREE.Vector2(0.21, 0.00), new THREE.Vector2(0.14, 0.11),
-    new THREE.Vector2(0.11, 0.23), new THREE.Vector2(0.27, 0.44), new THREE.Vector2(0.30, 0.63),
-    new THREE.Vector2(0.26, 0.67), new THREE.Vector2(0.00, 0.58),
-  ];
-  palm.add(new THREE.Mesh(new THREE.LatheGeometry(urnPts, 24), materials.carvedLimestone));
+  // A big terracotta pot with a rolled rim, filled with earth.
+  const potPts = [[0, 0], [0.20, 0], [0.21, 0.05], [0.18, 0.07], [0.23, 0.30], [0.28, 0.52], [0.31, 0.56], [0.31, 0.63], [0.27, 0.63], [0.26, 0.56]].map(([x, y]) => new THREE.Vector2(x, y));
+  palm.add(new THREE.Mesh(new THREE.LatheGeometry(potPts, 32), materials.terracotta));
+  const earth = new THREE.Mesh(new THREE.CircleGeometry(0.265, 24).rotateX(-Math.PI / 2), materials.deadVine);
+  earth.position.y = 0.585;
+  palm.add(earth);
 
   const leafletGeo = makePalmLeafletGeometry(0.26, 0.022);
   const frondCount = 15;
@@ -805,7 +776,7 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
   const buildTeaTable = (tx, tz, withTeaSet) => {
     const tt = new THREE.Group();
     tt.position.set(tx, 0, tz);
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.295, 0.034, 28), materials.walnutBoiserie);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.295, 0.034, 28), materials.darkWood);
     top.position.y = 0.65;
     tt.add(top);
     const shelf = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.024, 22), materials.darkWood);
@@ -1026,8 +997,8 @@ function buildParlorHeroObjects(opaqueParent, flameParent, spec, materials) {
 // =============================================================================
 // MAIN EXPORT: BUILD CONNECTED ZONE B (LIBRARY STUDY) + ZONE C (PARLOR ALCOVE)
 // =============================================================================
-/** `secretDoor`: the doorway behind the north bookcase (portal_bi), when Wing 3 is in the house: the wall is cut and the bay hangs free. */
-export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {}) {
+/** `secretDoor`: the doorway behind the north bookcase (portal_bi): the wall is cut and the bay hangs free. */
+export function buildStudyAndParlor(spec, materials, secretDoor) {
   const opaqueGroup = new THREE.Group();
   opaqueGroup.name = 'LibraryStudyAndParlor';
   const flameGroup = new THREE.Group();
@@ -1069,7 +1040,7 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
     const m = makePlane(x1 - x0, y1 - y0, 1, 1, [(x0 + x1) / 2, (y0 + y1) / 2, BZ0], 0, 0, mat), uv = m.geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 - BX0 + uv.getX(i) * (x1 - x0)) / BW * u, (y0 - h0 + uv.getY(i) * (y1 - y0)) / h * v);
   };
-  const cuts = secretDoor ? [[BX0, secretDoor.lo, 0], [secretDoor.lo, secretDoor.hi, secretDoor.height], [secretDoor.hi, BX1, 0]] : [[BX0, BX1, 0]];
+  const cuts = [[BX0, secretDoor.lo, 0], [secretDoor.lo, secretDoor.hi, secretDoor.height], [secretDoor.hi, BX1, 0]];
   for (const [x0, x1, from] of cuts) {
     if (from < 0.92) northWall(x0, x1, from, 0.92, materials.walnutBoiserie, 2.4, 0.35, 0, 0.92);
     northWall(x0, x1, Math.max(0.92, from), BH, materials.sageDamask, 3.6, 1.6, 0.92, BH - 0.92);
@@ -1084,11 +1055,8 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
 
   // Deep 3D Recessed Mahogany Bookcases (OBJ_07)
   buildBookcaseRun(opaqueGroup, 5.70, 3.54, 0.36, 4, [BX1 - 0.18, 0, -8.30], -Math.PI / 2, materials);
-  let secretBay = null;
-  if (secretDoor) {
-    buildBookcaseRun(opaqueGroup, 1.16, 3.54, 0.36, 1, [7.72, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
-    secretBay = buildBookcaseRun(new THREE.Group(), 1.16, 3.54, 0.36, 1, [8.88, 0, BZ0 + 0.18], 0, materials);
-  } else buildBookcaseRun(opaqueGroup, 2.32, 3.54, 0.36, 2, [8.30, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
+  buildBookcaseRun(opaqueGroup, 1.16, 3.54, 0.36, 1, [7.72, 0, BZ0 + 0.18], 0, materials, { bay: 0, shelf: 1, dx: -0.24 });
+  const secretBay = buildBookcaseRun(new THREE.Group(), 1.16, 3.54, 0.36, 1, [8.88, 0, BZ0 + 0.18], 0, materials);
   buildBookcaseRun(opaqueGroup, 2.85, 3.54, 0.36, 2, [BX0 + 0.18, 0, -6.95], Math.PI / 2, materials);
 
   // Tudor Carved Limestone Fireplace + Static Ember Bed + Hearth Fire (OBJ_05)
@@ -1150,21 +1118,9 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
   const studySideChair = buildHighBackChair(materials, materials.damaskFabric);
   studySideChair.name = 'PH_Armchair_Study';
   studySideChair.userData.rooms = ['zone_b'];
-  studySideChair.position.set(4.56, 0, -10.52);
+  studySideChair.position.set(4.62, 0, -10.30);
   studySideChair.rotation.y = 0.85;
   opaqueGroup.add(studySideChair);
-
-  const studySideTable = buildConsoleTable(materials, { w: 0.76, d: 0.42, h: 0.74 });
-  studySideTable.name = 'PH_Console_Study';
-  studySideTable.userData.rooms = ['zone_b'];
-  studySideTable.position.set(4.52, 0, -5.65);
-  studySideTable.rotation.y = Math.PI / 2;
-  opaqueGroup.add(studySideTable);
-  const decanter = buildDecanterTray(materials);
-  decanter.name = 'PH_Goblets_Study';
-  decanter.userData.rooms = ['zone_b'];
-  decanter.position.set(4.52, 0.74, -5.65);
-  opaqueGroup.add(decanter);
 
   // Parlor west-wall console sideboard + 5-arm candelabra + porcelain urn + gilt mirror
   const pConsole = buildConsoleTable(materials, { w: 1.38, d: 0.44, h: 0.82 });
@@ -1196,7 +1152,7 @@ export function buildStudyAndParlor(spec, materials, { secretDoor = null } = {})
 
   // Parlor brass refractor telescope & high-back velvet chair (clear of archway X=4.70..8.10, hare at [5.42,-1.08], palm at [8.16,-1.08])
   const scope = buildBrassTelescope(materials);
-  scope.position.set(8.55, 0, -3.72);
+  scope.position.set(8.50, 0, -3.40);
   scope.rotation.y = -2.35;
   opaqueGroup.add(scope);
   const pChair = buildHighBackChair(materials, materials.velvetDrape);

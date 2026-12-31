@@ -752,10 +752,15 @@ export function buildHandheldCandle(materials) {
   root.add(holder);
 
   // Curved brass thumb-ring handle
-  const ringHandle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0038, 8, 18), materials.ormoluMetal);
-  ringHandle.position.set(0.068, 0.026, 0.015);
-  ringHandle.rotation.y = 0.4;
+  const ringHandle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0024, 10, 36), materials.ormoluMetal);
+  ringHandle.position.set(0.096, 0.032, 0); // outside the pan, so that a finger goes through it
   root.add(ringHandle);
+  // The flat rest on top of the ring, for the thumb.
+  const rest = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10), materials.ormoluMetal);
+  rest.scale.set(0.015, 0.0024, 0.011);
+  rest.position.set(0.094, 0.0595, 0);
+  rest.rotation.z = 0.12;
+  root.add(rest);
 
   // Sculpted melted beeswax candle with dramatic frozen drips (archetype 2)
   const waxGeo = buildSculptedCandleArchetype(2);

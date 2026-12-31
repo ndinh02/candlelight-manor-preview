@@ -1087,12 +1087,25 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
             vec3 wl = uHandPos - P; float w2 = dot(wl, wl); wl *= inversesqrt(w2 + 1e-5);
             vec3 fall = uHandCol * handCone(P) * doorwayVisibility(P, uHandPos) / (w2 + ${isViewmodel ? '0.020' : '0.080'})${isViewmodel ? '' : ' * mix(0.15, 1.0, handShad)'}; // not through a door
             handDiff += albedo / PI * fall * ${sss.toFixed(2)} * (max(0.0, (dot(N, wl) + 0.55) / 1.55) - max(dot(N, wl), 0.0)) * vec3(1.0, 0.55, 0.25);
-            handDiff += fall * ${sss.toFixed(2)} * 0.05 * pow(clamp(dot(V, -wl), 0.0, 1.0), 3.0) * vec3(1.0, 0.42, 0.08)${isViewmodel ? '' : ' * sqrt(albedo) * 1.15'};` : ''}
+            handDiff += fall * ${sss.toFixed(2)} * 0.05 * pow(clamp(dot(V, -wl), 0.0, 1.0), 3.0) * vec3(1.0, 0.42, 0.08) * sqrt(albedo) * 1.15;` : ''}
           }
           ${isMetal ? 'handSpec *= ms;' : ''}
           vec3 handTotal = handDiff + handSpec + evalHandheldVPL(P, N, albedo, metal) * ao;
           ${wick ? '// The lantern is set for walls metres away. On him it would bleach the coat white, so he gets less of it and its brightest part is rolled off.\n          handTotal *= mix(1.0, 0.1, uHandSpot) / (1.0 + 0.8 * dot(handTotal, vec3(0.2126, 0.7152, 0.0722)));' : ''}
 
+          ${isViewmodel ? /* glsl */ `
+          // A hand is centimetres from the flame. The light is eased before it meets the cloth, so wool stays darker than
+          // linen however near it is, and the edge between lit and unlit is soft. The far side gets what the room gives back.
+          vec3 vmL = normalize(uHandPos - P);
+          vec3 vmE = 0.35 * handDiff / max(albedo, vec3(0.004));
+          vmE /= 1.0 + 0.45 * dot(vmE, vec3(0.2126, 0.7152, 0.0722));
+          float vmWrap = 0.5 + 0.5 * dot(N, vmL);
+          vmE += uHandCol * handCone(P) * 0.18 * vmWrap * vmWrap;
+          vec3 vmS = 0.35 * handSpec * mix(1.0, 0.1, smoothstep(0.40, 0.80, rough) * (1.0 - metal)); // cloth has no glints, steel does vmS /= 1.0 + mix(5.0, 1.2, metal) * dot(vmS, vec3(0.2126, 0.7152, 0.0722));
+          handTotal = albedo * vmE + vmS + evalHandheldVPL(P, N, albedo, metal) * ao;
+          handTotal /= 1.0 + 0.9 * dot(handTotal, vec3(0.2126, 0.7152, 0.0722));` : ''}
+
+          ${isViewmodel ? 'directTotal /= 1.0 + 0.8 * dot(directTotal, vec3(0.2126, 0.7152, 0.0722)); // a polished plate mirrors the hearth, and a muzzle flash is a hand away' : ''}
           manorColor = directTotal + giTotal + handTotal${beeswax ? ' + ownFlameSSS * (0.65 + 0.35 * ao)' : ''};
 
           #ifdef USE_SHEEN
@@ -1109,7 +1122,7 @@ function manorShadeBody({ isFloor, reveal, isViewmodel, isMetal, orm, brushed, s
             float cNoV = max(dot(cN, V), 0.0);
             vec3 cD = vec3(0.0), cS = vec3(0.0);
             if (uHandEnabled > 0.5) {
-              evalPointBRDF(P, cN, V, vec3(0.0), cR, 0.0, vec3(0.04), uHandPos, uHandCol * handShad * handCone(P), 0.020, cD, cS);
+              evalPointBRDF(P, cN, V, vec3(0.0), cR, 0.0, vec3(0.04), uHandPos, uHandCol * handShad * handCone(P), 0.020, cD, cS);${isViewmodel ? '\n              cS *= 0.35; cS /= 1.0 + 3.0 * dot(cS, vec3(0.2126, 0.7152, 0.0722)); // centimetres from the lamp, as above' : ''}
             }
             float cBaseScale = mix(1.0, 0.04 / max(dot(F0, vec3(0.3333)), 0.04), metal);
             cS += directSpec * cBaseScale * clamp(rough / cR, 0.5, 1.8) * 0.55;

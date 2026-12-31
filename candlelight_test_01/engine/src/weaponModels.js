@@ -228,7 +228,7 @@ export async function loadWeaponModel(name, { assets, sharedUniforms, hasModel }
   const url = `./assets/models/viewmodel/${name}.glb`;
   if (hasModel && !hasModel(url)) return null;
   try {
-    return (await assets.loadGLB(url, { sharedUniforms }))?.scene ?? null;
+    return (await assets.loadGLB(url, { sharedUniforms, materialOpts: name === 'bullseye_lantern' ? undefined : { isViewmodel: true } }))?.scene ?? null;
   } catch (err) {
     console.warn(`[weapons] failed to load ${url}:`, err?.message ?? err);
     return null;
