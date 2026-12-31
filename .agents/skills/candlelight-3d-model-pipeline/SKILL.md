@@ -119,18 +119,15 @@ Best for realistic 18th/19th-century palazzo furniture, vessels, and PBR room su
 
 ---
 
-### Track D — Antique Furniture Built by Script (chairs, tables, doors, shelves, clocks, small statues)
-Use this when furniture must match one style, or a scan looks like a stranger in the room. One sheet, one script, one GLB per piece.
+### Track D — Antique Furniture and Statues Built by Script
+Use this when pieces must share one style, or a scan looks like a stranger in the room. One sheet, one script, one GLB per piece. Scripts are in `candlelight_test_01/tools/props/`, on `prop_kit.py`.
 
-1. **Sheet:** a turnaround on plain grey (front, side, back, three-quarter), saved in `candlelight_test_01/sheets/`. Pictures from the web are for looking only.
-2. **Script:** `candlelight_test_01/tools/props/<piece>.py` on `prop_kit.py`. Read the kit's header, then `side_chair.py` as the example. Build it the way a joiner would: posts, rails, mouldings run round a path, carved leaves, scrolls and shells. Boxes and plain tubes read as a blockout.
-3. **Form first:** run with `--shape` (seconds) and put the four views beside the sheet. Legs too thin, a flat apron and square feet are the usual misses. Only then bake (`--draft`, then in full).
-4. **Two faces in one plane:** the lower one shows through in blotches. Lift inlays and panels at least 4 mm.
-5. **Repeated parts** take `share='name'`, so they use one piece of the atlas.
-6. **Into the game:** `node tools/wire_glb_ao.mjs <file>`, copy to `assets/models/props/`, add the name to `PIECES` in `furniture.js` and place it with `furniture(parent, key, {pos, rotY, scale, rooms})`. Leave copies unnamed, or they are left out of the batches. Put the feet in `FEET` in `contactShadows.js`.
-7. **Animals and figures:** look at photos of the real animal and a skeleton first, and write down its proportions. Chains of balls gave a goat with human arms. `Clay` in `bronze_hare.py` blends egg shapes and tapering limbs with soft seams; keep the seam small (5 mm) where a thigh or shoulder must stand out.
-8. **Limits:** 25,000 triangles and 2.2 MB per piece, 55 MB for the built game (`validate_assets.mjs --dist`).
-9. **After placing:** run the whole browser suite. A deeper clock once stood in the line of sight to a lever and blocked a puzzle.
+1. Get a turnaround sheet, and photos of the real thing.
+2. Write `<piece>.py`. Check the form with `--shape` beside the sheet before any bake.
+3. Bake, wire the AO, place it with `furniture()`, add its feet to `contactShadows.js`.
+4. Photograph it in its room by candlelight, then run the whole browser suite.
+
+The steps, the proportions that went wrong, and how to fix flat or miscoloured rooms: [Antique Props Reference](./references/antique-props.md). Read it before starting a piece.
 
 ---
 

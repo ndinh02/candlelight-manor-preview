@@ -32,6 +32,10 @@ Look closely, read what was left behind, and carry a light. Three weapons can be
 |---|---|---|
 | ![The stopped clockwork under a vaulted dome](docs/screenshots/rotunda.jpg) | ![Moonlight through the glasshouse windows](docs/screenshots/conservatory.jpg) | ![A fire burning in the safe room](docs/screenshots/safe_room.jpg) |
 
+| Buttoned leather armchair | Bronze rabbit | Longcase clock |
+|---|---|---|
+| ![A red leather armchair with a gilt crest by lantern light](docs/screenshots/armchair.jpg) | ![A rearing bronze rabbit on a stone column](docs/screenshots/rabbit.jpg) | ![The brass dial of a walnut clock, stopped at 11:47](docs/screenshots/clock.jpg) |
+
 | Wing | Rooms | Light |
 |---|---|---|
 | **1** | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
