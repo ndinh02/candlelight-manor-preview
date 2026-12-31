@@ -4,7 +4,9 @@
  * Checks bone names, animation clip names, triangle budget, texture counts/dimensions, and inward-facing winding.
  *
  * Usage:
- *   node candlelight_test_01/tools/validate_glb_contract.mjs <path.glb> [--kind enemy|hand|auto]
+ *   node candlelight_test_01/tools/validate_glb_contract.mjs <path.glb> [--kind enemy|hand|auto] [--strict]
+ *
+ * --strict fails on warnings too. Use it for any model you just made or changed.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -208,7 +210,7 @@ async function validateFile(filePath, forcedKind = 'auto') {
   if (kind === 'enemy' && materials > 5) warnings.push(`high material count (${materials}) — aim for <= 4 baked atlases`);
   if (sizeMB > 6) warnings.push(`large GLB (${sizeMB} MB) — run gltf-transform optimize with KTX2 + Meshopt`);
 
-  const ok = errors.length === 0;
+  const ok = errors.length === 0 && !(strict && warnings.length);
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${base} (${kind})  ${sizeMB} MB | ${tris} tris | ${prims} prims | ${materials} mats | ${textures} tex | ${clipNames.length} clips | inward ${winding.inward}/${winding.checked}`);
   for (const e of errors) console.log(`      ERROR: ${e}`);
   for (const w of warnings) console.log(`      WARN:  ${w}`);
@@ -216,10 +218,12 @@ async function validateFile(filePath, forcedKind = 'auto') {
 }
 
 const args = process.argv.slice(2);
+const strictIdx = args.indexOf('--strict');
+const strict = strictIdx >= 0 && args.splice(strictIdx, 1).length > 0;
 const kindIdx = args.indexOf('--kind');
 const forcedKind = kindIdx >= 0 ? args.splice(kindIdx, 2)[1] : 'auto';
 if (!args.length) {
-  console.error('Usage: node validate_glb_contract.mjs <file.glb...> [--kind enemy|hand|auto]');
+  console.error('Usage: node validate_glb_contract.mjs <file.glb...> [--kind enemy|hand|auto] [--strict]');
   process.exit(2);
 }
 let bad = 0;

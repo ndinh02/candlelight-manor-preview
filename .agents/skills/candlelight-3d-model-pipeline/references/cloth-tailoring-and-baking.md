@@ -1,6 +1,8 @@
 # Conformal Cloth Tailoring & Dual-Atlas Baking Reference
 
-Verified Blender 4.0.2 patterns and pitfalls from `candlelight_test_01/tools/blender_cloth_tailor.py` and `candlelight_test_01/tools/blender_rig_ai_enemy.py`.
+Blender 4.0.2 patterns and pitfalls from `candlelight_test_01/tools/blender_cloth_tailor.py` and `candlelight_test_01/tools/blender_rig_ai_enemy.py`.
+
+**This is the older route.** The shipped `wax_servant.glb` no longer comes from it; see [Sheet Bake](./sheet-bake.md). Use this one only when a scan has no usable skirts. Notes below about the "shipped" model mean the version at commit `a8c9d3f`.
 
 ## 1. Conformal Tailoring vs. Full-Body Cylinder Replacement
 
@@ -68,11 +70,32 @@ Without these optimizations, a dual-2048 cloth bake exceeds the ~600s command ce
 | Bake Cycles AO at `min(tex_sz, args.orm_size)` (`1024×1024`, `16` samples) + `np.repeat` + 2 blur passes | ~6× faster AO bake |
 | Bake `_BakeNrm` and `_BakeClothNrm` at `4` samples | ~2× faster normal bakes |
 | Dual-atlas WebP quality ladder `(76, 70, 64)` | Skips wasted `q=82` export (>3.5 MB) |
-| Separate standalone bake vs `render_turnaround.py` shell calls | Total bake finishes in `~446.8s` |
+| Bake and review in separate shell calls | Total bake finishes in `~446.8s` |
 
 Additional quirks:
 - **No double-gamma in `build_hi_wax_checker`**: Blender `Image.pixels` on sRGB JPEGs already returns sRGB-encoded floats; never apply `**(1.0 / 2.2)`. Use `image_to_np(alb_src)`.
 - **Atlas B `poll() failed`**: Always explicitly unhide `target_obj` (`hide_viewport = False`, `hide_render = False`, `hide_set(False)`) at the top of `bake_and_synthesize_atlas()`.
-- **Eye beads & ankle buckles**: Seat glossy eye spheres symmetrically behind the brow ridge (for `wax_servant`: `((0.030, 1.617, 0.1435), (-0.028, 1.618, 0.1435))`, `r=0.0068`, `meta["eyes"] r=0.0080`). Cast boot ankle-buckle rays at `z = -0.045, x = ±0.36, dist = 0.30` (rays at `z = +0.02` miss the shaft).
+- **Eye beads**: the seats in the script (`((0.030, 1.617, 0.1435), (-0.028, 1.618, 0.1435))`, `r=0.0068`) are **too deep**. In the shipped `wax_servant.glb` both eyes sit 3-4 mm under the facial skin and cannot be seen. On the next bake, find the skin with a ray from the front and seat each sphere so its front breaks the surface between the lids. The review's `buried` check catches this.
+- **Sheen**: the glTF exporter writes the sheen tint and drops the weight. The shipped coat therefore carries `0.76` instead of `0.55 x 0.76` and turns chalky in any standard viewer. The script now puts the weight into the tint.
+- **Material borders**: assigning materials per face on coarse triangles leaves a sawtooth edge (visible on the shipped gorget, cuffs and boot tops). Cut an edge loop along the border before assigning.
+- **Fingers**: voxel remeshing fuses fingers closer together than a few voxels. Check `clay_hand` for a mitten and separate them before the remesh.
+- **Ankle buckles**: Cast boot ankle-buckle rays at `z = -0.045, x = ±0.36, dist = 0.30` (rays at `z = +0.02` miss the shaft).
 - **Preview material slot**: In `--preview-cloth-only`, assign a distinct olive-emerald `cloth_preview` material to `f[cp_l] > 0` faces so sewn skirts/flaps/cuffs seams pop cleanly in turnaround QA.
 - **Fast CLI checks**: Add `[TIME]` phase logs (`cloth_sim`, `atlas_a`, `atlas_b`, `rigging`, `export`) and wrap piped `blender ... | grep` inside `bash -o pipefail -c`.
+
+## 6. Commands
+
+```bash
+SRC_GLB=candlelight_test_01/assets/blender_src/wax_servant_trellis2.glb
+TEX=candlelight_test_01/sheets/pbr_sources/baked
+# preview, 2-3 min: add --preview-cloth-only and drop the --detail options
+"$BLENDER" --background --python-exit-code 1 --python candlelight_test_01/tools/blender_rig_ai_enemy.py -- \
+  --input "$SRC_GLB" --enemy wax_servant \
+  --tex-size 2048 --orm-size 1024 --voxel-size 0.0034 --smooth-factor 0.15 --normal-strength 1.05 \
+  --image-format WEBP --max-raw-mb 3.10 --add-wax-details --dual-atlas --cloth-sim \
+  --detail-brocade "$TEX/wax_servant_brocade_albedo.jpg" --detail-wax "$TEX/melted_funerary_wax_albedo.jpg" \
+  --detail-iron "$TEX/warden_oxidized_iron_albedo.jpg" --detail-leather "$TEX/oxblood_glove_leather_albedo.jpg" \
+  --out "$RAW_OUT" --stats-json "$SCR/wax_stats.json"
+```
+
+Preview first and look at the clay views: eyes not buried, hands not pulled towards the thighs, skirts flush at the waist, no fins on the cuffs. The bake takes about 445 s on Blender 4.0.2.

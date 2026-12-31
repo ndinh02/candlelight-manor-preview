@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { adopt, Locomotion } from 'threejs-skills/locomotion';
+import { createCoatSim } from './coatSim.js';
+import { createFootwork } from './footwork.js';
 
 /**
  * What the built-in enemy bodies share: a small sculpting kit that makes one skinned mesh with material slots, clips written as
@@ -16,8 +18,8 @@ const MANOR_BONES = Object.freeze({
   thighL: 'thigh_l', shinL: 'shin_l', footL: 'foot_l', toeL: 'toe_l',
   thighR: 'thigh_r', shinR: 'shin_r', footR: 'foot_r', toeR: 'toe_r',
 });
+/** Bodies that walk by calculation. The wax servant is not here: it walks and runs on recorded motion (tools/build_wax_clips.mjs). */
 const GAIT_STYLES = Object.freeze({
-  wax: { bounce: 0.72, arms: 0.65, lean: 0.14, width: 0.03, hips: 0.80, cadence: 0.88, elbow: 0.35 },
   vesper: { bounce: 0.85, arms: 0.90, lean: 0.22, width: -0.015, hips: 1.05, cadence: 1.08, elbow: 0.55 },
   warden: { bounce: 0.55, arms: 0.55, lean: 0.04, width: 0.045, hips: 0.72, cadence: 0.78, elbow: 0.42 },
 });
@@ -250,7 +252,7 @@ export const reel = (base, p, k) => Object.fromEntries(Object.entries(p).map(([b
 
 // ----------------------------------------------------------------------------------------------------------- model
 /** Everything the manager needs from a body, whichever file it came from. */
-export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, dispose, girth = 1, extraZones = null, lit = false }) {
+export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, dispose, girth = 1, extraZones = null, lit = false, footwork = false }) {
   const mixer = new THREE.AnimationMixer(root), actions = {};
   let now = null, name = null, next = null;
   mixer.addEventListener('finished', () => { if (next) { const n = next; next = null; play(n, { fade: 0.2 }); } });
@@ -287,7 +289,18 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
   // ---- procedural secondary animation: hit flinch springs, head look-at, door reach, ragdoll drive ----
   const flinchBones = ['hips', 'spine', 'chest', 'neck', 'head', 'upper_arm_l', 'upper_arm_r', 'thigh_l', 'thigh_r'];
   const flinch = Object.fromEntries(flinchBones.map((n) => [n, { rx: 0, ry: 0, rz: 0, vx: 0, vy: 0, vz: 0 }]));
-  let lookTarget = null, lookBlend = 0, lookYaw = 0, lookPitch = 0;
+  let lookTarget = null, lookBlend = 0, lookYaw = 0, lookPitch = 0, lookYawV = 0, lookPitchV = 0;
+  // Which way the face points when the head bone is at rest, so a look can start from where the clip has bowed the head to.
+  root.updateMatrixWorld(true);
+  const faceAxis = bone('head') ? new THREE.Vector3(0, 0, 1).applyQuaternion(bone('head').getWorldQuaternion(new THREE.Quaternion()).invert().multiply(root.getWorldQuaternion(new THREE.Quaternion()))) : null;
+  const _face = new THREE.Vector3(), _axis = new THREE.Vector3(), _parQ = new THREE.Quaternion();
+  /** Turns a bone by yaw then pitch about the body's own upright and sideways axes, whichever way the bone's axes lie. */
+  function turnInBody(b, pitch, yaw, side) {
+    _deltaQ.setFromAxisAngle(_axis.set(0, 1, 0), yaw).multiply(_parQ.setFromAxisAngle(side, pitch));
+    b.parent.getWorldQuaternion(_parQ);
+    b.quaternion.premultiply(_parQ).premultiply(_deltaQ).premultiply(_parQ.invert());
+    b.updateMatrixWorld(true);
+  }
   let doorReach = 0, doorTarget = null;
   let ragdollFn = null, ragdollBlend = 0;
   const _invRootQ = new THREE.Quaternion(), _localDir = new THREE.Vector3(), _deltaQ = new THREE.Quaternion();
@@ -313,9 +326,8 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
     try {
       root.updateMatrixWorld(true);
       adopted = adopt(root, MANOR_BONES, { curl: 22, broad: 2, floor: 0 });
-      const baseStyle = GAIT_STYLES[prefix] ?? GAIT_STYLES.wax;
-      loco = new Locomotion(adopted.body, { x: 0, z: 0, yaw: 0, style: baseStyle });
-      for (const k of Object.keys(loco.pose.world)) locoLocalPose.world[k] = new THREE.Quaternion();
+      if (GAIT_STYLES[prefix]) loco = new Locomotion(adopted.body, { x: 0, z: 0, yaw: 0, style: GAIT_STYLES[prefix] });
+      if (loco) for (const k of Object.keys(loco.pose.world)) locoLocalPose.world[k] = new THREE.Quaternion();
       for (const bn of allManorBones) {
         const b = bone(bn);
         if (b) { locoBoneList.push(b); locoSnapQ.set(b, new THREE.Quaternion()); }
@@ -326,11 +338,15 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
       loco = null;
     }
   }
+  // Coat tails with bones of their own swing free, after everything else has posed the body.
+  const coat = createCoatSim({ root, bone });
+  const feet = footwork ? createFootwork({ root, bone }) : null;
   function resetLocomotion(x = 0, z = 0, yaw = 0) {
     locoState.x = x; locoState.z = z; locoState.yaw = yaw; locoState.vx = 0; locoState.vz = 0;
     wasLocoActive = false;
     locoWeight = 0;
     loco?.reset(x, z, yaw);
+    feet?.reset();
   }
   function setLocomotion(st) {
     if (!st) return;
@@ -404,7 +420,7 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
           for (const b of locoBoneList) locoSnapQ.get(b).copy(b.quaternion);
           if (hipsB) locoSnapHipsPos.copy(hipsB.position);
 
-          const baseStyle = GAIT_STYLES[prefix] ?? GAIT_STYLES.wax;
+          const baseStyle = GAIT_STYLES[prefix];
           loco.style.lean = baseStyle.lean + (locoState.chasing ? 0.08 : 0);
           loco.style.cadence = baseStyle.cadence * (locoState.limp ? 0.72 : 1.0);
           const pose = loco.update(h, {
@@ -433,6 +449,8 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
         const f = this.glow * (0.86 + 0.09 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 23.1 + 1.3));
         tapers.forEach((t, i) => { t.visible = this.glow > 0.05; t.scale.set(1, f * (1 + 0.12 * Math.sin(time * 14 + i * 2)), 1); });
       }
+
+      feet?.update(h, name, !!ragdollFn);
 
       // Apply damped procedural hit-flinch springs on top of animated/IK clip.
       let mag = 0;
@@ -473,16 +491,19 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
           _to.set((lookTarget.x ?? lookTarget[0]) - _headPos.x, (lookTarget.y ?? lookTarget[1] ?? _headPos.y) - _headPos.y, (lookTarget.z ?? lookTarget[2]) - _headPos.z);
           if (_to.lengthSq() > 0.04) {
             _to.applyQuaternion(_invRootQ).normalize();
+            // What is left to turn after the clip: a bowed head has to come up to look at you.
+            _face.copy(faceAxis).applyQuaternion(headB.getWorldQuaternion(_deltaQ)).applyQuaternion(_invRootQ);
+            const cy = Math.atan2(_face.x, Math.max(_face.z, 0.05)), cp = -Math.asin(Math.max(-1, Math.min(1, _face.y)));
             const ty = Math.max(-0.96, Math.min(0.96, Math.atan2(_to.x, _to.z))); // ±55° yaw
             const tp = Math.max(-0.44, Math.min(0.44, -Math.asin(Math.max(-0.95, Math.min(0.95, _to.y))))); // ±25° pitch
-            lookYaw += (ty - lookYaw) * (1 - Math.exp(-h * 8));
-            lookPitch += (tp - lookPitch) * (1 - Math.exp(-h * 8));
-            if (neckB) {
-              _deltaQ.setFromEuler(_e.set(lookPitch * 0.4 * lookBlend, lookYaw * 0.4 * lookBlend, 0, 'YXZ'));
-              neckB.quaternion.multiply(_deltaQ);
-            }
-            _deltaQ.setFromEuler(_e.set(lookPitch * 0.6 * lookBlend, lookYaw * 0.6 * lookBlend, 0, 'YXZ'));
-            headB.quaternion.multiply(_deltaQ);
+            // A head has weight: it gathers speed and slows down. A wide turn is quick, a small one creeps.
+            const w = 5.5 + 5 * Math.min(1, Math.hypot(ty - lookYaw, tp - lookPitch) / 0.35), d = 1 + w * h, e2 = d * d;
+            lookYawV = (lookYawV + w * w * h * (ty - lookYaw)) / e2; lookYaw += lookYawV * h;
+            lookPitchV = (lookPitchV + w * w * h * (tp - lookPitch)) / e2; lookPitch += lookPitchV * h;
+            const dy = Math.max(-1, Math.min(1, lookYaw - cy)) * lookBlend, dp = Math.max(-1, Math.min(1, lookPitch - cp)) * lookBlend;
+            _to.set(Math.cos(root.rotation.y + cy), 0, -Math.sin(root.rotation.y + cy)); // the axis a nod turns about, as he faces now
+            if (neckB) turnInBody(neckB, dp * 0.4, dy * 0.4, _to);
+            turnInBody(headB, dp * 0.6, dy * 0.6, _to);
           }
         }
       }
@@ -498,6 +519,10 @@ export function wrap({ root, bone, animations, prefix, tapers, onUpdate = null, 
       if (ragdollFn) {
         ragdollBlend = Math.min(1, ragdollBlend + h / 0.12);
         ragdollFn(ragdollBlend, getBone);
+      }
+      if (coat && h > 0) {
+        root.updateMatrixWorld(true);
+        coat.update(h);
       }
 
       onUpdate?.(this.glow, time);

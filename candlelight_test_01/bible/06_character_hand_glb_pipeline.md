@@ -1,5 +1,7 @@
 # 06 — Character, Mob & First-Person Hand GLB Pipeline
 
+> **Current runbook:** `.agents/skills/candlelight-3d-model-pipeline/`. Where budgets or steps differ, the skill and the validators win.
+
 > **Goal:** Replace procedural tube/sphere placeholder meshes (`fpRig.js` fallback glove and `tools/generate_enemy_glbs.mjs`) with sculpted, motion-captured, high-detail 18th/19th-century European palazzo models matching *Resident Evil 4 Remake* / *Resident Evil Village* visual quality — while keeping the total `dist/` bundle under `35 MB` and `enemies four` under `180` draw calls.
 
 Both loaders already auto-swap drop-in `.glb` exports with zero JS changes once bones and clip names match the contract below:

@@ -545,7 +545,7 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
         e.x = nx; e.z = nz; e.room = room;
       }
       const before = Math.floor(e.stride);
-      e.stride += walked / (e.state === 'chase' ? 0.62 : e.arch.stepFor ?? 0.48);
+      e.stride += walked / (e.state === 'chase' ? e.arch.stepForChase ?? 0.62 : e.arch.stepFor ?? 0.48);
       if (Math.floor(e.stride) > before && Math.floor(e.stride) % (e.arch.voice.stepEvery ?? 1) === 0) say(e, 'step', { gain: e.state === 'chase' ? 1 : 0.7, rateJitter: 0.08 });
       // Procedural head/neck look-at toward player when aware or hearing noise, plus door-reach arm blend.
       const trackPlayer = (e.los || e.state === 'chase' || e.state === 'attack' || e.state === 'suspicious') && player.out;
@@ -554,8 +554,8 @@ export function createEnemies({ scene, materials, sharedUniforms, assets, physic
       const locoActive = !['attack', 'staggered', 'downed'].includes(e.state) && !(e.opening > 0);
       e.model.setLocomotion?.({ active: locoActive, x: e.x, z: e.z, yaw: e.yaw, vx: e.vx, vz: e.vz, speed: e.speed, chasing: e.state === 'chase', limp: e.limp > 0 });
       motionClip(e);
+      place(e); // first: the feet and the coat are worked out in the room, not on the body
       e.model.update(dt, time);
-      place(e);
     });
     updateFlameBatch(awake);
     settle(dt, awake);

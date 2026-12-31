@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { Matrix4, Vector3, Quaternion, Euler } from '../engine/node_modules/three/build/three.module.js';
 
 const PEOPLE = '../engine/node_modules/threejs-skills/skills/threejs-character-animation/assets/people';
@@ -21,7 +22,8 @@ const { anatomy, on } = await import(`${PEOPLE}/anatomy.js`);
 const { skull, join } = await import(`${PEOPLE}/face.js`);
 const { createRig } = await import('../engine/node_modules/threejs-skills/skills/threejs-character-animation/assets/locomotion/index.js');
 
-const DEFAULT_OUT = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/sdf_bases';
+const SCRATCH = process.env.MANOR_SCRATCH ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.scratch');
+const DEFAULT_OUT = path.join(SCRATCH, 'sdf_bases');
 const outIdx = process.argv.indexOf('--out');
 const OUT_DIR = outIdx >= 0 && process.argv[outIdx + 1] ? path.resolve(process.argv[outIdx + 1]) : DEFAULT_OUT;
 fs.mkdirSync(OUT_DIR, { recursive: true });

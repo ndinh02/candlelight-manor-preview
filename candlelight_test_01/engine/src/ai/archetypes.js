@@ -7,7 +7,7 @@ export const ARCHETYPES = {
   wax_servant: {
     name: 'Wax-bound servant', clips: 'wax', sounds: 'enemy-wax',
     hp: 110, stagger: 80, radius: 0.27, height: 1.72, eye: 1.55,
-    patrol: 0.78, chase: 1.65,
+    patrol: 0.78, chase: 1.65, stepFor: 0.39, stepForChase: 0.59, // steps as long as in his recorded walk and run
     sight: 10, fov: 110, sightGain: 1.0, hearing: 1.0,
     attack: { range: 1.5, windup: 0.62, active: 0.14, recovery: 0.85, damage: 24, lunge: 1.2 },
     blind: 0.8,

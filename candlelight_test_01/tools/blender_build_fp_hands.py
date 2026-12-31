@@ -20,6 +20,7 @@ So glTF (gx, gy, gz) == Blender (gx, -gz, gy).
 """
 
 import math
+import os
 from pathlib import Path
 import bpy
 import bmesh
@@ -339,7 +340,7 @@ def build_hand_glb(side, filename):
     # =========================================================================
     # 1. SEAMLESS SDF OXBLOOD KID-LEATHER GLOVE (wrist -> palm -> thumb -> 5 fingers)
     # =========================================================================
-    sdf_path = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/sdf_bases/fp_hand_sdf_right.obj")
+    sdf_path = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch")) / "sdf_bases/fp_hand_sdf_right.obj"
     bm_g = bmesh.new()
     w_g = bm_g.verts.layers.deform.verify()
 

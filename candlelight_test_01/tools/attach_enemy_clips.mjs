@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency glTF 2.0 animation clip transfer tool.
- * Transfers all animation clips (remapping channel target nodes by bone name) from
- * the backed-up existing enemy GLBs into the newly sculpted Blender raw enemy GLBs,
- * producing final validated GLBs in candlelight_test_01/assets/models/enemies/.
+ * Transfers all animation clips (remapping channel target nodes by bone name) from a donor GLB
+ * into a newly baked enemy GLB, then packs and meshopt-compresses the result.
+ *
+ *   node attach_enemy_clips.mjs <enemy> --raw <baked.glb> [--donor <with-clips.glb>] [--out <final.glb>]
+ *
+ * --raw-dir and --donor-dir also work: they look for raw_<enemy>.glb and <enemy>.glb in a folder.
+ * --donor defaults to the shipped GLB of that enemy, whose clips are what you normally want to keep.
+ * --out defaults to the scratch folder, so a shipped model is only replaced when you name it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,11 +17,8 @@ import { MeshoptEncoder } from '../engine/node_modules/meshoptimizer/meshopt_enc
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const SCRATCH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch';
-const RAW_DIR = path.join(SCRATCH, 'raw_enemies');
-const OLD_DIR = path.join(SCRATCH, 'old_enemies');
-const SRC_DIR = path.join(ROOT, 'assets/blender_src');
-const OUT_DIR = path.join(ROOT, 'assets/models/enemies');
+const SCRATCH = process.env.MANOR_SCRATCH ?? path.join(ROOT, '.scratch');
+const SHIPPED = path.join(ROOT, 'assets/models/enemies');
 
 const COMP_SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -421,26 +423,12 @@ async function compressMeshopt(json, bin) {
   return finalBin;
 }
 
-function resolveExisting(candidates, label) {
-  for (const p of candidates) {
-    if (p && fs.existsSync(p)) return p;
-  }
-  throw new Error(`Missing ${label}; checked:\n  ${candidates.filter(Boolean).join('\n  ')}`);
-}
-
-async function transfer(name, { rawDir = null, donorDir = null } = {}) {
-  const rawPath = resolveExisting([
-    rawDir && path.join(rawDir, `raw_${name}.glb`),
-    path.join(RAW_DIR, `raw_${name}.glb`),
-    path.join(SRC_DIR, `raw_${name}.glb`),
-  ], `raw GLB for ${name}`);
-  const donorPath = resolveExisting([
-    donorDir && path.join(donorDir, `${name}.glb`),
-    path.join(OLD_DIR, `${name}.glb`),
-    path.join(OUT_DIR, `${name}.glb`),
-  ], `clip donor GLB for ${name}`);
-  const target = readGlb(rawPath);
-  const source = readGlb(donorPath);
+async function transfer(name, { raw, donor, out }) {
+  const target = readGlb(raw);
+  const source = readGlb(donor);
+  if (!source.json.animations?.length) throw new Error(`${donor} has no clips to give`);
+  const packed = source.json.animations.some((a) => a.samplers.some((s) => [s.input, s.output].some((i) => source.json.bufferViews[source.json.accessors[i].bufferView].extensions)));
+  if (packed) throw new Error(`${donor} has compressed clips: run decode_meshopt_glb.mjs on it first`);
   target.bin = compactCoreAttributes(target.json, target.bin);
   target.bin = await compressMeshopt(target.json, target.bin);
 
@@ -481,6 +469,7 @@ async function transfer(name, { rawDir = null, donorDir = null } = {}) {
     return newAccIdx;
   }
 
+  const missing = new Set();
   target.json.animations = [];
   for (const anim of source.json.animations || []) {
     const newSamplers = anim.samplers.map((s) => ({
@@ -493,7 +482,7 @@ async function transfer(name, { rawDir = null, donorDir = null } = {}) {
       const srcNode = source.json.nodes[ch.target.node];
       const tgtIdx = srcNode?.name ? tgtNodeByName.get(srcNode.name) : undefined;
       if (tgtIdx === undefined) {
-        console.warn(`[WARN] ${name}/${anim.name}: missing target node '${srcNode?.name}'`);
+        missing.add(srcNode?.name);
         continue;
       }
       newChannels.push({
@@ -504,30 +493,26 @@ async function transfer(name, { rawDir = null, donorDir = null } = {}) {
     target.json.animations.push({ name: anim.name, samplers: newSamplers, channels: newChannels });
   }
 
+  if (missing.size) throw new Error(`${raw} lacks bones the clips move: ${[...missing].join(', ')}`);
+
   target.json.buffers[0].byteLength = bin.length;
-  const outPath = path.join(OUT_DIR, `${name}.glb`);
-  const bytes = writeGlb(outPath, target.json, bin);
-  console.log(`[OK] ${name}.glb: ${(bytes / 1024).toFixed(1)} KB, ${target.json.animations.length} clips transferred.`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const bytes = writeGlb(out, target.json, bin);
+  console.log(`[OK] ${out}: ${(bytes / 1024).toFixed(1)} KB, ${target.json.animations.length} clips transferred.`);
 }
 
-const rawArgs = process.argv.slice(2);
-let rawDir = null;
-let donorDir = null;
-const targets = [];
-for (let i = 0; i < rawArgs.length; i++) {
-  const a = rawArgs[i];
-  if (a === '--raw-dir' && rawArgs[i + 1]) {
-    rawDir = path.resolve(rawArgs[++i]);
-  } else if (a === '--donor-dir' && rawArgs[i + 1]) {
-    donorDir = path.resolve(rawArgs[++i]);
-  } else if (a.startsWith('--raw-dir=')) {
-    rawDir = path.resolve(a.slice('--raw-dir='.length));
-  } else if (a.startsWith('--donor-dir=')) {
-    donorDir = path.resolve(a.slice('--donor-dir='.length));
-  } else {
-    targets.push(a);
-  }
+const argv = process.argv.slice(2);
+const opt = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+const rawDir = opt('--raw-dir');
+const donorDir = opt('--donor-dir');
+const rawFile = opt('--raw');
+const donorFile = opt('--donor');
+const out = opt('--out');
+const [name] = argv;
+const raw = rawFile ?? (rawDir && path.join(rawDir, `raw_${name}.glb`));
+const donor = donorFile ?? (donorDir && path.join(donorDir, `${name}.glb`));
+if (!name || !raw || argv.length > 1) {
+  console.error('Usage: node attach_enemy_clips.mjs <enemy> --raw <baked.glb> [--donor <with-clips.glb>] [--out <final.glb>]');
+  process.exit(2);
 }
-for (const name of (targets.length ? targets : ['wax_servant', 'vesper_stalker', 'wing_warden'])) {
-  await transfer(name, { rawDir, donorDir });
-}
+await transfer(name, { raw, donor: donor ?? path.join(SHIPPED, `${name}.glb`), out: out ?? path.join(SCRATCH, 'final_enemies', `${name}.glb`) });

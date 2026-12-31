@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assemble, clipsFor, fromFile, mix, ramp, reel, reel2, sculptor, sharedVertexColorMaterial, wrap } from './bodyKit.js';
+import { wearCandles } from '../shaders.js';
 
 /**
  * The wax-bound servant, built from code: after sheets/08_wax_servant_enemy_turnaround.jpg: a stooped
@@ -143,12 +144,13 @@ const TAPER_OFFSETS = TAPERS.map(([b, x, y, z, h]) => {
 
 /** Candle wick-tip offsets for the 2048px WebP TRELLIS.2 wax_servant.glb (chest at (0,1.28,0), head at (0,1.54,0.055)). */
 const GLB_TAPER_OFFSETS = [
-  ['chest', -0.1822, 0.2830, 0.0245], // shoulder_r_0 (front-outer right)
-  ['chest', -0.1485, 0.3024, -0.0574], // shoulder_r_1 (rear-inner right)
-  ['chest', 0.1516, 0.2987, -0.0583], // shoulder_l_0 (rear-inner left)
-  ['chest', 0.1355, 0.2966, 0.0212], // shoulder_l_1 (front-outer left)
-  ['head', -0.0416, 0.2505, 0.0809], // crown_r
-  ['head', 0.0490, 0.2345, 0.0208], // crown_l
+  ['head', -0.0443, 0.2505, 0.0724], // crown_r
+  ['head', 0.0557, 0.2239, 0.0278], // crown_l
+  ['chest', -0.1756, 0.2812, 0.0182], // shoulder_r_0
+  ['chest', -0.1323, 0.3010, -0.0789], // shoulder_r_1
+  ['chest', -0.1296, 0.2694, 0.0788], // shoulder_r_2
+  ['chest', 0.1527, 0.2998, -0.0719], // shoulder_l_0
+  ['chest', 0.1481, 0.2980, 0.0363], // shoulder_l_1
 ];
 export const MAX_TAPERS = Math.max(TAPERS.length, GLB_TAPER_OFFSETS.length);
 
@@ -277,6 +279,7 @@ function writeTapers(bones, root, posArr, nrmArr, flameOffset, glow, time, world
 export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
   const file = fromFile(assets?.wax_servant, 'wax', {
     lit: true,
+    footwork: true,
     meshName: 'wax_servant',
     onAttach: ({ root, bone }) => {
       const bones = { chest: bone('chest'), head: bone('head') };
@@ -304,7 +307,13 @@ export function buildWaxServant(m, sharedUniforms, assets, opts = {}) {
       };
     },
   });
-  if (file) return file;
+  if (file) {
+    const flicker = () => 0.9 + 0.09 * Math.sin(sharedUniforms.uTime.value * 9.3) + 0.06 * Math.sin(sharedUniforms.uTime.value * 23.1 + 1.3);
+    const snuff = wearCandles(file.shadow.mesh, GLB_TAPER_OFFSETS, () => file.glow * flicker(), sharedUniforms);
+    const dispose = file.dispose;
+    file.dispose = () => { dispose.call(file); snuff(); };
+    return file;
+  }
   const cloth = sharedVertexColorMaterial(m.servantLivery, 'servantLivery');
   const { root, bones } = assemble(BONES, bodyGeometry(m), [cloth, m.servantWax, m.servantIron], 'wax_servant');
   let flameMesh = null, flameBatch = null;

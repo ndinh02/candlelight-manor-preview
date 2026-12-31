@@ -1,0 +1,6 @@
+{
+  "idle": { "file": "DragRightLeg_ID.bvh", "from": 15, "length": 4.6, "look": [[0, 0, 0], [1.2, -5, 5], [2.4, 6, 9], [2.65, 11, -3], [3.6, 4, 2], [4.6, 0, 0]] },
+  "walk": { "file": "LimpRight_FW.bvh", "from": 9.43, "length": 1.1333, "stoop": 9, "speed": 0.78 },
+  "investigate": { "file": "DragRightLeg_ID.bvh", "from": 19.05, "length": 5.8, "look": [[0, 0, 0], [0.8, 46, -14], [1.9, 52, -10], [2.5, 8, 4], [3.2, -48, -14], [4.5, -56, -8], [5.8, 0, 0]] },
+  "chase": { "file": "Zombie_FR.bvh", "from": 8.9, "length": 0.7667, "stoop": 8, "speed": 1.65 }
+}

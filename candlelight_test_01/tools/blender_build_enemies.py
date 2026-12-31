@@ -15,6 +15,7 @@ glTF (gx, gy, gz) == Blender (gx, -gz, gy).
 """
 
 import math
+import os
 from pathlib import Path
 import bpy
 import bmesh
@@ -22,7 +23,7 @@ from mathutils import Vector, Matrix
 
 ROOT = Path(__file__).resolve().parent.parent
 TEX_DIR = ROOT / "sheets" / "pbr_sources" / "baked"
-RAW_OUT = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/raw_enemies")
+RAW_OUT = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch")) / "raw_enemies"
 RAW_OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -310,7 +311,7 @@ def add_wax_drip(bm, wl, bi, gltf_top, length, r, wdict):
     add_loft(bm, wl, bi, pts, segs=7, close_start=True, close_end=True)
 
 
-SDF_DIR = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/2d673fb4-8834-425b-8918-df9ff2bca32d/scratch/sdf_bases")
+SDF_DIR = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch")) / "sdf_bases"
 
 
 def add_sdf_head(bm, wl, bi, obj_name, target_center_gltf, w_fn, scale_xyz=(1.0, 1.0, 1.0), sculpt_fn=None):
