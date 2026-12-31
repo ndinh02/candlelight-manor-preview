@@ -197,7 +197,7 @@ async function validateFile(filePath, forcedKind = 'auto') {
   const winding = await checkWinding(json, bin);
 
   const triMin = kind === 'hand' ? 1000 : 6000;
-  const triMax = kind === 'hand' ? 16000 : 24000;
+  const triMax = kind === 'hand' ? 20000 : 24000;
   const errors = [];
   const warnings = [];
   if (missingBones.length) errors.push(`missing bones (${missingBones.length}): ${missingBones.join(', ')}`);

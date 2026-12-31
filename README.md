@@ -28,16 +28,16 @@ All pictures on this page are taken in the game, except the grey studio strip of
 
 | Wing | Rooms | Light |
 |---|---|---|
-| **1** (default demo) | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
-| **2** (`?wing2=1`) | Servants' Cloister, Steward's Hearth, Mason's Atelier | firelight, and cold moonlight in the atelier |
-| **3** (`?mode=full`) | Clockwork Rotunda, Moonlit Conservatory, Horologist's Reliquary | firelight, and 7000 K moonlight in the conservatory |
+| **1** | Grand Baroque Hall, Library Study, Parlor Alcove | firelight only, 1820–2400 K |
+| **2** | Servants' Cloister, Steward's Hearth, Mason's Atelier | firelight, and cold moonlight in the atelier |
+| **3** | Clockwork Rotunda, Moonlit Conservatory, Horologist's Reliquary | firelight, and 7000 K moonlight in the conservatory |
 
 ## Who else is in it
 
 | Enemy | How it hunts | State |
 |---|---|---|
 | **Wax-Bound Servant** | slow and limping, until he sees you | rebuilt from its design sheet, with recorded walking and a coat that swings |
-| **Vesper Choir Stalker** | nearly blind, hunts by sound | being rebuilt |
+| **Vesper Choir Stalker** | nearly blind, hunts by sound | moves with recorded motion now; its body is still being rebuilt |
 | **Wing Warden** | armoured, follows with a cracked bell | first version |
 
 | By lantern | By candle |
@@ -48,6 +48,12 @@ All pictures on this page are taken in the game, except the grey studio strip of
 
 *Top: his walk, from a motion recording of a limping person. Bottom: his attack, posed by hand.*
 
+## Your own hands
+
+![Gloved hands with a candle, a lantern, a bull's-eye lantern, a coach gun, a revolver being loaded, and pushing away](docs/screenshots/hands.jpg)
+
+*Every finger closes where it meets the real object. Guns kick, cartridges are fetched one at a time, and the left hand shoves.*
+
 ## Under the hood
 
 - **Light:** four-bounce global illumination, baked by a C++20 tool, for all nine rooms. Doorways let light from one room into the next.
@@ -56,7 +62,7 @@ All pictures on this page are taken in the game, except the grey studio strip of
 - **Sound:** 3D audio with a different echo in each room. Enemies hear you through walls and doors.
 - **Size:** the whole built game is 43 MB.
 
-The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, review and blind tests.
+The character workflow is written down as a skill for AI coding agents: [candlelight-3d-model-pipeline](.agents/skills/candlelight-3d-model-pipeline/SKILL.md). It covers baking, motion, cloth, hands and grips, review and blind tests.
 
 ## Controls
 
@@ -108,7 +114,6 @@ Vite serves `data/`, `textures/`, `assets/` and `audio/` directly; every push to
 
 | URL switch | What it does |
 |---|---|
-| `?mode=full` | Launches the full 3-wing / 9-room campaign (default is Wing 1 demo) |
 | `?wing2=1` | Opens the west hall door from the start to explore Wing 2 |
 | `?capture=1` | Keeps `preserveDrawingBuffer` on for automated screenshot capture |
 | `?reflections=0` | Disables room-local PMREM reflections for comparison |

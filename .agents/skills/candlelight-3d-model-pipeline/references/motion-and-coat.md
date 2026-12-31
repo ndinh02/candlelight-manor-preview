@@ -8,7 +8,7 @@ For body clips and coats. The first `wax_servant` clips had 2 to 7 typed poses e
 2. Bake with coat bones (`blender_bake_from_sheet.py` adds them), then build the clips, attach, measure and film:
    ```bash
    T=candlelight_test_01/tools  SCR=candlelight_test_01/.scratch
-   node $T/build_wax_clips.mjs --rig <baked.glb> --mocap $SCR/mocap_100style --out $SCR/clips/wax_clips.glb
+   node $T/build_enemy_clips.mjs wax --rig <baked.glb> --mocap $SCR/mocap_100style --out $SCR/clips/wax_clips.glb
    node $T/attach_enemy_clips.mjs wax_servant --raw <baked.glb> --donor $SCR/clips/wax_clips.glb --out $SCR/wax_servant.glb
    node $T/wire_glb_ao.mjs $SCR/wax_servant.glb
    node $T/review_motion.mjs $SCR/wax_servant.glb        # every check must pass
@@ -16,14 +16,18 @@ For body clips and coats. The first `wax_servant` clips had 2 to 7 typed poses e
    ```
 3. Look at every clip from the side and front, and at the coat from `hip`, `hipback` and, for a body on the floor, `top`.
 
+The first word of `build_enemy_clips.mjs` picks `tools/clips/<name>.mjs` (`wax`, `vesper`), and `review_motion.mjs` finds the enemy's speeds by the same prefix. A new enemy needs a new file there, not a new tool.
+
 `test_retarget_bvh.mjs`, `test_coat_sim.mjs` and `test_footwork.mjs` (all in `$T`) test the libraries.
 
 ## Recorded motion
 
 - Source: [The 100STYLE Dataset - Ian Mason](https://zenodo.org/records/8127870), CC BY 4.0. Credit it in `assets/PROVENANCE.md`. Ask the user before downloading. The recordings stay in `.scratch/`, out of git: without them the clips can still be taken from the shipped GLB.
 - `*_ID` files are only standing still. `Punch_ID` has no punch in it.
-- `tools/wax_mocap.json` names file, start and length of each loop. A good loop is straight (turn under 3°), its first and last pose differ by a few centimetres, and its speed is within about 20% of the game's. The clip is then sped up to the speed in `archetypes.js`, so feet and floor agree. After changing a speed there, rebuild the clips.
+- `recorded` in `tools/clips/<name>.mjs` names file, start and length of each loop. A good loop is straight (turn under 3°), its first and last pose differ by a few centimetres, and its speed is within about 20% of the game's. The clip is then sped up to the speed in `archetypes.js`, so feet and floor agree. After changing a speed there, rebuild the clips.
 - Feet: pin the ball of the foot for as long as it bears weight and let the correction fade over the whole swing. Switching foot IK on and off in one frame made the knees snap at 1900°/s.
+- No recording has the arms you want? `hold` bends bones towards a pose and keeps a share of the recording, so the hands still sway. The stalker's groping arms are made that way.
+- **A knee faster than about 600°/s is a fault in the conversion, not in the recording.** The step is longer than the game's legs, so the leg is pulled straight and snaps. Measure the knee in the `.bvh` before touching a limit: the stalker's was 310°/s recorded and 834°/s in the clip. `sink` lowers the hips a few centimetres (0.03 m was enough; 0.04 pushed a toe through the floor).
 - A body with recorded walking must not have an entry in `GAIT_STYLES` (`bodyKit.js`), or the calculated gait of a healthy person replaces its clips.
 - Set `stepFor` and `stepForChase` to the step lengths the clip tool prints, or the sound of the steps drifts off.
 
@@ -55,4 +59,4 @@ A bone aimed with one axis flipped points the right way and still wrings its ski
 
 ## Which limits are measured
 
-In `review_motion.mjs` the joint speed limits for walk and run come from the recordings. Those for posed actions are a choice. Slip is how far the ball of the foot gets from where it landed.
+In `review_motion.mjs` the joint speed limits for walk and run come from the servant's clips. When another enemy breaks one, find the cause before raising it. Those for posed actions are a choice. Slip is how far the ball of the foot gets from where it landed.

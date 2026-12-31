@@ -27,7 +27,7 @@ const LIMIT = {
   stopFrac: 0.8, // robotic stop: this share of the moving bones halt on one key
   stopMovingDegS: 10, stopHaltDegS: 3, stopBodyDegS: 60,
   phaseCycle: 0.35, // the thighs alternate; a dragged leg makes the two halves of the cycle unequal, in recordings by up to a third
-  ampRatio: [0.5, 1.1], // the right leg never swings clearly further than the left (brief: "right leg dragging")
+  ampRatio: { lame: [0.5, 1.1], sound: [0.7, 1.43] }, // the servant drags his right leg; the others swing both alike
   lagS: [0.015, 0.25], // kinetic chain: follower peaks one frame at 60 Hz to 0.25 s after its lead
   timingS: 0.01,
   // Roll of a bone about its own length against its parent, from the bind pose. A bone aimed with one axis flipped points the right way and still
@@ -52,10 +52,10 @@ const jsonOut = jsonAt >= 0 ? args[jsonAt + 1] : null;
 const file = args.find((a, i) => !a.startsWith('--') && (jsonAt < 0 || i !== jsonAt + 1));
 if (!file) { console.error('Usage: node tools/review_motion.mjs <enemy.glb> [--json out.json]'); process.exit(2); }
 
-/** Patrol and chase speeds and attack timings of the wax servant, read from archetypes.js. */
-function archetypeOf() {
+/** Patrol and chase speeds and attack timings of the enemy whose clips these are, read from archetypes.js. */
+function archetypeOf(prefix) {
   const src = fs.readFileSync(path.join(HERE, '../engine/src/ai/archetypes.js'), 'utf8');
-  const block = src.slice(src.indexOf('wax_servant: {'));
+  const block = src.slice(src.lastIndexOf('{', src.indexOf(`clips: '${prefix}'`)));
   const grab = (k) => { const m = block.match(new RegExp(`\\b${k}: ([\\d.]+)`)); if (!m) throw new Error(`archetypes.js: no ${k}`); return Number(m[1]); };
   return { patrol: grab('patrol'), chase: grab('chase'), windup: grab('windup'), active: grab('active'), recovery: grab('recovery') };
 }
@@ -87,9 +87,9 @@ function loadableGlb(src) {
 }
 
 // ------------------------------------------------------------------------------------------------ sampling
-const arch = archetypeOf();
 const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(loadableGlb(file), '', resolve, reject));
 const scene = gltf.scene;
+const prefix = gltf.animations[0].name.split('_')[0], lame = prefix === 'wax', arch = archetypeOf(prefix);
 scene.updateMatrixWorld(true);
 const invScene = new THREE.Matrix4().copy(scene.matrixWorld).invert();
 const bones = {};
@@ -257,6 +257,7 @@ for (const name of order) {
   // Joint speed, local rotation of every bone.
   const allSpd = BONES.flatMap((b) => Array.from(rec.joint[b]));
   m.peakDegS = Math.max(...allSpd);
+  m.peakBone = BONES.find((b) => rec.joint[b].some((v) => v === m.peakDegS));
   m.meanDegS = mean(allSpd);
 
   // Feet, knees, hands and head against the floor (knee = shin origin).
@@ -328,7 +329,7 @@ for (const name of order) {
   if (name === 'attack_windup') check(name, 'timing = windup (archetypes.js)', `${D.toFixed(3)} s`, `${arch.windup} s`, Math.abs(D - arch.windup) <= LIMIT.timingS);
   if (name === 'attack_strike') check(name, 'timing = active + recovery', `${D.toFixed(3)} s`, `${(arch.active + arch.recovery).toFixed(2)} s`, Math.abs(D - arch.active - arch.recovery) <= LIMIT.timingS);
   check(name, 'feet, knees, hands and head above floor', `${m.floorMinCm.toFixed(1)} cm (${m.floorWho})`, `>= ${LIMIT.sinkCm} cm`, m.floorMinCm >= LIMIT.sinkCm);
-  check(name, 'peak joint speed', `${m.peakDegS.toFixed(0)} deg/s`, `<= ${PEAK_LIMIT[name] ?? 500} deg/s`, m.peakDegS <= (PEAK_LIMIT[name] ?? 500));
+  check(name, 'peak joint speed', `${m.peakDegS.toFixed(0)} deg/s (${m.peakBone})`, `<= ${PEAK_LIMIT[name] ?? 500} deg/s`, m.peakDegS <= (PEAK_LIMIT[name] ?? 500));
   const roll = rollOf(rec);
   check(name, 'limb roll about its own length', `${roll.deg.toFixed(0)} deg (${roll.bone})`, `<= ${roll.limit} deg`, roll.share <= 1);
   if (LOOPS.includes(name)) {
@@ -339,7 +340,8 @@ for (const name of order) {
   if (name === 'walk' || name === 'chase') {
     check(name, 'planted sole slip, mean per stance', `${m.slideMeanCm.toFixed(2)} cm over ${m.stances} stances`, `<= ${LIMIT.slideCm} cm`, m.slideMeanCm <= LIMIT.slideCm);
     check(name, 'left/right antiphase', `${(Math.abs(m.phase - 0.5) * 100).toFixed(1)} % of cycle off`, `<= ${LIMIT.phaseCycle * 100} %`, Math.abs(m.phase - 0.5) <= LIMIT.phaseCycle);
-    check(name, 'right/left swing ratio', m.ampRatio.toFixed(2), `${LIMIT.ampRatio[0]} to ${LIMIT.ampRatio[1]}`, m.ampRatio >= LIMIT.ampRatio[0] && m.ampRatio <= LIMIT.ampRatio[1]);
+    const swing = lame ? LIMIT.ampRatio.lame : LIMIT.ampRatio.sound;
+    check(name, 'right/left swing ratio', m.ampRatio.toFixed(2), `${swing[0]} to ${swing[1]}`, m.ampRatio >= swing[0] && m.ampRatio <= swing[1]);
   }
   if (CHAIN.includes(name)) {
     const inside = (x) => x >= LIMIT.lagS[0] && x <= LIMIT.lagS[1];

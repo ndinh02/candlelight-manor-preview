@@ -144,7 +144,7 @@ function buildVaultLunette(W, H, HApex, zPos, flipNormal) {
 /**
  * Builds the entire Grand Baroque Frescoed Hall scene group and returns collision/VPL surfaces.
  */
-export function buildGrandChamber(materials, { northDoor = null } = {}) { // `northDoor`: portal_ag, when there is a room behind the tall doors
+export function buildGrandChamber(materials, northDoor) { // `northDoor`: portal_ag, the way through the tall doors
   const group = new THREE.Group();
   group.name = 'GrandBaroqueHall';
 
@@ -210,8 +210,7 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
     makeSideWallPanel(side, -8.60, -9.80, 2.58, H);  // Transom above doorway
   }
   // North Wall (Z = -11.40, facing +Z)
-  if (!northDoor) makeWall(W * 2, H, 2.0, 1.0, [0, H * 0.5, -L], 0);
-  else for (const [x0, x1, y0] of [[-W, northDoor.lo, 0], [northDoor.lo, northDoor.hi, northDoor.height], [northDoor.hi, W, 0]]) {
+  for (const [x0, x1, y0] of [[-W, northDoor.lo, 0], [northDoor.lo, northDoor.hi, northDoor.height], [northDoor.hi, W, 0]]) {
     const uv = makeWall(x1 - x0, H - y0, 1, 1, [(x0 + x1) / 2, (y0 + H) / 2, -L], 0).geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 + W + uv.getX(i) * (x1 - x0)) / W, (y0 + uv.getY(i) * (H - y0)) / H);
   }
@@ -252,9 +251,6 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
       plinth.position.set(side * (W - 0.17), 0.31, pz);
       group.add(plinth);
       // Gilded Corinthian capital block
-      const cap = new THREE.Mesh(makeBox(0.36, 0.34, 0.68, 0.9, 0.9), materials.ormoluGold);
-      cap.position.set(side * (W - 0.18), H - 0.32, pz);
-      group.add(cap);
     }
   }
   // North wall pilasters flanking rear tall shuttered double doors
@@ -262,9 +258,6 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
     const np = new THREE.Mesh(makeBox(0.44, H - 0.18, 0.26, 0.35, 0.25), materials.stuccoTrim);
     np.position.set(sx, (H - 0.18) * 0.5, -L + 0.13);
     group.add(np);
-    const ncap = new THREE.Mesh(makeBox(0.54, 0.32, 0.34, 0.9, 0.9), materials.ormoluGold);
-    ncap.position.set(sx, H - 0.32, -L + 0.17);
-    group.add(ncap);
   }
 
   // Continuous stepped Cornice & Dado Rail around walls
@@ -286,20 +279,10 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
     addCorniceBar(0.16, 0.12, 1.48, [xPos, 1.24, -10.66]);  // Doorway to North wall
   }
 
-  // 5. REAR TALL SHUTTERED DOUBLE DOORS (Z = -11.40, matching IMG_2034.JPG center background)
+  // 5. FRAME OF THE REAR TALL DOUBLE DOORS (Z = -11.40, matching IMG_2034.JPG center background); the leaves are wing3Builder.js's
   const doorFrameTop = new THREE.Mesh(makeBox(2.24, 0.24, 0.22, 0.5, 0.5), materials.stuccoTrim);
   doorFrameTop.position.set(0, 3.36, -L + 0.11);
   group.add(doorFrameTop);
-  if (!northDoor) for (const sx of [-0.46, 0.46]) {
-    const leaf = new THREE.Mesh(makeBox(0.88, 3.24, 0.10, 0.45, 0.35), materials.shutteredWood);
-    leaf.position.set(sx, 1.62, -L + 0.06);
-    group.add(leaf);
-    for (const py of [0.65, 1.65, 2.65]) {
-      const panel = new THREE.Mesh(makeBox(0.64, 0.72, 0.14, 0.5, 0.5), materials.shutteredWood);
-      panel.position.set(sx, py, -L + 0.07);
-      group.add(panel);
-    }
-  }
 
   // 6. SIDE DOORWAYS: the west one has a door in it (wing2Builder.js), the east one stands open to the library study
   {
@@ -337,10 +320,12 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
     const hearthBack = new THREE.Mesh(makeBox(0.12, 1.18, 1.48, 0.5, 0.5), materials.darkVoid);
     hearthBack.position.set(xW - side * 0.05, 0.59, -2.50);
     group.add(hearthBack);
-    const board = new THREE.Mesh(makeBox(0.08, 1.06, 1.28, 0.6, 0.6), materials.darkWood);
-    board.position.set(xW - side * 0.13, 0.53, -2.50);
-    board.rotation.z = side * 0.10;
-    group.add(board);
+    for (let i = 0; i < 4; i++) { // four old boards nailed across, none of them quite straight
+      const board = new THREE.Mesh(makeBox(0.035, 0.24, 1.42, 0.6, 0.6), materials.agedOak);
+      board.position.set(xW - side * (0.135 + (i % 2) * 0.012), 0.15 + i * 0.265, -2.50);
+      board.rotation.x = [0.012, -0.022, 0.03, -0.014][i] * side;
+      group.add(board);
+    }
     for (const dz of [-0.82, 0.82]) {
       const hJamb = new THREE.Mesh(makeBox(0.22, 1.28, 0.18, 0.5, 0.5), materials.stuccoTrim);
       hJamb.position.set(xW - side * 0.11, 0.64, -2.50 + dz);
@@ -356,8 +341,8 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
 
     for (const uz of [-2.50, -5.92]) {
       const urn = new THREE.Mesh(urnGeo, materials.ormoluGold);
-      urn.position.set(xW - side * 0.26, uz === -2.50 ? 1.411 : 1.441, uz);
-      urn.scale.setScalar(uz === -2.50 ? 1.02 : 0.82);
+      urn.position.set(xW - side * (uz === -2.50 ? 0.30 : 0.26), uz === -2.50 ? 1.411 : 1.441, uz);
+      urn.scale.setScalar(uz === -2.50 ? 0.78 : 0.82);
       urn.userData.examine = {
         name: 'Gilded urn',
         mode: 'closeup',
@@ -370,7 +355,7 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
 
   // 8. SUBTLE FLAT PLASTER FLAKES & DUSTY MASONRY DEBRIS TUCKED ALONG WALL EDGES (matching IMG_2034.JPG!)
   const rubbleBase = new THREE.DodecahedronGeometry(1.0, 0);
-  const rubbleCount = 160;
+  const rubbleCount = 60;
   const rubbleInst = new THREE.InstancedMesh(rubbleBase, materials.rubbleChunk, rubbleCount);
   const dummy = new THREE.Object3D();
   let seed = 918273;
@@ -407,31 +392,31 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
   for (const side of [-1, 1]) {
     const wallX = side * W;
     const faceRot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    for (const cz of [-4.25, -7.45]) {
-      const bayTag = `${side < 0 ? 'L' : 'R'}_${cz === -4.25 ? '1' : '2'}`;
+    for (const [bay, cz] of [-5.15, -6.70].entries()) { // between the pilasters at -4.15 and -7.70
+      const bayTag = `${side < 0 ? 'L' : 'R'}_${bay + 1}`;
       const con = buildConsoleTable(materials, { w: 1.24, d: 0.42, h: 0.82 });
       con.name = `PH_Console_Hall_${bayTag}`;
       con.userData.rooms = ['zone_a'];
-      con.position.set(wallX - side * 0.25, 0, cz);
+      con.position.set(wallX - side * 0.27, 0, cz);
       con.rotation.y = faceRot;
       group.add(con);
 
       const cand = buildCandelabra(materials, 3, 0.95);
       cand.name = `PH_Candleholders_Hall_${bayTag}`;
       cand.userData.rooms = ['zone_a'];
-      cand.position.set(wallX - side * 0.25, 0.82, cz - 0.34);
+      cand.position.set(wallX - side * 0.27, 0.82, cz - 0.42);
       group.add(cand);
 
       const vase = buildAntiqueUrn(materials, materials.porcelain, 0.85, true);
       vase.name = `PH_Vase_Hall_${bayTag}`;
       vase.userData.rooms = ['zone_a'];
-      vase.position.set(wallX - side * 0.25, 0.82, cz + 0.34);
+      vase.position.set(wallX - side * 0.27, 0.82, cz + 0.42);
       group.add(vase);
 
       const books = buildBookStack(materials, 4);
       books.name = `PH_Books_Hall_${bayTag}`;
       books.userData.rooms = ['zone_a'];
-      books.position.set(wallX - side * 0.24, 0.82, cz + 0.02);
+      books.position.set(wallX - side * 0.27, 0.82, cz - 0.03);
       books.rotation.y = faceRot + 0.14 * side;
       group.add(books);
 
@@ -466,13 +451,13 @@ export function buildGrandChamber(materials, { northDoor = null } = {}) { // `no
   const chairNE = buildHighBackChair(materials, materials.velvetDrape);
   chairNE.name = 'PH_Armchair_Hall_NE';
   chairNE.userData.rooms = ['zone_a'];
-  chairNE.position.set(3.18, 0, -0.82);
+  chairNE.position.set(2.88, 0, -0.82);
   chairNE.rotation.y = -Math.PI * 0.72;
   group.add(chairNE);
   const chairNW = buildHighBackChair(materials, materials.velvetDrape);
   chairNW.name = 'PH_Armchair_Hall_NW';
   chairNW.userData.rooms = ['zone_a'];
-  chairNW.position.set(-3.16, 0, -10.92);
+  chairNW.position.set(-2.88, 0, -10.82);
   chairNW.rotation.y = Math.PI * 0.25;
   group.add(chairNW);
 

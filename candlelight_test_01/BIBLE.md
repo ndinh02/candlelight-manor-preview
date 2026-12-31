@@ -30,7 +30,7 @@
    - *Archival exceptions already in repo:* `parlor_oil_portrait`, `kentia_palm_frond`.
 3. **Real Curves & Corners:** Zero textured flat 90° boxes. Close-range candlelight realism comes from **physical `2–8 mm` bevels + Weighted Normals**, recessed panels/moldings (`2–5 cm`), high→low baked OpenGL `+Y` normals, and crevice AO/curvature patina.
 4. **First-Person Presence & Diegetic UI:** Single **25-bone** dark calfskin riding-glove + pleated linen cuff + charcoal wool sleeve rig (`assets/models/viewmodel/fp_hand_rig.glb`) rendered in a depth-cleared pass (`~52°–55°` FOV). Corner-docked dark walnut/brass panels, no center-screen blocking modals, no permanent hip crosshair.
-5. **Zero Soft-Locks & Backward Compatibility:** Existing Wing 1 IDs (`CODE = '1147'`, `ITEM.*`, `CLUE.*`, `TARGET.*`, `19` sound events, `window.__MANOR__` hooks) stay intact. `CAMPAIGN_MODE = 'demo' | 'full'` preserves the v1 8-step demo escape alongside the full 9-room campaign.
+5. **Zero Soft-Locks & Backward Compatibility:** Existing Wing 1 IDs (`CODE = '1147'`, `ITEM.*`, `CLUE.*`, `TARGET.*`, `19` sound events, `window.__MANOR__` hooks) stay intact. The game always starts the full 9-room campaign; the separate short demo that ended at the hall's front door was removed.
 
 ---
 
@@ -68,7 +68,7 @@ Total envelope: **`X ∈ [-13.44, +9.84]` (`23.28 m W`) × `Z ∈ [-18.44, 0.00]
 | `zone_h` | 3 | **Moonlit Conservatory & Cistern** | `-13.44 .. -7.48` | `-18.44 .. -11.64` | `5.20` | **Dominant `7000K` moonlight**; prism + bells → `chime_clapper`, `winch_crank` |
 | `zone_i` | 3 | Horologist's Reliquary & Vault | `+4.04 .. +9.84` | `-18.44 .. -11.64` | `4.40` | `1950K–2300K` votive ring; `watch` cradle climax → `hare_signet_key` |
 
-**13 Portals:** Open (`portal_ab`, `portal_bc` — `0.24 m` panel centered at `Z=-5.20`), Locked progression (`portal_ad` via `key` in full mode, `portal_dg` via `mason_key`, `portal_gi` via `escapement_wheel` + `chime_clapper`, `portal_exit` via `key` demo / `hare_signet_key` full), Safe Room (`portal_de`, `safe_seal`), Latched threshold (`portal_gh` → `EVT_MOONLIGHT_THRESHOLD`), Unkeyed access (`portal_df`), and **4 RE-style shortcuts** (`portal_ef`, `portal_ag` Hall north doors, `portal_fh`, `portal_bi` Study bookcase).
+**13 Portals:** Open (`portal_ab`, `portal_bc` — `0.24 m` panel centered at `Z=-5.20`), Locked progression (`portal_ad` via `key`, `portal_dg` via `mason_key`, `portal_gi` via `escapement_wheel` + `chime_clapper`, `portal_exit` via `hare_signet_key`), Safe Room (`portal_de`, `safe_seal`), Latched threshold (`portal_gh` → `EVT_MOONLIGHT_THRESHOLD`), Unkeyed access (`portal_df`), and **4 RE-style shortcuts** (`portal_ef`, `portal_ag` Hall north doors, `portal_fh`, `portal_bi` Study bookcase).
 
 **7 Scripted World Reactions:** `EVT_CHAIN_GROAN` · `EVT_HEARTH_FLARE` · `EVT_DOOR_FOOTSTEPS` · `EVT_PORTRAIT_WHISPER` · `EVT_MOONLIGHT_THRESHOLD` · `EVT_WINCH_TOLL` · `EVT_MIDNIGHT_UNBIND`.
 
@@ -136,7 +136,7 @@ Execute sequentially via **[`bible/04_claude_code_prompts.md`](./bible/04_claude
 4. **Prompt 4** (`feat/wing1-story-and-reactivity`) — Opening floor wake-up beat, `EVT_CHAIN_GROAN`/`EVT_HEARTH_FLARE`/`EVT_DOOR_FOOTSTEPS`/`EVT_PORTRAIT_WHISPER`/`EVT_MOONLIGHT_THRESHOLD` handler, period-accurate copy audit.
 5. **Prompt 5** (`feat/wing2-rooms-portals-gi-chunks`) — Canonical `rooms[]`/`portals[]`, `gi_baker.cpp` `--room`/`--format f16`/`.obj` chunks, `portals.js`, `giStream.js`, Wing 2 (`zone_d`, `zone_e` safe room, `zone_f` Act II puzzle).
 6. **Prompt 6** (`feat/ai-portal-nav-wax-servant`) — `src/nav.js` (Room-Portal A* + per-room 2D SDF + BVH whiskers), `soundBus.js`, light/shutter sensory model, 7-state FSM, hit zones, safe-room backoff, `wax_servant`.
-7. **Prompt 7** (`feat/wing3-campaign-loop`) — Wing 3 (`zone_g`, `zone_h` 7000K, `zone_i`), 4 shortcuts, dual-relic Act III climax (`EVT_WINCH_TOLL`/`EVT_MIDNIGHT_UNBIND`), `vesper_stalker` + `wing_warden`, `CAMPAIGN_MODE = 'demo' | 'full'`.
+7. **Prompt 7** (`feat/wing3-campaign-loop`) — Wing 3 (`zone_g`, `zone_h` 7000K, `zone_i`), 4 shortcuts, dual-relic Act III climax (`EVT_WINCH_TOLL`/`EVT_MIDNIGHT_UNBIND`), `vesper_stalker` + `wing_warden`.
 8. **Prompt 8** (`feat/blender-export-and-validate-tools`, *runnable anytime after P2*) — `tools/blender_export_batch.py`, `tools/compress_assets.sh`, `tools/validate_assets.mjs` (`dist/ < 35 MB`, `TANGENT` checks), `derive_pbr_maps.py --pack-orm`, `assets/README.md`.
 9. **Prompt 9** (`feat/reactive-metals-and-bullet-dents`, *min prereq P3; multi-room probes after P5*) — Parallax-corrected `RGBA16F` PMREM (`src/pmremBaker.js`), multi-scatter GGX, anisotropy, iridescence, per-texel ORM patina, clearcoat/`Charlie` sheen/universal beeswax SSS, and ring-buffered `96`/`64` POM/RNM bullet-dent pool (`src/decals.js`, `0.9 s` `2000K` rim, grazing ricochets; benchmarked in `engine/lab/material_bullet_lab.html`).
 
@@ -157,4 +157,4 @@ Execute sequentially via **[`bible/04_claude_code_prompts.md`](./bible/04_claude
 - 6 missing Wing 2–3 tileable albedos listed in [`sheets/OPEN_ART_PROMPTS.md`](./sheets/OPEN_ART_PROMPTS.md).
 - Real KTX2 (`toktx` ETC1S/UASTC) + Meshopt (`@gltf-transform/cli`) compression to clear `validate_assets.mjs` WARNs.
 - Recorded foley/ambience replacing synthesized `audio/starter/` cues (`6.69 MB`).
-- Real-GPU `1920×1080` `?mode=full` frame-time benchmark (`16.6 ms` budget across `zone_a`, `zone_h`, `zone_e` w/ 4 servants).
+- Real-GPU `1920×1080` frame-time benchmark (`16.6 ms` budget across `zone_a`, `zone_h`, `zone_e` w/ 4 servants).

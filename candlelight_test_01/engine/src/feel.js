@@ -84,7 +84,7 @@ export const BREATH = { y: 0.0045, yTension: 0.0065, pitch: 0.0018, pitchTension
 // Hand / viewmodel springs (bible 02 §1.4). kPos: m per rad/s of view turn; kRot: rad per rad/s; clamps in m and degrees.
 export const VIEWMODEL = {
   candle:     { kPos: 0.011, kRot: 0.042, w0: 10.5, zeta: 0.68, pos: 0.055, rotDeg: 7,  upright: 0.92, aimable: false },
-  lantern:    { kPos: 0.015, kRot: 0.065, w0: 7.2,  zeta: 0.42, pos: 0.080, rotDeg: 14, upright: 0.88, aimable: false, pendulum: 0.5, pivotY: 0.28 },
+  lantern:    { kPos: 0.015, kRot: 0.065, w0: 7.2,  zeta: 0.42, pos: 0.080, rotDeg: 14, upright: 0.88, aimable: false, pendulum: 0.5, pivotY: 0.322 },
   flashlight: { kPos: 0.009, kRot: 0.036, w0: 12.0, zeta: 0.78, pos: 0.045, rotDeg: 6,  upright: 0,    aimable: true }, // the bull's-eye
   gun:        { kPos: 0.010, kRot: 0.040, w0: 11.0, zeta: 0.72, pos: 0.050, rotDeg: 7,  upright: 0,    aimable: true },
 };

@@ -1,35 +1,36 @@
 #!/usr/bin/env python3
 """
-Candlelight Manor — Blender 4.0 Sculpted First-Person Gloved Hand Builder
-Exports BOTH:
-  - candlelight_test_01/assets/models/viewmodel/fp_hand_rig.glb   (right hand, side = +1)
-  - candlelight_test_01/assets/models/viewmodel/fp_hand_left.glb  (left hand,  side = -1)
+Candlelight Manor: the player's two hands, from sheet 07.
 
-Matches fpRig.js 25-bone contract EXACTLY:
+    blender -b --python-exit-code 1 --python tools/blender_build_fp_hands.py -- [--out <folder>]
+
+Writes raw fp_hand_rig.glb (right) and fp_hand_left.glb (left) to the scratch folder. The left has no
+pictures on purpose: fpRig.js gives it the right hand's materials, and both use the same UV atlas.
+Then wire and pack each one:
+
+    node tools/wire_glb_ao.mjs <raw.glb>
+    node tools/attach_enemy_clips.mjs fp_hand_rig --pack --raw <raw.glb> --out assets/models/viewmodel/fp_hand_rig.glb
+
+This file holds the 25 bones, which have to stay exactly as fpRig.js expects them:
   rig_root, sleeve_upper, forearm_twist, cuff_linen, hand_wrist,
   thumb_01..03, index_01..03, middle_01..03, ring_01..03, pinky_01..03,
   socket_prop, prop_part_a, prop_part_b, prop_hammer, socket_fx.
-
-Uses Gemini Banana Pro 3 PBR maps baked into sheets/pbr_sources/baked/:
-  - oxblood_glove_leather (kidskin leather pores, dorsal pintucks, knuckle ridges, brass snap)
-  - holland_dust_sheet tinted ivory-linen (crisp folded linen cuff + antique brass cufflink)
-  - tailored_wool_sleeve (dark charcoal-umber herringbone twill overcoat sleeve + horn buttons)
+The glove is made in blender_fp_glove.py, the linen cuff and the coat sleeve in blender_fp_sleeve.py.
 
 Coordinate mapping: Blender (x, y, z) -> glTF (x, z, -y) via export_yup=True.
 So glTF (gx, gy, gz) == Blender (gx, -gz, gy).
 """
 
-import math
 import os
+import sys
 from pathlib import Path
-import bpy
+
 import bmesh
-from mathutils import Vector, Matrix, Quaternion
+import bpy
+from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parent.parent
-TEX_DIR = ROOT / "sheets" / "pbr_sources" / "baked"
-OUT_DIR = ROOT / "assets" / "models" / "viewmodel"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+SCRATCH = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch"))
 
 FINGERS = ["index", "middle", "ring", "pinky"]
 LENGTHS = {
@@ -39,7 +40,6 @@ LENGTHS = {
     "pinky": [0.034, 0.021, 0.020],
     "thumb": [0.040, 0.034, 0.029],
 }
-RADII = {"index": 0.0108, "middle": 0.0112, "ring": 0.0107, "pinky": 0.0094, "thumb": 0.0128}
 
 THUMB_DIR_GLTF = Vector((-0.42, 0.50, -0.76)).normalized()
 
@@ -51,78 +51,6 @@ def g2b(v):
 
 def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-
-
-def make_pbr_material(name, tex_prefix, base_tint=(1.0, 1.0, 1.0), normal_strength=1.0, rough_default=0.5, metal_default=0.0, uv_scale=(1.0, 1.0), is_metal=False):
-    mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-
-    if tex_prefix is None:
-        bsdf.inputs["Base Color"].default_value = (*base_tint, 1.0)
-        bsdf.inputs["Roughness"].default_value = rough_default
-        bsdf.inputs["Metallic"].default_value = metal_default
-        return mat
-
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (uv_scale[0], uv_scale[1], 1.0)
-    nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
-
-    alb_p = TEX_DIR / f"{tex_prefix}_albedo.jpg"
-    if alb_p.exists():
-        img = bpy.data.images.load(str(alb_p))
-        img.colorspace_settings.name = "sRGB"
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = img
-        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
-        if base_tint != (1.0, 1.0, 1.0):
-            mx = nt.nodes.new("ShaderNodeMix")
-            mx.data_type = "RGBA"
-            mx.blend_type = "MULTIPLY"
-            mx.inputs["Factor"].default_value = 1.0
-            mx.inputs["B"].default_value = (*base_tint, 1.0)
-            nt.links.new(t.outputs["Color"], mx.inputs["A"])
-            nt.links.new(mx.outputs["Result"], bsdf.inputs["Base Color"])
-        else:
-            nt.links.new(t.outputs["Color"], bsdf.inputs["Base Color"])
-    else:
-        bsdf.inputs["Base Color"].default_value = (*base_tint, 1.0)
-
-    nrm_p = TEX_DIR / f"{tex_prefix}_normal.jpg"
-    if nrm_p.exists():
-        img = bpy.data.images.load(str(nrm_p))
-        img.colorspace_settings.name = "Non-Color"
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = img
-        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
-        nm = nt.nodes.new("ShaderNodeNormalMap")
-        nm.inputs["Strength"].default_value = normal_strength
-        nt.links.new(t.outputs["Color"], nm.inputs["Color"])
-        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
-
-    orm_p = TEX_DIR / f"{tex_prefix}_orm.jpg"
-    if orm_p.exists():
-        img = bpy.data.images.load(str(orm_p))
-        img.colorspace_settings.name = "Non-Color"
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = img
-        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
-        sep = nt.nodes.new("ShaderNodeSeparateColor")
-        nt.links.new(t.outputs["Color"], sep.inputs["Color"])
-        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
-        if is_metal:
-            nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
-        else:
-            bsdf.inputs["Metallic"].default_value = 0.0
-    else:
-        bsdf.inputs["Roughness"].default_value = rough_default
-        bsdf.inputs["Metallic"].default_value = metal_default
-    return mat
 
 
 def compute_bones(side):
@@ -198,350 +126,37 @@ def make_armature(name, bone_defs, world_gltf, side, tdir_gltf):
     return arm_obj
 
 
-def add_weighted_tube(bm, w_layer, bone_idx, rings, segs=16, close_start=True, close_end=True, uv_scale=(4.0, 4.0)):
-    """
-    rings: list of (center_b: Vector, rx: float, ry: float, weights: dict[str,float], deform_fn|None)
-    Tube local axis runs along consecutive centers; right/up computed via parallel transport.
-    """
-    verts_rings = []
-    n = len(rings)
-    prev_up = Vector((0.0, 0.0, 1.0))
-    for i, entry in enumerate(rings):
-        pt, rx, ry, wdict = entry[0], entry[1], entry[2], entry[3]
-        deform_fn = entry[4] if len(entry) > 4 else None
-        if i == 0:
-            tang = (rings[1][0] - pt).normalized()
-        elif i == n - 1:
-            tang = (pt - rings[i - 1][0]).normalized()
-        else:
-            tang = (rings[i + 1][0] - rings[i - 1][0]).normalized()
-        if tang.length < 1e-6:
-            tang = Vector((0.0, 1.0, 0.0))
+def build_hand_glb(side, out_path):
+    from blender_fp_glove import build_glove
+    from blender_fp_sleeve import build_sleeve
 
-        up = prev_up - tang * prev_up.dot(tang)
-        if up.length < 1e-4:
-            fb = Vector((1.0, 0.0, 0.0)) if abs(tang.x) < 0.8 else Vector((0.0, 0.0, 1.0))
-            up = fb - tang * fb.dot(tang)
-        up.normalize()
-        right = tang.cross(up).normalized()
-        up = right.cross(tang).normalized()
-        prev_up = up
-
-        ring = []
-        t = i / max(1, n - 1)
-        for s in range(segs):
-            a = (s / segs) * math.tau
-            pos = pt + right * (math.cos(a) * rx) + up * (math.sin(a) * ry)
-            if deform_fn:
-                pos = deform_fn(pos, pt, right, up, tang, t, a)
-            v = bm.verts.new(pos)
-            # Assign normalized skin weights
-            tot = sum(wdict.values()) or 1.0
-            for bn, wt in wdict.items():
-                if wt > 1e-4:
-                    v[w_layer][bone_idx[bn]] = wt / tot
-            ring.append(v)
-        verts_rings.append(ring)
-
-    for i in range(n - 1):
-        r0, r1 = verts_rings[i], verts_rings[i + 1]
-        for s in range(segs):
-            s1 = (s + 1) % segs
-            bm.faces.new((r0[s], r0[s1], r1[s1], r1[s]))
-
-    if close_start:
-        p0, r0x, r0y, w0 = rings[0][0], rings[0][1], rings[0][2], rings[0][3]
-        t0 = (rings[1][0] - p0).normalized()
-        tip = bm.verts.new(p0 - t0 * min(r0x, r0y) * 0.45)
-        tot = sum(w0.values()) or 1.0
-        for bn, wt in w0.items():
-            if wt > 1e-4:
-                tip[w_layer][bone_idx[bn]] = wt / tot
-        for s in range(segs):
-            bm.faces.new((tip, verts_rings[0][(s + 1) % segs], verts_rings[0][s]))
-
-    if close_end:
-        p1, r1x, r1y, w1 = rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3]
-        t1 = (p1 - rings[-2][0]).normalized()
-        tip = bm.verts.new(p1 + t1 * min(r1x, r1y) * 0.45)
-        tot = sum(w1.values()) or 1.0
-        for bn, wt in w1.items():
-            if wt > 1e-4:
-                tip[w_layer][bone_idx[bn]] = wt / tot
-        for s in range(segs):
-            bm.faces.new((tip, verts_rings[-1][s], verts_rings[-1][(s + 1) % segs]))
-
-
-def finalize_weighted_part(bm, name, mat, bone_names, arm_obj, uv_scale=4.0, subsurf=0):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
-
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(obj)
-    obj.data.materials.append(mat)
-    # Create vertex groups in exact bone index order so bmesh deform layers map cleanly.
-    for bn in bone_names:
-        obj.vertex_groups.new(name=bn)
-
-    for p in mesh.polygons:
-        p.use_smooth = True
-
-    if subsurf > 0:
-        mod = obj.modifiers.new("Subsurf", "SUBSURF")
-        mod.levels = subsurf
-        mod.render_levels = subsurf
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-
-    # Box-continuous UV projection for crisp leather pores, woven linen, and herringbone wool.
-    bm2 = bmesh.new()
-    bm2.from_mesh(obj.data)
-    uv_layer = bm2.loops.layers.uv.verify()
-    for f in bm2.faces:
-        n = f.normal
-        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
-        for loop in f.loops:
-            co = loop.vert.co
-            if az >= ax and az >= ay:
-                u, v = co.x * uv_scale, co.y * uv_scale
-            elif ax >= ay:
-                u, v = co.y * uv_scale, co.z * uv_scale
-            else:
-                u, v = co.x * uv_scale, co.z * uv_scale
-            loop[uv_layer].uv = (u, v)
-    bmesh.ops.recalc_face_normals(bm2, faces=bm2.faces)
-    bm2.to_mesh(obj.data)
-    bm2.free()
-    obj.data.update()
-
-    # Bind to armature
-    obj.parent = arm_obj
-    amod = obj.modifiers.new("Armature", "ARMATURE")
-    amod.object = arm_obj
-    return obj
-
-
-def build_hand_glb(side, filename):
     clear_scene()
     bone_defs, world_gltf, tdir_gltf = compute_bones(side)
-    bone_names = [b[0] for b in bone_defs]
-    bone_idx = {n: i for i, n in enumerate(bone_names)}
-
-    arm_obj = make_armature("FpHandArmature", bone_defs, world_gltf, side, tdir_gltf)
-
-    embed = side > 0
-    mat_leather = make_pbr_material("glove_leather", "oxblood_glove_leather" if embed else None, base_tint=(1.22, 0.90, 0.82) if embed else (0.36, 0.14, 0.10), normal_strength=0.65, rough_default=0.56)
-    mat_linen = make_pbr_material("cuff_linen", "holland_dust_sheet" if embed else None, base_tint=(1.08, 1.04, 0.98) if embed else (0.68, 0.62, 0.52), normal_strength=0.55, rough_default=0.88)
-    mat_wool = make_pbr_material("coat_wool", "tailored_wool_sleeve" if embed else None, base_tint=(0.82, 0.78, 0.75) if embed else (0.14, 0.12, 0.10), normal_strength=0.55, rough_default=0.90)
-    mat_brass = make_pbr_material("hardware_brass", "patinated_dark_bronze" if embed else None, base_tint=(1.35, 1.08, 0.56) if embed else (0.76, 0.58, 0.28), normal_strength=0.45, rough_default=0.30, metal_default=0.92, is_metal=True)
-
-    # =========================================================================
-    # 1. SEAMLESS SDF OXBLOOD KID-LEATHER GLOVE (wrist -> palm -> thumb -> 5 fingers)
-    # =========================================================================
-    sdf_path = Path(os.environ.get("MANOR_SCRATCH", ROOT / ".scratch")) / "sdf_bases/fp_hand_sdf_right.obj"
-    bm_g = bmesh.new()
-    w_g = bm_g.verts.layers.deform.verify()
-
-    # Build bone segment table in glTF coords for smooth anatomical skin weighting.
-    # For each finger bone, segment goes from head to tail (distal joint / tip).
-    bone_segs = []
-    bone_segs.append(("forearm_twist", Vector((0.0, -0.018, 0.15)), Vector((0.0, 0.0, 0.045)), 0.040))
-    bone_segs.append(("hand_wrist", Vector((0.0, 0.0, 0.045)), Vector((0.0, 0.0, -0.075)), 0.048))
-    for f in FINGERS:
-        l0, l1, l2 = LENGTHS[f]
-        p1 = world_gltf[f"{f}_01"]
-        p2 = world_gltf[f"{f}_02"]
-        p3 = world_gltf[f"{f}_03"]
-        p4 = p3 + Vector((0.0, 0.0, -l2))
-        # Use local X/Y mirrored by side so segments match mirrored vertices directly
-        bone_segs.append((f"{f}_01", p1, p2, 0.014))
-        bone_segs.append((f"{f}_02", p2, p3, 0.012))
-        bone_segs.append((f"{f}_03", p3, p4, 0.012))
-    tp1 = world_gltf["thumb_01"]
-    tp2 = world_gltf["thumb_02"]
-    tp3 = world_gltf["thumb_03"]
-    tp4 = tp3 + tdir_gltf * LENGTHS["thumb"][2]
-    bone_segs.append(("thumb_01", tp1, tp2, 0.017))
-    bone_segs.append(("thumb_02", tp2, tp3, 0.015))
-    bone_segs.append(("thumb_03", tp3, tp4, 0.014))
-
-    def seg_dist(p, a, b):
-        ab = b - a
-        l2 = ab.length_squared
-        t = 0.0 if l2 < 1e-10 else max(0.0, min(1.0, (p - a).dot(ab) / l2))
-        return (p - (a + ab * t)).length, t
-
-    def weigh_sdf_vert(gp):
-        sx = gp.x * side
-        # Crop forearm slightly inside coat sleeve so glove ends cleanly at cuff
-        if gp.z > 0.068:
-            return {"forearm_twist": 1.0}
-        if gp.z > 0.025:
-            tw = max(0.0, min(1.0, (gp.z - 0.025) / 0.043))
-            return {"forearm_twist": tw * 0.72, "hand_wrist": 1.0 - tw * 0.72}
-        # Evaluate closest finger/thumb segments vs palm wrist
-        scored = []
-        for bname, a, b, rad in bone_segs:
-            if bname == "forearm_twist":
-                continue
-            d, _t = seg_dist(gp, a, b)
-            # Soft radial falloff; palm bone gets generous radius on metacarpal region
-            bias = 1.0
-            if bname == "hand_wrist":
-                bias = 0.85 if gp.z > -0.082 else 1.25
-            elif bname.startswith("thumb_"):
-                bias = 0.88 if (sx < -0.004 and gp.y > 0.012 and gp.z < -0.012) else 1.35
-            elif gp.z > -0.082:
-                bias = 1.45
-            else:
-                # Keep neighboring fingers isolated by lateral Y distance
-                bias = 1.0
-            eff = max(1e-4, d * bias / rad)
-            w = math.exp(-eff * eff * 3.1)
-            if w > 0.015:
-                scored.append((bname, w))
-        if not scored:
-            return {"hand_wrist": 1.0}
-        scored.sort(key=lambda x: -x[1])
-        top = scored[:3]
-        tot = sum(w for _, w in top) or 1.0
-        return {bn: w / tot for bn, w in top}
-
-    raw_verts = []
-    raw_faces = []
-    for line in sdf_path.read_text().splitlines():
-        if line.startswith("v "):
-            _, xs, ys, zs = line.split()
-            gx, gy, gz = float(xs), float(ys), float(zs)
-            # Trim excess forearm tucked deep inside the wool sleeve
-            if gz > 0.145:
-                gx *= 0.88; gy *= 0.88
-            # Add 3 delicate dorsal stitched pintucks on the back of the oxblood dress glove
-            if gx > 0.008 and -0.075 < gz < -0.008:
-                rib = 0.0
-                for ry0 in (-0.018, 0.002, 0.022):
-                    rib = max(rib, math.exp(-(((gy - ry0) / 0.0026) ** 2)))
-                gx += 0.0014 * rib
-            gp = Vector((side * gx, gy, gz))
-            raw_verts.append((gp, g2b(gp)))
-        elif line.startswith("f "):
-            parts = line.split()[1:]
-            idx = [int(p.split("/")[0]) - 1 for p in parts]
-            if len(idx) == 3:
-                raw_faces.append(idx)
-
-    bm_verts = []
-    for gp, bp in raw_verts:
-        v = bm_g.verts.new(bp)
-        wd = weigh_sdf_vert(gp)
-        tot = sum(wd.values()) or 1.0
-        for bn, wt in wd.items():
-            if wt > 1e-4:
-                v[w_g][bone_idx[bn]] = wt / tot
-        bm_verts.append(v)
-
-    for a, b, c in raw_faces:
-        try:
-            if side < 0:
-                bm_g.faces.new((bm_verts[a], bm_verts[c], bm_verts[b]))
-            else:
-                bm_g.faces.new((bm_verts[a], bm_verts[b], bm_verts[c]))
-        except ValueError:
-            pass
-
-    # Delete deep hidden forearm verts above gz > 0.12 to save triangles cleanly inside the wool sleeve
-    drop = [v for v in bm_g.verts if (-v.co.y) > 0.115]
-    if drop:
-        bmesh.ops.delete(bm_g, geom=drop, context="VERTS")
-
-    glove_obj = finalize_weighted_part(bm_g, "GloveLeather", mat_leather, bone_names, arm_obj, uv_scale=6.5, subsurf=0)
-    # Decimate smoothly to ~10.8K tris preserving bone weights & silhouette (keeps hand <= 14.5K total).
-    mod_dec = glove_obj.modifiers.new("Decimate", "DECIMATE")
-    mod_dec.ratio = 0.56
-    bpy.context.view_layer.objects.active = glove_obj
-    bpy.ops.object.modifier_apply(modifier=mod_dec.name)
-    # Re-ensure smooth shading & outward normals after decimation
-    for p in glove_obj.data.polygons:
-        p.use_smooth = True
-    glove_obj.data.update()
-
-    # =========================================================================
-    # 2. CRISP IVORY LINEN SHIRT CUFF
-    # =========================================================================
-    bm_c = bmesh.new()
-    w_c = bm_c.verts.layers.deform.verify()
-    c_rings = [
-        (g2b((0.0, -0.004, 0.032)), 0.030, 0.038, {"cuff_linen": 0.75, "hand_wrist": 0.25}),
-        (g2b((0.0, -0.006, 0.058)), 0.033, 0.041, {"cuff_linen": 1.0}),
-        (g2b((0.0, -0.008, 0.088)), 0.034, 0.042, {"cuff_linen": 0.75, "forearm_twist": 0.25}),
-    ]
-    add_weighted_tube(bm_c, w_c, bone_idx, c_rings, segs=16, close_start=True, close_end=True)
-    finalize_weighted_part(bm_c, "LinenCuff", mat_linen, bone_names, arm_obj, uv_scale=5.5, subsurf=0)
-
-    # =========================================================================
-    # 3. TAILORED HERRINGBONE WOOL OVERCOAT SLEEVE
-    # =========================================================================
-    bm_s = bmesh.new()
-    w_s = bm_s.verts.layers.deform.verify()
-    s_stations = [
-        (0.068, -0.007, 0.041, 0.050, {"forearm_twist": 1.0}),
-        (0.095, -0.011, 0.044, 0.052, {"forearm_twist": 1.0}),
-        (0.145, -0.018, 0.047, 0.054, {"forearm_twist": 0.75, "sleeve_upper": 0.25}),
-        (0.205, -0.025, 0.051, 0.057, {"forearm_twist": 0.30, "sleeve_upper": 0.70}),
-        (0.265, -0.031, 0.056, 0.062, {"sleeve_upper": 1.0}),
-        (0.320, -0.037, 0.060, 0.066, {"sleeve_upper": 1.0}),
-    ]
-    def sleeve_fold(pos, center, right, up, tang, t, a):
-        # Gentle tailored cloth drape wrinkles near cuff & elbow
-        w = 0.0022 * math.sin(a * 5.0 + t * 8.0) + 0.0014 * math.cos(t * 22.0 + a * 2.0)
-        return pos + right * (math.cos(a) * w) + up * (math.sin(a) * w)
-    s_rings = [(g2b((0.0, gy, gz)), rx, ry, wd, sleeve_fold) for (gz, gy, rx, ry, wd) in s_stations]
-    add_weighted_tube(bm_s, w_s, bone_idx, s_rings, segs=18, close_start=True, close_end=True)
-    finalize_weighted_part(bm_s, "WoolSleeve", mat_wool, bone_names, arm_obj, uv_scale=4.2, subsurf=0)
-
-    # =========================================================================
-    # 4. TINY BRASS GLOVE SNAP, CUFFLINK & SLEEVE BUTTONS
-    # =========================================================================
-    bm_b = bmesh.new()
-    w_b = bm_b.verts.layers.deform.verify()
-    def add_stud(gltf_pos, radius, thick, bname):
-        p = g2b(gltf_pos)
-        r = [
-            (p - Vector((side * thick * 0.5, 0, 0)), radius, radius, {bname: 1.0}),
-            (p + Vector((side * thick * 0.5, 0, 0)), radius * 0.85, radius * 0.85, {bname: 1.0}),
-        ]
-        add_weighted_tube(bm_b, w_b, bone_idx, r, segs=8, close_start=True, close_end=True)
-    add_stud((side * -0.025, 0.002, 0.026), 0.0042, 0.004, "hand_wrist")   # palm snap button
-    add_stud((side * 0.032, -0.018, 0.048), 0.0050, 0.004, "cuff_linen")   # brass cufflink
-    add_stud((side * 0.043, -0.024, 0.095), 0.0058, 0.004, "forearm_twist")
-    add_stud((side * 0.045, -0.026, 0.118), 0.0058, 0.004, "forearm_twist")
-    finalize_weighted_part(bm_b, "BrassButtons", mat_brass, bone_names, arm_obj, uv_scale=8.0, subsurf=0)
-
-    # Export GLB (no Draco, MikkTSpace tangents, JPEG 74)
-    bpy.ops.object.select_all(action="SELECT")
-    out_path = OUT_DIR / filename
+    names = [b[0] for b in bone_defs]
+    arm = make_armature("FpHandArmature", bone_defs, world_gltf, side, tdir_gltf)
+    parts = build_glove(side, arm, names) + build_sleeve(side, arm, names)
+    for o in parts:  # a face with five corners or more makes the exporter leave out the tangents of the whole mesh
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+        bm.to_mesh(o.data)
+        bm.free()
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in [arm] + parts:
+        o.select_set(True)
     bpy.ops.export_scene.gltf(
-        filepath=str(out_path),
-        export_format="GLB",
-        use_selection=True,
-        export_yup=True,
-        export_apply=True,
-        export_texcoords=True,
-        export_normals=True,
-        export_tangents=True,
-        export_skins=True,
-        export_all_influences=False,
-        export_materials="EXPORT",
-        export_image_format="JPEG",
-        export_image_quality=70,
-        export_draco_mesh_compression_enable=False,
+        filepath=str(out_path), export_format="GLB", use_selection=True, export_yup=True, export_apply=False,
+        export_tangents=True, export_skins=True, export_all_influences=False, export_materials="EXPORT",
+        export_image_format="JPEG" if side > 0 else "NONE", export_image_quality=82,
     )
-    print(f"[EXPORT] {out_path.name}: {out_path.stat().st_size / 1024:.1f} KB")
+    tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
+    print(f"[hands] {out_path.name}: {tris} triangles, {out_path.stat().st_size / 1024:.0f} KB raw")
 
 
 if __name__ == "__main__":
-    build_hand_glb(1.0, "fp_hand_rig.glb")
-    build_hand_glb(-1.0, "fp_hand_left.glb")
-    print("[DONE] Both sculpted FP gloved hands exported cleanly.")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else SCRATCH / "raw_hands"
+    out.mkdir(parents=True, exist_ok=True)
+    build_hand_glb(1.0, out / "fp_hand_rig.glb")
+    build_hand_glb(-1.0, out / "fp_hand_left.glb")

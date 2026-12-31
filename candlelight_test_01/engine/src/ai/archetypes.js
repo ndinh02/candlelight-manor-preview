@@ -19,7 +19,7 @@ export const ARCHETYPES = {
   vesper_stalker: {
     name: 'Vesper stalker', clips: 'vesper', sounds: 'enemy-vesper',
     hp: 85, stagger: 55, radius: 0.24, height: 1.90, eye: 1.45,
-    patrol: 0.95, chase: 2.45,
+    patrol: 0.95, chase: 2.45, stepFor: 0.53, stepForChase: 0.75,
     sight: 4, fov: 90, sightGain: 1.0, hearing: 1.85,
     attack: { range: 2.0, windup: 0.48, active: 0.14, recovery: 0.80, damage: 28, lunge: 4.2, lungeFor: 0.45 },
     blind: 3.2, blindDamage: 1.8, enragedBy: 20, // a noise of that radius ends the blindness in a lunge
@@ -48,13 +48,13 @@ export const ARCHETYPES = {
 export const ZONES = { head: [1.0, 1.0], torso: [1.0, 1.0], arm: [0.85, 1.25], leg: [0.80, 1.85] };
 
 /**
- * Who starts where. `full`: only in the whole house. `after`: a world event that has to have happened first.
+ * Who starts where. `after`: a world event that has to have happened first.
  * `route` is walked in order (points in rooms that cannot be reached are passed over);
  * `retreat` is where they go when the player is out of reach in the safe room. */
 export const HOUSEHOLD = [
   { id: 'cloister-servant', arch: 'wax_servant', room: 'zone_d', route: [[-5.75, -2.75], [-5.6, -6.2], [-5.55, -10.3], [-5.7, -7.2]], retreat: [-4.68, -11.08] },
   { id: 'atelier-servant', arch: 'wax_servant', room: 'zone_f', route: [[-10.6, -9.7], [-8.4, -10.7], [-10.9, -7.6]], retreat: [-8.3, -10.8] },
-  { id: 'glasshouse-stalker', arch: 'vesper_stalker', full: true, room: 'zone_h', route: [[-8.2, -17.6], [-12.3, -14.4], [-8.4, -13.6], [-4.9, -16.4], [-3.2, -13.2]], retreat: [-8.2, -17.6] },
+  { id: 'glasshouse-stalker', arch: 'vesper_stalker', room: 'zone_h', route: [[-8.2, -17.6], [-12.3, -14.4], [-8.4, -13.6], [-4.9, -16.4], [-3.2, -13.2]], retreat: [-8.2, -17.6] },
   // The clock has struck: the majordomo comes to see who is up. His round goes wide of the steward's door.
-  { id: 'warden', arch: 'wing_warden', full: true, after: 'EVT_WINCH_TOLL', room: 'zone_a', route: [[0.2, -9.9], [-2.6, -9.2], [-5.6, -10.6], [-5.2, -13.0], [-3.4, -13.4], [2.2, -13.1], [0.0, -10.0], [2.6, -3.4], [6.4, -6.0]], retreat: [0.2, -9.9] },
+  { id: 'warden', arch: 'wing_warden', after: 'EVT_WINCH_TOLL', room: 'zone_a', route: [[0.2, -9.9], [-2.6, -9.2], [-5.6, -10.6], [-5.2, -13.0], [-3.4, -13.4], [2.2, -13.1], [0.0, -10.0], [2.6, -3.4], [6.4, -6.0]], retreat: [0.2, -9.9] },
 ];

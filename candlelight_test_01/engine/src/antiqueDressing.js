@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { projectBoxUV } from './wing2Builder.js';
 
 /**
  * Reusable sculpted 18th/19th-century European palazzo antique prop builders.
@@ -9,6 +10,7 @@ import * as THREE from 'three';
 
 function box(parent, w, h, d, [x, y, z], mat, ry = 0, rx = 0, rz = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  projectBoxUV(m.geometry, w, h, d, 1); // in metres: one whole picture per face squashed the carving on thin strips
   m.position.set(x, y, z);
   if (rx || ry || rz) m.rotation.set(rx, ry, rz);
   parent.add(m);
@@ -33,10 +35,10 @@ function tube(parent, pts, r, mat, seg = 14, sides = 8) {
 export function buildConsoleTable(m, { w = 1.24, d = 0.44, h = 0.82 } = {}) {
   const g = new THREE.Group();
   // Molded marble/limestone slab top
-  box(g, w, 0.036, d, [0, h - 0.018, 0], m.carvedLimestone);
-  box(g, w + 0.025, 0.018, d + 0.025, [0, h - 0.044, 0], m.carvedLimestone);
+  box(g, w, 0.036, d, [0, h - 0.018, 0], m.carvedStone);
+  box(g, w + 0.025, 0.018, d + 0.025, [0, h - 0.044, 0], m.carvedStone);
   // Carved walnut apron with central brass escutcheon
-  box(g, w - 0.08, 0.095, d - 0.08, [0, h - 0.098, 0], m.walnutBoiserie);
+  box(g, w - 0.08, 0.095, d - 0.08, [0, h - 0.098, 0], m.agedOak);
   const esc = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), m.ormoluGold);
   esc.scale.set(1.8, 0.85, 0.45);
   esc.position.set(0, h - 0.098, (d - 0.08) * 0.5 + 0.008);
@@ -71,7 +73,7 @@ export function buildMantelClock(m) {
     g.add(foot);
   }
   box(g, 0.27, 0.03, 0.15, [0, 0.034, 0], m.darkWood);
-  box(g, 0.23, 0.27, 0.125, [0, 0.184, 0], m.walnutBoiserie);
+  box(g, 0.23, 0.27, 0.125, [0, 0.184, 0], m.agedOak);
   // Domed bell roof
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m.darkWood);
   dome.scale.set(1.05, 0.65, 0.62);
@@ -253,7 +255,7 @@ export function buildHighBackChair(m, upholsteryMat = null) {
       tube(g, [[sx, 0.44, sz], [sx * 1.06, 0.28, sz * 1.06], [sx * 0.96, 0.12, sz * 0.98], [sx, 0, sz]], 0.020, m.darkWood, 8, 6);
     }
   }
-  box(g, 0.46, 0.055, 0.45, [0, 0.445, 0], m.walnutBoiserie);
+  box(g, 0.46, 0.055, 0.45, [0, 0.445, 0], m.agedOak);
   const seat = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8), cloth);
   seat.scale.set(1.0, 0.24, 0.98);
   seat.position.set(0, 0.485, 0.01);
@@ -275,10 +277,10 @@ export function buildHighBackChair(m, upholsteryMat = null) {
 export function buildLongcaseClock(m) {
   const g = new THREE.Group();
   box(g, 0.50, 0.10, 0.34, [0, 0.05, 0], m.darkWood);
-  box(g, 0.46, 0.56, 0.30, [0, 0.38, 0], m.walnutBoiserie);
+  box(g, 0.46, 0.56, 0.30, [0, 0.38, 0], m.agedOak);
   box(g, 0.48, 0.04, 0.32, [0, 0.68, 0], m.darkWood);
   // Waist trunk with recessed glass window showing brass pendulum
-  box(g, 0.36, 0.96, 0.26, [0, 1.18, 0], m.walnutBoiserie);
+  box(g, 0.36, 0.96, 0.26, [0, 1.18, 0], m.agedOak);
   box(g, 0.20, 0.62, 0.018, [0, 1.18, 0.128], m.darkVoid);
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.48, 6), m.antiqueBrass);
   rod.position.set(0, 1.22, 0.132);
@@ -288,7 +290,7 @@ export function buildLongcaseClock(m) {
   bob.position.set(0.012, 0.98, 0.134);
   g.add(bob);
   // Clock hood + dial + broken-arch pediment
-  box(g, 0.46, 0.46, 0.32, [0, 1.89, 0], m.walnutBoiserie);
+  box(g, 0.46, 0.46, 0.32, [0, 1.89, 0], m.agedOak);
   box(g, 0.50, 0.04, 0.35, [0, 1.66, 0], m.darkWood);
   for (const sx of [-0.20, 0.20]) {
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.022, 0.44, 10), m.darkWood);
@@ -391,7 +393,7 @@ export function buildTerracottaPot(m, rTop = 0.18, h = 0.34) {
   lathe(g, [
     [rTop * 0.58, 0], [rTop * 0.62, h * 0.08], [rTop * 0.86, h * 0.45],
     [rTop * 0.96, h * 0.84], [rTop * 1.06, h * 0.92], [rTop * 1.06, h], [rTop * 0.88, h], [rTop * 0.84, h * 0.88],
-  ], [0, 0, 0], m.terracotta, 14);
+  ], [0, 0, 0], m.terracotta, 28);
   return g;
 }
 
@@ -404,7 +406,7 @@ export function buildCassoneChest(m) {
     foot.position.set(sx, 0.026, sz);
     g.add(foot);
   }
-  box(g, 1.08, 0.48, 0.48, [0, 0.28, 0], m.walnutBoiserie);
+  box(g, 1.08, 0.48, 0.48, [0, 0.28, 0], m.agedOak);
   box(g, 1.14, 0.06, 0.54, [0, 0.54, 0], m.darkWood);
   // Front recessed panel moldings & brass lockplate
   for (const sx of [-0.27, 0.27]) {

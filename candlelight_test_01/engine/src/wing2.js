@@ -16,7 +16,6 @@ const TEXT = {
   boltedFar: 'Bolted, from the other side.',
   unbolted: 'The bolt slides back. The way through stays open now.',
   rotunda: 'Iron, and locked. The keyhole is cut for a plain, heavy key.',
-  rotundaKey: 'The key turns. The door does not: something heavy is leaning on the other side.',
   masonKey: 'The iron key turns twice. The lock was oiled not long ago.',
   barred: 'Shut fast. Something lies across them on the other side.',
   unbarred: 'The bar comes up out of its cradles.',
@@ -26,18 +25,18 @@ const TEXT = {
 const DOOR_NAMES = { portal_ad: 'West door', portal_de: 'Steward\'s door', portal_df: 'Atelier door', portal_ef: 'Bolted door', portal_dg: 'Iron-bound door', portal_fh: 'Garden door', portal_ag: 'Tall doors', portal_gh: 'Glazed doors', portal_gi: 'Bronze door', portal_bi: 'Bookcase' };
 
 /** The hinged doors, built before the collision map so that physics can know about them. */
-export function buildDoors(spec, materials, wing3 = null) { // `wing3`: its own four doors, already built
+export function buildDoors(spec, materials, wing3) { // `wing3`: its own four doors, already built
   const doors = new Map();
   for (const p of spec.portals) {
-    if (wing3?.has(p.id)) { doors.set(p.id, wing3.get(p.id)); continue; }
-    if (!DOOR_NAMES[p.id] || (p.rooms[1] > 'zone_f' && !wing3 && p.id !== 'portal_dg')) continue;
+    if (wing3.has(p.id)) { doors.set(p.id, wing3.get(p.id)); continue; }
+    if (!DOOR_NAMES[p.id]) continue;
     doors.set(p.id, buildOakDoor(materials, p, { iron: p.id === 'portal_dg', bolt: ['portal_ef', 'portal_fh'].includes(p.id) ? 1 : 0 }));
   }
   return doors;
 }
 
-export function createWing2({ rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere, full = false }) {
-  const wing3 = { relicLine: () => '', bookcaseLine: () => '' }; // main.js fills these in when there is a Wing 3
+export function createWing2({ rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics }) {
+  const wing3 = { relicLine: () => '', bookcaseLine: () => '' }; // main.js fills these in once Wing 3 is made
   const mine = progress.wing2;
   const say = puzzle.say;
   const at = (id, y = 1.1) => { const p = portals.portals.get(id); const mid = (p.lo + p.hi) / 2; return p.axis === 'x' ? [p.wall, y, mid] : [mid, y, p.wall]; };
@@ -82,8 +81,8 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
     if (on === unlocked) return;
     unlocked = on;
     if (on) for (const id of doors.keys()) {
-      const { state, rooms: [, beyond] } = portals.portals.get(id);
-      if (state === 'open' || state === 'closed' || (!full && beyond > 'zone_f')) continue; // the demo has no Wing 3 behind its doors
+      const { state } = portals.portals.get(id);
+      if (state === 'open' || state === 'closed') continue;
       picked.set(id, state);
       setDoor(id, 'closed', { looking: true });
     } else for (const [id, state] of [...picked]) { byHand.delete(id); setDoor(id, state, { looking: true }); picked.delete(id); }
@@ -123,7 +122,9 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
   puzzle.addRules(ITEM.masonKey, {
     portal_dg() {
       sound.play('key-turn', { pos: at('portal_dg') });
-      if (!full) say(TEXT.rotundaKey, 5000); else { say(TEXT.masonKey); setDoor('portal_dg', 'closed'); open('portal_dg'); }
+      say(TEXT.masonKey);
+      setDoor('portal_dg', 'closed');
+      open('portal_dg');
       return true;
     },
   });
@@ -149,7 +150,6 @@ export function createWing2({ rooms, doors, portals, progress, puzzle, interact,
       puzzle.save();
       sound.play('drawer-open', { pos: [-6.95, 1.35, -6.4] });
       puzzle.tween(0.9, (t) => d.setCabinet(t * t * (3 - 2 * t)), () => interact.removeTarget(d.cabinetDoors));
-      if (!revolverHere) say('Bare shelves, and a clean outline in the dust where heavy steel once rested.');
       return true;
     },
   };

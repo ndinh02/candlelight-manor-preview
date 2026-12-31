@@ -8,7 +8,7 @@ import {
 } from './weapons.js';
 import { buildWeaponModel, buildMuzzleFlash, buildReloadRound } from './weaponModels.js';
 import { createCombatVfx } from './combatVfx.js';
-import { SHUTTER_OPEN, BULLSEYE_GRIP } from './items.js';
+import { SHUTTER_OPEN } from './items.js';
 
 /**
  * Hands, guns, the lantern's hood and the shove: runs the rules in weapons.js and shows what they say.
@@ -21,17 +21,27 @@ const HOOD_TIME = 0.33;
 const LIGHT_SEEN = { candle: 0.85, lantern: 1.0, flashlight: 0.60 };
 const HOODED = 0.08;
 
-/** Where the palm sits on each thing, in that thing's own space, its clips, and where the elbow lies in camera space. */
+/**
+ * Where the palm sits on each thing, in that thing's own space, its clips, and where the elbow lies in camera space.
+ * Places and finger poses come from tools/solve_grip.mjs; the elbow keeps the wrist close to straight.
+ */
 const GRIPS = {
-  candle: { clips: 'fp_candle', pos: [0.082, 0.030, 0.022], rot: [22, 14, -10], arm: [0.42, -0.62, 0.66] },
-  lantern: { clips: 'fp_lantern', pos: [0, 0.284, 0], rot: [0, 0, 90], arm: [0.42, -0.76, 0.50] },
-  flashlight: { clips: 'fp_bullseye', pos: BULLSEYE_GRIP.toArray(), rot: [0, -90, 0], arm: [0.30, -0.52, 0.80] },
-  gun: { clips: 'fp_revolver', pos: [0, 0, 0], rot: [0, 0, 0], arm: [0.30, -0.58, 0.76] },
+  candle: { clips: 'fp_candle', pos: [0.0879, 0.0084, 0.0616], rot: [-13, 20, -14], arm: [0.44, -0.34, 0.83] },
+  lantern: { clips: 'fp_lantern', pos: [0, 0.3172, 0.0111], rot: [42, 0, 90], arm: [0.33, -0.62, 0.71] },
+  flashlight: { clips: 'fp_bullseye', pos: [-0.1360, 0.0996, 0.0054], rot: [26, -90, 0], arm: [0.30, -0.35, 0.89] },
+  revolver_webley: { pos: [0.0050, -0.0120, 0.0280], rot: [-4, 0, 0], arm: [0.28, -0.30, 0.91] },
+  coach_gun: { pos: [0.0040, -0.0040, 0.0288], rot: [-12, 0, 0], arm: [0.28, -0.34, 0.90] },
+  percussion_pistol: { pos: [0.0020, -0.0220, 0.0176], rot: [-4, 0, 0], arm: [0.28, -0.30, 0.91] },
 };
+/** The left hand under the coach gun's fore-end (solved as a right hand on the mirrored gun). */
+const FOREND = { pos: [0.0034, 0.0190, -0.2006], rot: [0, 18, -78], arm: [-0.38, -0.42, 0.82] };
 const gripMatrix = (g) => new THREE.Matrix4().compose(
   new THREE.Vector3(...g.pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rot[0] * D, g.rot[1] * D, g.rot[2] * D, 'YXZ')), new THREE.Vector3(1, 1, 1),
 );
-for (const g of Object.values(GRIPS)) { g.m = gripMatrix(g); g.inv = g.m.clone().invert(); g.arm = new THREE.Vector3(...g.arm).normalize(); }
+for (const g of [...Object.values(GRIPS), FOREND]) { g.m = gripMatrix(g); g.inv = g.m.clone().invert(); g.arm = new THREE.Vector3(...g.arm).normalize(); }
+
+const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
+FOREND.m.premultiply(FLIP).multiply(FLIP);
 
 /** Gun rest poses in camera space: metres and degrees. */
 const HIP = { pos: [0.135, -0.165, -0.40], rot: [1.5, 5, -3] };
@@ -327,7 +337,7 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
   const _pos = new THREE.Vector3(), _rot = new THREE.Quaternion(), _e = new THREE.Euler();
   /** Puts the glove on a held object that is already where it should rest, then lets the clip move both. */
   function carry(kind, object) {
-    const g = GRIPS[kind] ?? GRIPS.gun;
+    const g = GRIPS[kind];
     tool.compose(object.position, object.quaternion, one);
     rig.setSocketWorld(rig.right, wrist.multiplyMatrices(tool, g.m), elbow.copy(g.arm).applyQuaternion(camera.quaternion));
     rig.socketWorld(rig.right, wrist).multiply(g.inv).decompose(object.position, object.quaternion, scale);
@@ -369,33 +379,14 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
 
   const palmQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0))).premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.25, 0.1, 0.15)));
-  const SUPPORT_CONTACTS = {
-    coach_gun: {
-      point: new THREE.Vector3(0.0, -0.022, -0.225),
-      normal: new THREE.Vector3(0.0, -1.0, 0.0),
-      orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.18, 0.12, -1.35, 'YXZ')),
-      pole: new THREE.Vector3(-0.72, -0.62, 0.32),
-      anchor: new THREE.Vector3(-0.085, -0.085, -0.23), // puts sleeve_upper ~0.24 m from forend (inside 0.302 m reach)
-    },
-    revolver_webley: {
-      point: new THREE.Vector3(-0.012, -0.048, 0.022),
-      normal: new THREE.Vector3(-0.20, -0.98, 0.0),
-      orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.32, 0.25, -1.48, 'YXZ')),
-      pole: new THREE.Vector3(-0.68, -0.65, 0.35),
-      anchor: new THREE.Vector3(-0.085, -0.10, 0.01),
-    },
-  };
   const leftRest = new THREE.Matrix4(), leftWorld = new THREE.Matrix4();
   function poseLeft() {
     const g = gun();
     const feeding = g?.phase === 'round';
     const coachSupport = held === 'coach_gun' && !!g && !shove.isBusy() && !feeding && g.phase === 'idle';
-    const revAds = held === 'revolver_webley' && !!g && !shove.isBusy() && !feeding && g.phase === 'idle' && ads > 0.15;
-    const supporting = coachSupport || revAds;
-    const show = shove.isBusy() || feeding || supporting;
+    const show = shove.isBusy() || feeding || coachSupport; // revolver and pistol are fired with one hand, as they were
     rig.left.root.visible = show;
     reloadRound.visible = feeding;
-    rig.restoreContacts?.(rig.left);
     if (!show) return;
     if (shove.isBusy()) {
       // Fingers up, palm to the front, leaning in a little.
@@ -415,16 +406,8 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       leftWorld.setPosition(_p.add(_f));
       rig.setSocketWorld(rig.left, leftWorld, elbow.set(-0.60, -0.58, 0.54).normalize().applyQuaternion(camera.quaternion));
     } else {
-      // Two-handed support grip locked to weapon forend/grip via threejs-skills/contact two-bone arm IK.
-      const cfg = SUPPORT_CONTACTS[held];
-      const wRoot = gunModel().root;
-      wRoot.updateMatrixWorld(true);
-      rig.left.play('fp_bullseye_idle', { fade: 0.14 });
-      rig.left.root.position.copy(cfg.anchor).applyQuaternion(camera.quaternion).add(wRoot.position);
-      rig.left.root.quaternion.copy(camera.quaternion);
-      rig.left.root.scale.set(1, 1, 1);
-      const weight = coachSupport ? 1.0 : Math.min(1, (ads - 0.15) / 0.85);
-      rig.applyContact?.(rig.left, `${held}_support`, wRoot, cfg, weight);
+      rig.left.play('fp_forend_hold', { fade: 0.14 });
+      rig.setSocketWorld(rig.left, leftWorld.multiplyMatrices(gunModel().root.matrixWorld, FOREND.m), elbow.copy(FOREND.arm).applyQuaternion(camera.quaternion));
     }
     rig.left.root.updateMatrixWorld(true);
   }
@@ -548,8 +531,6 @@ export function createCombat({ hud, camera, scene, viewmodelScene, physics, mate
       recoil: { pitch: recoil.pitch, climb: recoil.climb, kick: recoil.kick }, muzzle: sharedUniforms.uMuzzleCol.value.toArray(),
       clip: rig.right.playing(), leftClip: rig.left.root.visible ? rig.left.playing() : null, light: lamp === 'flashlight' ? hoodEase() : null,
       reloadRoundVisible: reloadRound.visible, hitConfirm: time < hitConfirmUntil, wSpring: Array.from(wSpring.pos),
-      contact: rig.contactMetrics?.() ?? null,
     }),
-    contactMetrics: () => rig.contactMetrics?.() ?? { right: null, left: null },
   };
 }

@@ -137,16 +137,16 @@ export function buildDoor(m, x = DOOR.x) {
   const frameD = 0.17;
   for (const sx of [-1, 1]) addBox(g, 0.15, leafH + 0.22, frameD, [sx * (leafW / 2 + 0.075), (leafH + 0.22) / 2, -frameD / 2], m.darkWood);
   addBox(g, leafW + 0.30, 0.20, frameD + 0.02, [0, leafH + 0.12, -(frameD + 0.02) / 2], m.darkWood);
-  addBox(g, leafW + 0.44, 0.07, frameD + 0.08, [0, leafH + 0.265, -(frameD + 0.08) / 2], m.walnutBoiserie);
-  addBox(g, leafW + 0.30, 0.03, 0.22, [0, 0.015, -0.11], m.walnutBoiserie);
+  addBox(g, leafW + 0.44, 0.07, frameD + 0.08, [0, leafH + 0.265, -(frameD + 0.08) / 2], m.darkWood);
+  addBox(g, leafW + 0.30, 0.03, 0.22, [0, 0.015, -0.11], m.darkWood);
   // Inner reveal strip (a thin darker stop the leaf closes against).
   addBox(g, leafW + 0.02, 0.03, 0.05, [0, leafH + 0.005, -0.05], m.darkVoid);
 
   // The light behind the door, revealed when it opens. A plain emissive plane just proud of the wall.
-  // Warm at the edges, nearly white in the middle and a little brighter toward the top, like a doorway onto daylight.
+  // Blue-grey at the edges, warm low down and pale above, like a doorway onto the first of a morning.
   const glowMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
-    uniforms: { uDawn: { value: 0 } }, // 1: the first grey of a morning, for the ending of the whole house
+    uniforms: {},
     vertexShader: /* glsl */ `
       out vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -154,13 +154,12 @@ export function buildDoor(m, x = DOOR.x) {
     fragmentShader: /* glsl */ `
       precision highp float;
       in vec2 vUv;
-      uniform float uDawn;
       out vec4 fragColor;
       void main() {
         vec2 c = (vUv - vec2(0.5, 0.58)) * vec2(1.7, 1.0);
         float d = clamp(length(c) * 1.5, 0.0, 1.0);
-        vec3 edge = mix(vec3(3.4, 2.1, 0.95), vec3(1.05, 1.35, 1.9), uDawn);
-        vec3 core = mix(vec3(5.0, 4.4, 3.4), mix(vec3(4.6, 3.5, 2.6), vec3(2.6, 3.2, 4.2), smoothstep(0.1, 0.6, vUv.y)), uDawn);
+        vec3 edge = vec3(1.05, 1.35, 1.9);
+        vec3 core = mix(vec3(4.6, 3.5, 2.6), vec3(2.6, 3.2, 4.2), smoothstep(0.1, 0.6, vUv.y));
         fragColor = vec4(mix(core, edge, smoothstep(0.1, 1.0, d)), 1.0);
       }
     `,
@@ -182,12 +181,12 @@ export function buildDoor(m, x = DOOR.x) {
   pivot.add(swing);
   const leaf = tagged('DoorLeaf');
   swing.add(leaf);
-  addBox(leaf, leafW, leafH, leafT, [0, leafH / 2, 0], m.walnutBoiserie, null, [0.3, 0.3]);
+  addBox(leaf, leafW, leafH, leafT, [0, leafH / 2, 0], m.agedOak, null, [0.3, 0.3]);
   // Raised panels, two columns by three rows. Their face is toward -z.
   for (const sx of [-1, 1]) {
     for (const [py, ph] of [[0.46, 0.60], [1.20, 0.74], [1.86, 0.52]]) {
       addBox(leaf, 0.34, ph, 0.022, [sx * 0.235, py, -leafT / 2 - 0.007], m.darkWood, null, [0.3, 0.3]);
-      addBox(leaf, 0.27, ph - 0.07, 0.012, [sx * 0.235, py, -leafT / 2 - 0.0165], m.walnutBoiserie, null, [0.3, 0.3]);
+      addBox(leaf, 0.27, ph - 0.07, 0.012, [sx * 0.235, py, -leafT / 2 - 0.0165], m.agedOak, null, [0.3, 0.3]);
     }
   }
   // Brass studs down both stiles.
@@ -219,9 +218,9 @@ export function buildDoor(m, x = DOOR.x) {
   swing.add(knocker);
 
   const ease = (t) => t * t * (3 - 2 * t);
-  // The whole house has three brass seals across this door: pins from the leaf into the jamb, each under a hare's-head boss.
+  // Three brass seals across this door: pins from the leaf into the jamb, each under a hare's-head boss.
   const seals = new THREE.Group(), pins = [];
-  seals.name = 'DoorSeals'; seals.visible = false;
+  seals.name = 'DoorSeals';
   for (const y of [0.62, 1.40, 1.66]) {
     addBox(seals, 0.13, 0.085, 0.016, [0.435, y, -leafT / 2 - 0.010], m.antiqueBrass);
     addDisc(seals, 0.030, 0.012, [0.40, y, -leafT / 2 - 0.022], m.ormoluGold, 24);
@@ -233,13 +232,12 @@ export function buildDoor(m, x = DOOR.x) {
   swing.add(seals);
   /** 0: driven home, 1: drawn back. */
   function setSeals(t) { pins.forEach((p, i) => { p.position.x = 0.50 - 0.115 * ease(Math.min(1, Math.max(0, t * 1.8 - i * 0.4))); }); }
-  function setFull() { seals.visible = true; glowMat.uniforms.uDawn.value = 1; }
   /** t = 0 closed .. 1 open (about 100 degrees into the hall). */
   function setOpen(t) {
     pivot.rotation.y = ease(Math.min(1, Math.max(0, t))) * 1.75;
     glow.visible = t > 0.001;
   }
-  return { group: g, pivot, leaf, lock, knocker, glow, setOpen, setSeals, setFull, height: leafH + 0.3 };
+  return { group: g, pivot, leaf, lock, knocker, glow, setOpen, setSeals, height: leafH + 0.3 };
 }
 
 // =============================================================================
@@ -325,7 +323,7 @@ export function buildDrawer(m) {
   slide.add(body);
   // Front, in the same darkwood and brass as the pedestal drawers.
   addBox(body, 0.78, 0.098, 0.022, [0, y, fz + 0.011], m.darkWood);
-  addBox(body, 0.70, 0.066, 0.008, [0, y, fz + 0.026], m.walnutBoiserie);
+  addBox(body, 0.70, 0.066, 0.008, [0, y, fz + 0.026], m.agedOak);
   for (const sx of [-1, 1]) {
     const pull = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.004, 6, 12), m.antiqueBrass);
     pull.position.set(sx * 0.25, y, fz + 0.042);
@@ -340,7 +338,7 @@ export function buildDrawer(m) {
   const tray = new THREE.Group();
   tray.visible = false;
   body.add(tray);
-  addBox(tray, 0.76, 0.012, trayLen, [0, y - 0.044, fz - trayLen / 2], m.walnutBoiserie);
+  addBox(tray, 0.76, 0.012, trayLen, [0, y - 0.044, fz - trayLen / 2], m.agedOak);
   for (const sx of [-1, 1]) addBox(tray, 0.012, 0.075, trayLen, [sx * 0.374, y - 0.0065, fz - trayLen / 2], m.darkWood);
   addBox(tray, 0.76, 0.012, 0.006, [0, y - 0.044, fz + 0.006], m.darkWood);
   addBox(tray, 0.74, 0.003, trayLen - 0.02, [0, y - 0.0365, fz - trayLen / 2], m.greenLeather);

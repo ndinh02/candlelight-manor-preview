@@ -1,10 +1,10 @@
-# Candlelight Manor: escape puzzle (v1)
+# Candlelight Manor: escape puzzle
 
-You are shut in three rooms (hall, study, parlor) with a broken chandelier in the middle of the hall.
-Goal: open the new locked door in the hall.
+You are shut in a house of nine rooms, with a broken chandelier in the middle of the hall. The first act is three of them (hall, study, parlor).
+Goal: open the sealed front door in the hall.
 
 ## Tone
-- Door, lock, drawer and box messages: short, plain, clear ("The door is locked. The keyhole has a double bow.").
+- Door, lock, drawer and box messages: short, plain, clear ("Locked. A small, plain lock.").
 - Clues in the letter, on objects and in the notes page: oblique and a little poetic. Never name the mechanism
   (no "torch", "flashlight", "numbers", "digits", "code", "pick", "shine a light"). Say it the way a house would.
 - Failure is informative, never silent: every wrong use says what is wrong in one line.
@@ -15,14 +15,14 @@ Goal: open the new locked door in the hall.
 ## The chain
 | # | Where | Player does | Result |
 |---|---|---|---|
-| 1 | Hall | Clicks the door or its lock | "The door is locked. The keyhole has a double bow." Goal is clear |
+| 1 | Hall | Clicks the door or its lock | "Three brass seals clamp the bolt from within." Goal is clear |
 | 2 | Parlor | Reads the letter | Poetic pointers: a leaning bust, a portrait that answers only to light from the side |
 | 3 | Study bookcase | Examines the leaning bust and flips it over | Etched line under the base and a small brass pick taped there; Take pick |
 | 4 | Study desk | Uses the pick on the drawer | Drawer slides open: a brass box with four dials |
 | 5 | Study | Tries codes | Wrong: a click and "Nothing gives." After 3 wrong tries a poetic nudge lands in the notes |
 | 6 | Parlor | Holds the torch at the portrait from the side | Four numerals rise out of the glaze (CODE), a note is written |
 | 7 | Study | Enters the code | The box opens: the key |
-| 8 | Hall | Uses the key on the door | Door opens, light floods in, end card (Play again) |
+| 8 | Hall | Uses the key on the west door | It opens on Wing 2. On the front door: "One small key will not move them." |
 The pick used on the door says: "The pick is too slight for this lock." The key on the drawer or box: "It does not fit."
 The torch (the bull's-eye lantern) is in the bag from the start. The candle and lantern do NOT reveal the painted numerals; only the torch beam, and only when it strikes the
 canvas at a glancing angle (raking light).
@@ -44,25 +44,24 @@ canvas at a glancing angle (raking light).
 | `EVT_MIDNIGHT_UNBIND` | The watch goes into the cradle | Every flame dips, and the clocks begin to move |
 
 ## Wing 2 (Act II)
-The rooms west of the hall. In the demo (the default) the west door stays locked and the brass key opens the front door.
-`?mode=full` is the whole house: the brass key opens the west door instead, and the front door is sealed until the end. The two keep separate
-saves (`manor-progress`, `manor-progress-full`), and the demo's end card leads into the full house. `?wing2=1` opens the west door of the demo for a look round.
+The rooms west of the hall. The brass key opens the west door; the front door is sealed until the end. The save is `manor-progress-full` in
+localStorage. `?wing2=1` opens the west door from the start for a look round.
 
-1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). In the whole house
-   the revolver lies in the study and its spare cartridges are in the walnut cabinet here; with `?wing2=1` both are in the cabinet.
+1. **Cloister** (`zone_d`). A slate says the mason fled and that his key "is where the hare was" (`workman-fled`). The revolver
+   lies in the study; its spare cartridges are in the walnut cabinet here.
 2. **Steward's hearth** (`zone_e`). The safe room. Its door draws itself shut behind the player. Clicking the ledger saves, and the
    next visit starts at the desk. The door in its north wall is bolted from the other side.
 3. **Mason's atelier** (`zone_f`). The sooted slate on the trestle shows a drawing when a torch or lantern skims it
    (`atelier-slate`): third shelf, a hare that comes apart down the middle. The mould on that shelf has two brass pins low on its
    back left; pull them and the key is inside (`mold-seam`, item `mason_key`). The slate is a hint, not a gate.
 4. The bolt on the atelier's side opens the way straight back to the hearth, for good.
-5. The iron door at the north end of the cloister takes the mason's key. In the demo it stays shut all the same.
+5. The iron door at the north end of the cloister takes the mason's key.
 
 Code: `portals.js` (which rooms are in sight, which doorways light passes), `giStream.js` (baked light per room), `wing2Builder.js`
 (geometry), `wing2.js` (what things do), `batch.js` (joins static meshes).
 Test hooks: `__MANOR__.portalState()`, `setPortalState(id, state)`, `getCurrentRoom()`, `teleportToRoom(id)`.
 
-## Wing 3 (Act III, `?mode=full` only)
+## Wing 3 (Act III)
 Two relics open the bronze door, in either order. Everything is saved as it happens in `progress.wing3`.
 
 1. **Rotunda** (`zone_g`), by the mason's key. The bar on the tall doors lifts from this side and joins it to the hall for good. The winch
@@ -74,7 +73,7 @@ Two relics open the bronze door, in either order. Everything is saved as it happ
 3. Back in the rotunda three turns of the winch lower the weight, and the **escapement wheel** is behind its hatch. The first turn is loud.
 4. **Reliquary** (`zone_i`). The lever beside the bookcase opens it into the study for good. The Count's confession says why every clock stands at
    11:47. The pocket watch from the study goes in the cradle, runs to midnight, and the collar lets go of the **hare signet key**.
-5. That key opens the front door on the morning.
+5. That key opens the front door on the morning: the seals draw back, light floods in, end card (Play again).
 
 No way to get stuck: relics, crank, crystal and watch leave the bag only when they are set where they belong; the bells can be tried for ever; and
 from the reliquary the bookcase always leads back to the study, where the watch is.
@@ -84,7 +83,7 @@ Code: `wing3Builder.js` (geometry), `wing3Puzzles.js` (what things do). Test hoo
 ## The household
 
 Two wax-bound servants keep Wing 2: one walks the cloister, one the atelier. They are in the house only once the west door is no
-longer locked, so the demo that ends in the hall never meets them. `?calm=1` leaves them out.
+longer locked. `?calm=1` leaves them out.
 
 - They see light, not people: a held flame at five metres is noticed in under a second, a dark crouching player hardly at all, and
   nobody from behind. A hooded lantern counts as dark.
@@ -96,7 +95,7 @@ longer locked, so the demo that ends in the hall never meets them. `?calm=1` lea
 - Beaten, the player wakes at the ledger if a page was sealed there, otherwise in the hall. Bag, doors and notes stay as they were.
   Servants that were put down stay down; the others are back at their posts.
 
-In the whole house there are two more, so four at most:
+There are two more, so four at most:
 
 - **The vesper stalker**, in the glasshouse. Nearly blind: a lantern beyond four metres is nothing to it. It hears almost twice as well as the
   others, and lunges. The aimed bull's-eye stops it for three seconds, and whatever hits it then counts 1.8 times; but a shot tells it exactly
@@ -123,7 +122,7 @@ See `src/puzzleConfig.js` (CODE, ITEM, TARGET, EVENT, CLUE, announceClue, giveIt
 through `manor:give` {id:'pick'}.
 
 ## Who owns what (three agents in parallel; keep edits inside your area)
-- **core** (branch puzzle-core): `src/puzzle.js` (state, use rules, persistence in localStorage `manor-progress`,
+- **core** (branch puzzle-core): `src/puzzle.js` (state, use rules, persistence in localStorage `manor-progress-full`,
   event listeners), door + lock + hanging hare knocker + desk drawer + brass box with four dials (new
   `src/puzzleProps.js`), "Use" mode in the bag, a Notes tab in the bag, the dial panel (docked left), end card,
   New game in the panel, new sound events, the `pick` item def and model, key becomes the box's reward (no longer

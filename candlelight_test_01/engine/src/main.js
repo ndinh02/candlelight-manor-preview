@@ -29,7 +29,7 @@ import { buildDoors, createWing2 } from './wing2.js';
 import { createWing3 } from './wing3Puzzles.js';
 import { buildWing3, buildWing3Doors } from './wing3Builder.js';
 import { drawRequisition, drawLedgerPage, drawLogA, drawLogB, drawConfessionA, drawConfessionB, drawDial } from './writing.js';
-import { ITEM, TARGET, CAMPAIGN_MODE } from './puzzleConfig.js';
+import { ITEM, TARGET } from './puzzleConfig.js';
 import { createWorldEvents } from './worldEvents.js';
 import { createIntro, INTRO } from './introBeat.js';
 import { createPuzzle, loadProgress } from './puzzle.js';
@@ -94,7 +94,6 @@ const ANTIQUE_GLB_SWAPS = {
   PH_Console_Hall_L_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
   PH_Console_Hall_R_1: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
   PH_Console_Hall_R_2: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
-  PH_Console_Study: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.74 },
   PH_Console_Parlor: { url: './assets/models/props/ph_classic_console.glb', targetHeight: 0.82 },
   PH_Commode_Hall_SW: { url: './assets/models/props/ph_gothic_commode.glb', targetHeight: 0.90 },
   PH_Armchair_Hall_NE: { url: './assets/models/props/ph_armchair.glb', targetHeight: 1.02 },
@@ -107,19 +106,12 @@ const ANTIQUE_GLB_SWAPS = {
   PH_Candleholders_Hall_R_2: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.38 },
   PH_Candleholders_Parlor: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.42 },
   PH_Candleholders_Safe: { url: './assets/models/props/ph_brass_candleholders.glb', targetHeight: 0.34 },
-  PH_Goblets_Study: { url: './assets/models/props/ph_brass_goblets.glb', targetHeight: 0.24 },
   PH_Vase_Hall_L_1: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Hall_R_1: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Hall_L_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Hall_R_2: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.44 },
   PH_Vase_Parlor: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.46 },
-  PH_Vase_Atelier: { url: './assets/models/props/ph_antique_vase.glb', targetHeight: 0.48 },
-  PH_Books_Hall_L_1: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
-  PH_Books_Hall_R_1: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
-  PH_Books_Hall_L_2: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
-  PH_Books_Hall_R_2: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
   PH_Books_Parlor: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.22 },
-  PH_Books_Safe: { url: './assets/models/props/ph_book_set.glb', targetHeight: 0.24 },
 };
 
 const VIEWPOINTS = [
@@ -288,8 +280,6 @@ async function init() {
   const canvas = document.getElementById('viewport');
   // Keeping the drawing buffer costs a full-screen copy per frame on tiled GPUs, so only screenshot tools ask for it.
   const query = new URLSearchParams(location.search);
-  // The short game ends at the hall's front door. ?mode=full is the whole house: three wings, and a different key.
-  const fullCampaign = ({ full: 'full', demo: 'demo' }[query.get('mode')] ?? (query.get('campaign') === 'full' ? 'full' : CAMPAIGN_MODE)) === 'full';
   const captureMode = query.has('capture');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: captureMode, powerPreference: 'high-performance' });
   // The composite pass does AgX and the display curve, once. three must add neither.
@@ -530,9 +520,9 @@ async function init() {
       tint: 0x7c6852,
     }),
     stuccoTrim: createManorSurfaceMaterial(sharedUniforms, {
-      ...texFresco,
-      normalStrength: 1.2,
-      roughScale: 0.92,
+      ...texLimestone, // not the wall's painting: it was cut into slices on every pilaster
+      normalStrength: 1.0,
+      roughScale: 0.95,
       tint: 0x766450,
     }),
     shutteredWood: createManorSurfaceMaterial(sharedUniforms, {
@@ -541,31 +531,27 @@ async function init() {
       roughScale: 0.85,
       tint: 0x7a6550,
     }),
+    // The planks' roughness picture is nearly flat at 0.10, so these multipliers are what makes the wood dull.
     darkWood: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
       normalStrength: 0.95,
-      roughScale: 0.68,
+      roughScale: 4.4,
       tint: 0x352014,
     }),
-    darkVoid: createManorSurfaceMaterial(sharedUniforms, {
-      ...texRubble,
-      normalStrength: 0.4,
-      roughScale: 1.0,
-      tint: 0x050302,
-    }),
+    darkVoid: new THREE.MeshBasicMaterial({ color: 0x050403 }), // unlit: under a lamp a lit black came out pale grey
     rubbleChunk: createManorSurfaceMaterial(sharedUniforms, {
       ...texRubble,
       normalStrength: 1.5,
       roughScale: 1.0,
-      tint: 0x584839,
+      tint: 0x8a7a66,
     }),
     // Zone B & Zone C Dedicated PBR Materials (distinct colors, textures, and surface responses)
     walnutBoiserie: createManorSurfaceMaterial(sharedUniforms, {
       ...texWalnut,
-      normalStrength: 1.25,
-      roughScale: 0.72,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.16,
+      normalStrength: 0.7,
+      roughScale: 1.15,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.45,
       tint: 0x68422a,
     }),
     sageDamask: createManorSurfaceMaterial(sharedUniforms, {
@@ -578,7 +564,7 @@ async function init() {
     hardwoodFloor: createManorSurfaceMaterial(sharedUniforms, {
       ...texHardwood,
       normalStrength: 1.15,
-      roughScale: 0.56,
+      roughScale: 3.2,
       tint: 0x6e492e,
     }),
     bookSpines: createManorSurfaceMaterial(sharedUniforms, {
@@ -661,8 +647,10 @@ async function init() {
     slabFloor: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.5, roughScale: 1.0, tint: 0x6d5f4e }),
     cloisterStone: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.4, roughScale: 1.0, tint: 0x8a7a66 }),
     limewash: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x9c8b71 }),
-    agedOak: createManorSurfaceMaterial(sharedUniforms, { ...texHardwood, normalStrength: 1.2, roughScale: 0.85, tint: 0x5b4330 }),
-    canvasBack: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.0, roughScale: 1.0, tint: 0x9a8465 }),
+    agedOak: createManorSurfaceMaterial(sharedUniforms, { ...texHardwood, normalStrength: 0.7, roughScale: 5.6, tint: 0x5b4330 }),
+    canvasBack: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.0, roughScale: 1.0, tint: 0x4a3b29 }),
+    carvedStone: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 0.95, tint: 0xb5a890 }), // one piece: carvedLimestone has the joints of a wall
+    deskBaize: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.6, roughScale: 0.85, tint: 0x1f3a28 }),
     dustSheet: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.7, roughScale: 1.0, sheen: 0.2, tint: 0xa79b88, doubleSided: true }),
     plasterCast: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.5, roughScale: 1.0, tint: 0xcfc4b2 }),
     plasterInner: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 1.0, tint: 0xa89a84 }),
@@ -670,15 +658,16 @@ async function init() {
     waxSeal: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.2, roughScale: 0.35, tint: 0x6e1712 }),
     ledgerPage: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 512, '#cdbb98', drawLedgerPage), normalStrength: 0.15, roughScale: 0.95 }),
     requisition: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(384, 532, '#4b4a49', drawRequisition), normalStrength: 0.4, roughScale: 0.8 }),
-    sootSlate: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, reveal: makeSlateTexture(), revealChalk: 1, normalStrength: 0.6, roughScale: 0.62, tint: 0x3a3634 }),
+    sootSlate: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, reveal: makeSlateTexture(), revealChalk: 1, normalStrength: 0.6, roughScale: 1.0, tint: 0x1c1a19 }),
     // Wing 3: pale and black stone, wet floors, lead, old bronze.
     paleSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.62, tint: 0x857762 }),
     basaltSlab: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 0.9, roughScale: 0.55, tint: 0x24221f }),
     wetBasalt: createManorSurfaceMaterial(sharedUniforms, { ...texLimestone, normalStrength: 1.2, roughScale: 0.55, tint: 0x2b2c2d, clearcoat: 0.9, clearcoatRoughness: 0.10 }),
-    terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.9, roughScale: 0.95, tint: 0x7a4630 }),
+    terracotta: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.6, roughScale: 1.0, tint: 0x5e3524 }),
     deadVine: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 1.2, roughScale: 1.0, tint: 0x3b3226 }),
     leadGrey: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.8, roughScale: 0.55, tint: 0x4d4c4b }),
-    dirtyGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x10161d, metalness: 0, roughness: 0.16 }), sharedUniforms),
+    dirtyGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x4a4e50, metalness: 0.85, roughness: 0.22 }), sharedUniforms), // the old mirrors
+    moonlitGlass: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x10161d, metalness: 0, roughness: 0.3, emissive: 0x05070a }), sharedUniforms), // the conservatory behind a closed door
     blackWater: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, normalStrength: 0.22, roughScale: 0.10, tint: 0x0b0f10 }),
     silverBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x8e8a80, metalness: 1, roughness: 0.38 }), sharedUniforms, { brushed: { amount: 0.40, axis: [0, 1, 0], lathe: true } }),
     cutCrystal: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0xaebccc, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04 }), sharedUniforms),
@@ -689,6 +678,7 @@ async function init() {
     confessionB: createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo: makeWritingTexture(300, 418, '#d2c3a4', drawConfessionB), normalStrength: 0.15, roughScale: 0.95 }),
     nightSky: createNightSkyMaterial(sharedUniforms),
     moonSky: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.76, 1.0).multiplyScalar(0.55) }),
+    doorBronze: patchManorPhysicalMaterial(new THREE.MeshPhysicalMaterial({ color: 0x3a2a1a, metalness: 1, roughness: 0.55 }), sharedUniforms),
     antiqueBrass: createOrmoluMetalMaterial(sharedUniforms, texBrass, false),
     darkBronze: createOrmoluMetalMaterial(sharedUniforms, texBronze, false),
     ormoluGold: createOrmoluMetalMaterial(sharedUniforms, texOrmolu, false),
@@ -739,7 +729,7 @@ async function init() {
   const viewmodelCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
 
   const portalSpec = Object.fromEntries(spec.portals.map((p) => [p.id, p]));
-  opaqueScene.add(buildGrandChamber(materials, { northDoor: fullCampaign ? portalSpec.portal_ag : null }));
+  opaqueScene.add(buildGrandChamber(materials, portalSpec.portal_ag));
 
   const chandelier = buildCollapsedChandelier(spec, materials);
   const { opaqueGroup, flameGroup, crystalGroup } = chandelier;
@@ -747,19 +737,19 @@ async function init() {
   flameScene.add(flameGroup);
   crystalScene.add(crystalGroup);
 
-  const studyParlor = buildStudyAndParlor(spec, materials, { secretDoor: fullCampaign ? portalSpec.portal_bi : null });
+  const studyParlor = buildStudyAndParlor(spec, materials, portalSpec.portal_bi);
   opaqueScene.add(studyParlor.opaqueGroup);
   flameScene.add(studyParlor.flameGroup);
 
-  const wing2Rooms = buildWing2(spec, materials, sharedUniforms, { garden: fullCampaign });
+  const wing2Rooms = buildWing2(spec, materials, sharedUniforms);
   opaqueScene.add(wing2Rooms.root);
   flameScene.add(wing2Rooms.flameGroup);
-  // Wing 3 is only in the house when there is a way into it: the demo ends in the hall.
-  const wing3Rooms = fullCampaign ? buildWing3(spec, materials, {
+  const wing3Rooms = buildWing3(spec, materials, {
     marble: (albedo) => createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo, normalStrength: 0.4, roughScale: 0.5 }),
     brassPlate: (albedo) => createManorSurfaceMaterial(sharedUniforms, { ...texVelvet, albedo, normalStrength: 0.3, roughScale: 0.4 }),
-  }) : null;
-  if (wing3Rooms) { opaqueScene.add(wing3Rooms.root); flameScene.add(wing3Rooms.flameGroup); }
+  });
+  opaqueScene.add(wing3Rooms.root);
+  flameScene.add(wing3Rooms.flameGroup);
 
   // Interactive Handheld Candle / Chamberstick. What is held lives in the viewmodel scene, with the hands.
   const handheld = buildHandheldCandle(materials);
@@ -1611,6 +1601,10 @@ async function init() {
   await Promise.all(phUrls.map(async (url) => {
     const asset = await assets.loadGLB(url, { sharedUniforms });
     if (!asset) return;
+    if (url.endsWith('ph_armchair.glb')) { // its cream cloth outshone the room (not on a copy: a copied material loses the house's light)
+      const cloth = new Set(); asset.scene.traverse((o) => o.isMesh && cloth.add(o.material));
+      for (const m of cloth) m.color.multiplyScalar(0.45);
+    }
     asset.scene.updateMatrixWorld(true);
     const aBox = new THREE.Box3().setFromObject(asset.scene);
     const aCtr = aBox.getCenter(new THREE.Vector3());
@@ -1643,7 +1637,7 @@ async function init() {
   // Everything that never moves and is never looked at on its own becomes one mesh per room and material.
   const { cabinetDoors } = wing2Rooms.d, { ledger, trunk, keys: keyBoard } = wing2Rooms.e, { mold, slate, block } = wing2Rooms.f;
   // What the winch, the bells, the water and the collar move, or the player looks at by itself.
-  const w3 = wing3Rooms, wing3Movers = w3 ? [w3.g.winch, w3.g.weight, w3.g.chain, ...w3.g.wheels.map(([w]) => w), w3.g.log, w3.h.water, w3.h.heliostat, ...w3.h.bells.map((b) => b.group), w3.i.collar, w3.i.book, w3.i.lever] : [];
+  const w3 = wing3Rooms, wing3Movers = [w3.g.winch, w3.g.weight, w3.g.chain, ...w3.g.wheels.map(([w]) => w), w3.g.log, w3.h.water, w3.h.heliostat, ...w3.h.bells.map((b) => b.group), w3.i.collar, w3.i.book, w3.i.lever];
   const ownThings = new Set([hallDoor.group, opaqueGroup, cabinetDoors, wing2Rooms.d.statue, wing2Rooms.d.requisition, wing2Rooms.d.portraits[1], ledger, trunk, keyBoard, mold.group, slate, block, ...wing3Movers]);
   const onItsOwn = (o) => ownThings.has(o) || !!o.userData.examine || !!o.userData.dynamicShadowCaster || !!PROP_GLB_OVERRIDES[o.name];
   const wing3Parts = new Set(w3 ? [w3.g.crank, w3.g.drum, w3.g.hatch, w3.h.arm, ...w3.h.bells.map((b) => b.swing), ...w3.i.jaws, w3.i.key, w3.i.stick] : []);
@@ -1692,7 +1686,7 @@ async function init() {
   const depthFirst = query.get('depthfirst') !== '0';
 
   // Doors are hung after that: they are left out of the walk map, so it knows the rooms behind them.
-  const doors = buildDoors(spec, materials, wing3Rooms ? buildWing3Doors(spec, materials, studyParlor) : null);
+  const doors = buildDoors(spec, materials, buildWing3Doors(spec, materials, studyParlor));
   walkMap = buildWalkMap([opaqueScene, crystalScene]);
   for (const d of doors.values()) opaqueScene.add(d.group);
   const physics = createPhysics({ roots: [opaqueScene], dynamic: [hallDoor.pivot, cabinetDoors, mold.group, ...wing3Movers, ...[...doors.values()].flatMap((d) => (d.bar ? [...d.leaves, d.bar] : d.leaves))] });
@@ -1718,27 +1712,24 @@ async function init() {
   const handShadowScene = buildHandShadowScene();
 
   // Added after the collision map and the baked shadows, so picking something up leaves nothing behind.
-  const progress = loadProgress(fullCampaign);
-  // ?wing2=1 opens the west door from the start. The revolver then waits in the cloister's cabinet, but in the whole house it
-  // lies in the study, before anyone is about; only the spare cartridges are in the cabinet.
+  const progress = loadProgress();
+  // ?wing2=1 opens the west door from the start, for a look round.
   const wing2Open = query.has('wing2') && query.get('wing2') !== '0';
   const [sx, sy, sz] = wing2Rooms.d.cabinetShelf;
-  const items = buildItems(materials, sharedUniforms, handheld.root, wing2Open || fullCampaign ? {
-    ...(fullCampaign ? {} : { revolver_webley: { pos: [sx - 0.02, sy, sz - 0.16], rotY: 1.35 } }),
+  const items = buildItems(materials, sharedUniforms, handheld.root, {
+    // The revolver lies in the study, before anyone is about; its spare cartridges are in the cloister's cabinet.
     ammo_revolver_455: { pos: [sx, sy, sz + 0.20], rotY: 0.4 },
     coach_gun: { pos: [-12.50, 0.900, -11.20], rotY: Math.PI / 2 - 0.08 },
     ammo_shells_12g: { pos: [-12.22, 0.900, -11.18], rotY: -0.35 },
     laudanum_tonic_wing2: { pos: [-10.32, 0.7825, -1.44], rotY: 0.35 },
-    ...(fullCampaign ? {
-      winch_crank: { pos: [-8.00, 1.095, -12.19], rotY: 0 },
-      crystal_prism: { pos: [-12.42, 0.882, -13.10], rotY: 0.5 },
-      percussion_pistol: { pos: [9.62, 1.558, -14.56], rotY: 0.06 },
-      ammo_percussion_ball: { pos: [9.61, 1.558, -14.34], rotY: 0.25 },
-      ammo_shells_12g_wing3: { pos: [-12.32, 0.880, -12.58], rotY: 0.45 },
-      ammo_percussion_ball_wing3: { pos: [-12.18, 0.880, -12.84], rotY: -0.25 },
-      laudanum_tonic_wing3: { pos: [9.61, 0.438, -13.45], rotY: -0.35 },
-    } : {}),
-  } : {}, { full: fullCampaign });
+    winch_crank: { pos: [-8.00, 1.095, -11.91], rotY: 0 },
+    crystal_prism: { pos: [-12.42, 0.882, -13.10], rotY: 0.5 },
+    percussion_pistol: { pos: [9.62, 1.558, -14.56], rotY: 0.06 },
+    ammo_percussion_ball: { pos: [9.61, 1.558, -14.34], rotY: 0.25 },
+    ammo_shells_12g_wing3: { pos: [-12.32, 0.880, -12.58], rotY: 0.45 },
+    ammo_percussion_ball_wing3: { pos: [-12.18, 0.880, -12.84], rotY: -0.25 },
+    laudanum_tonic_wing3: { pos: [9.61, 0.438, -13.45], rotY: -0.35 },
+  });
   for (const def of items) if (def.place) { batchModel(def.object); physics.addMover(def.object); }
   // Things the player already took in an earlier visit are not placed again.
   const isGone = (def) => progress.taken.includes(def.id) || (!def.stackId && progress.bag.includes(def.id));
@@ -1785,7 +1776,7 @@ async function init() {
     const def = items.find((d) => d.id === id);
     if (def && !def.startInBag) bag.add(def, false);
   }
-  puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress, full: fullCampaign });
+  puzzle = createPuzzle({ scene: opaqueScene, hud: hudRoot, interact, bag, sound, items, door: hallDoor, materials, progress });
   for (const o of puzzle.movers) physics.addMover(o);
   const syncHurtEdge = (hp) => document.querySelector('.hurt-edge')?.classList.toggle('low', hp > 0 && hp < 30);
   combat = createCombat({
@@ -1796,24 +1787,21 @@ async function init() {
   hpNorm = combat.hp() / MAX_HP;
 
   if (wing2Open && !progress.portals.portal_ad) progress.portals.portal_ad = 'open';
-  const wing2 = createWing2({ rooms: wing2Rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics, revolverHere: wing2Open || fullCampaign, full: fullCampaign });
-  if (fullCampaign) puzzle.addRules(ITEM.key, { [TARGET.westDoor]() { sound.play('key-turn'); wing2.setDoor('portal_ad', 'open'); return true; } });
+  const wing2 = createWing2({ rooms: wing2Rooms, doors, portals, progress, puzzle, interact, bag, sound, sharedUniforms, spec, physics });
+  puzzle.addRules(ITEM.key, { [TARGET.westDoor]() { sound.play('key-turn'); wing2.setDoor('portal_ad', 'open'); return true; } });
   sound.setMuffle((p) => portals.muffle(portals.locate(p.x ?? p[0], p.z ?? p[2]), portals.room()));
   events = createWorldEvents({
     progress, save: puzzle.save, sound, dustScene: motesScene, sharedUniforms, chandelier, westDoor: doors.get('portal_ad'), impulseCurtain: studyParlor.impulseCurtain,
     isShut: () => portals.portals.get('portal_ad').state === 'locked',
   });
-  let wing3 = null;
-  if (wing3Rooms) {
-    const moonDir = new THREE.Vector3(...spec.zone_h_lights.moon_glass.dir).normalize();
-    wing3 = createWing3({ rooms: wing3Rooms, portals, wing2, progress, puzzle, interact, bag, sound, events, items, scene: opaqueScene, glowScene: flameScene, moonDir });
-    Object.assign(wing2.wing3, { relicLine: wing3.relicLine, bookcaseLine: wing3.bookcaseLine });
-    for (const o of [w3.g.winch, w3.g.weight, w3.h.heliostat]) physics.addSolidMover(o); // the rest is out of a body's way
-    // The first time the glasshouse is opened, the eye needs a moment.
-    portals.onChange(() => {
-      if (portals.portals.get('portal_gh').state === 'open' && !progress.worldEvents.EVT_MOONLIGHT_THRESHOLD) events.trigger('EVT_MOONLIGHT_THRESHOLD', { glasshouse: true, at: [-10.5, 3.5, -15.4] });
-    });
-  }
+  const moonDir = new THREE.Vector3(...spec.zone_h_lights.moon_glass.dir).normalize();
+  const wing3 = createWing3({ rooms: wing3Rooms, portals, wing2, progress, puzzle, interact, bag, sound, events, items, scene: opaqueScene, glowScene: flameScene, moonDir });
+  Object.assign(wing2.wing3, { relicLine: wing3.relicLine, bookcaseLine: wing3.bookcaseLine });
+  for (const o of [w3.g.winch, w3.g.weight, w3.h.heliostat]) physics.addSolidMover(o); // the rest is out of a body's way
+  // The first time the glasshouse is opened, the eye needs a moment.
+  portals.onChange(() => {
+    if (portals.portals.get('portal_gh').state === 'open' && !progress.worldEvents.EVT_MOONLIGHT_THRESHOLD) events.trigger('EVT_MOONLIGHT_THRESHOLD', { glasshouse: true, at: [-10.5, 3.5, -15.4] });
+  });
   // ---------------------------------------------------------------------------------------------------- the household
   const nav = createNav({ portals, walkMap });
   const bodyProxies = new Map();
@@ -1836,7 +1824,7 @@ async function init() {
     return {};
   };
   enemies = createEnemies({
-    scene: opaqueScene, materials, sharedUniforms, full: fullCampaign, rapier,
+    scene: opaqueScene, materials, sharedUniforms, rapier,
     assets: Object.fromEntries(await Promise.all(Object.entries(ARCHETYPES).map(async ([id, { glb }]) => [id, hasModel(glb) ? await assets.loadGLB(glb, { sharedUniforms, materialOpts: enemyMaterialOpts }) : null]))),
     physics, nav, portals, sound, combat, progress, save: puzzle.save,
     openDoor: (id) => wing2.openBy(id), rattleDoor: (id) => wing2.rattle(id),
@@ -1873,7 +1861,7 @@ async function init() {
     },
   });
   let calm = query.has('calm') && query.get('calm') !== '0'; // ?calm=1: an empty house, for looking around and for tests
-  /** They are only in the house once the west door can be opened. The demo that ends in the hall never meets them. */
+  /** They are only in the house once the west door can be opened. */
   const staffHouse = () => { if (!calm && portals.portals.get('portal_ad').state !== 'locked') enemies.staff(); };
   /** The control panel's "No enemies". Turning it off again brings the household back, also after ?calm=1. */
   const keepEnemiesAway = (on) => {
@@ -2486,7 +2474,7 @@ async function init() {
       // Swings from the bail, which stays put in space while the body of the lantern moves under it.
       const tiltX = S[3] + (1 - tune.upright) * pitch + Math.sin(t * 1.3) * 0.012 + swayY * 1.5;
       const tiltZ = S[5] + swayX * 2.2;
-      _q1.setFromEuler(_e.set(tiltX, yaw - 0.35 + S[4], tiltZ, 'YXZ'));
+      _q1.setFromEuler(_e.set(tiltX, yaw + 0.30 + S[4], tiltZ, 'YXZ'));
       _pivot.set(0, tune.pivotY - 0.035, 0).add(_base).addScaledVector(_camDir, 0.08); // the bail, where the fist is, just under eye level
       heldLantern.quaternion.copy(_q1);
       heldLantern.position.copy(_pivot).sub(_tmp.set(0, tune.pivotY, 0).applyQuaternion(_q1));
@@ -2498,7 +2486,7 @@ async function init() {
     } else {
       // The chamberstick stays upright whatever the view does (92% of the camera's pitch is cancelled).
       handheld.root.position.copy(_base);
-      handheld.root.rotation.set(S[3] + (1 - tune.upright) * pitch, yaw - 0.35 + S[4], S[5], 'YXZ');
+      handheld.root.rotation.set(S[3] + (1 - tune.upright) * pitch, yaw - 0.05 + S[4], S[5], 'YXZ');
       combat.carry(held, handheld.root);
       handheld.flameHolder.position.copy(handheld.root.position);
       handheld.flameHolder.quaternion.copy(handheld.root.quaternion);
@@ -2583,7 +2571,7 @@ async function init() {
       torch: { held: lampLit(), torchPos: sharedUniforms.uHandPos.value, aim: sharedUniforms.uHandDir.value, shutterClosed: combat.hood().amount < 0.5 },
     });
 
-    wing3?.update(dt);
+    wing3.update(dt);
 
     const gs = syncGameState();
     const resting = gs.enemiesResting; // time stands still for AI & physics while examining or in a panel
